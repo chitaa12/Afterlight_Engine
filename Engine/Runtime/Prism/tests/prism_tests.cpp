@@ -1973,6 +1973,54 @@ static void testBlueprintInteraction(Application& app) {
 
 // A touch host cancels a press by lifting the button far off-screen (Android: -100000) when a second
 // finger or a long press takes over: a node drag in progress goes back, a marquee keeps the selection.
+static void testClippedBlueprintNodeSettings(Application& app) {
+  SECTION("clipped_blueprint_node_settings");
+  app.closeAllPopups();
+  app.hostResize(600, 320);
+  auto graph = make<BlueprintGraph>();
+  app.setRoot(graph);
+  graph->clear();
+  BlueprintGraph::Features features;
+  features.toolbar = true;
+  features.crumbs = false;
+  features.minimap = true;
+  graph->setFeatures(features);
+  graph->setView({0, 0}, 1.0f);
+
+  // Like Pose Search, the settings are taller than the graph pane. The
+  // first visible row must still edit, and hidden rows must not steal clicks.
+  BlueprintNode node;
+  node.id = 1;
+  node.title = "Search settings";
+  node.pos = {40, 16};
+  node.bodyW = 500;
+  node.bodyH = 580;
+  graph->addNode(node);
+  auto body = vbox(0.f);
+  auto interval = make<NumberField>(0.1f, 0.01f, 2);
+  body->add(interval);
+  graph->setNodeBody(node.id, body);
+  app.tick(); app.render();
+
+  const Vec2 field = interval->rect().center();
+  CHECK(body->visible() && body->rect().bottom() > 320.f && field.y < 320.f);
+  CHECK(graph->hitTest(field) == interval.get());
+  app.hostMouseMove(field);
+  app.hostMouseButton(field, MouseButton::Left, true);
+  app.hostMouseButton(field, MouseButton::Left, false);
+  app.hostText("0.25");
+  app.hostKey(Key::Enter, 0, true);
+  CHECK(std::abs(interval->value() - 0.25f) < 0.001f);
+  const Vec2 minimap{520, 250};
+  CHECK(body->rect().contains(minimap) && graph->hitTest(minimap) == graph.get());
+
+  graph->setView({0, -100}, 1.0f);
+  app.tick(); app.render();
+  const Vec2 toolbar{80, 28};
+  CHECK(body->rect().contains(toolbar) && graph->hitTest(toolbar) == graph.get());
+  CHECK(graph->hitTest({80, 325}) == nullptr);
+}
+
 static void testBlueprintGestureCancel(Application& app) {
   SECTION("blueprint_gesture_cancel");
   app.closeAllPopups();
@@ -3363,6 +3411,79 @@ static void testTableView(Application& app) {
   (void)app;
 }
 
+static void testTableTouchScroll(Application& app) {
+  SECTION("table_touch_scroll");
+  app.setPointerKind(PointerKind::Touch);
+  auto table = make<TableView>();
+  table->addColumn({"name", "Name", 120});
+  table->addColumn({"tags", "Tags", 130});
+  table->addColumn({"test", "Test", 180});
+  table->setRowCount(20);
+  table->arrange({0, 0, 240, 180});
+  int selected = 0, clicked = 0, activated = 0, column = -1;
+  table->onSelect = [&](const std::vector<int>&) { ++selected; };
+  table->onCellClick = [&](int, int c, Vec2) { ++clicked; column = c; };
+  table->onActivate = [&](int) { ++activated; };
+
+  const auto pointer = [](const Vec2 at) {
+    MouseEvent event;
+    event.button = MouseButton::Left;
+    event.pos = at;
+    return event;
+  };
+  auto tap = pointer({160, table->headerHeight() + 15});
+  CHECK(table->onMouseDown(tap) && selected == 0 && clicked == 0);
+  // A tap with a small amount of finger movement still opens the original cell.
+  table->onMouseMove(pointer({158, tap.pos.y + 2}));
+  CHECK(table->onMouseUp(tap) && selected == 1 && clicked == 1 && column == 1);
+  const auto selection = table->selection();
+
+  // Axis lock: a later movement on the other axis does not scroll or click.
+  const auto start = pointer({160, 120});
+  table->onMouseDown(start);
+  table->onMouseMove(pointer({140, 116}));
+  table->onMouseMove(pointer({50, 65}));
+  table->onMouseUp(pointer({50, 65}));
+  CHECK(near(table->scrollX(), 110) && table->scrollY() == 0);
+  CHECK(selected == 1 && clicked == 1 && table->selection() == selection);
+
+  table->onMouseDown(start);
+  table->onMouseMove(pointer({156, 108}));
+  table->onMouseMove(pointer({102, 62}));
+  table->onMouseUp(pointer({102, 62}));
+  CHECK(near(table->scrollX(), 110) && near(table->scrollY(), 58));
+  CHECK(selected == 1 && clicked == 1);
+
+  // A compact list with no horizontal overflow must not scroll vertically in
+  // response to a sideways swipe, or mistake the swipe for a tap.
+  table->arrange({0, 0, 680, 180});
+  table->onMouseDown(start);
+  table->onMouseMove(pointer({125, 112}));
+  table->onMouseUp(pointer({125, 70}));
+  CHECK(table->scrollX() == 0 && near(table->scrollY(), 58));
+  CHECK(selected == 1 && clicked == 1);
+
+  // Wide tables with only a few rows still support horizontal swiping.
+  table->setRowCount(1);
+  table->arrange({0, 0, 240, 180});
+  const auto shortStart = pointer({160, table->headerHeight() + 12});
+  table->onMouseDown(shortStart);
+  table->onMouseUp(pointer({30, shortStart.pos.y}));
+  CHECK(near(table->scrollX(), 130) && table->scrollY() == 0 && clicked == 1);
+  auto doubleTap = pointer({150, shortStart.pos.y});
+  doubleTap.clicks = 2;
+  table->onMouseDown(doubleTap);
+  CHECK(activated == 0);
+  table->onMouseUp(doubleTap);
+  CHECK(activated == 1 && clicked == 1);
+
+  app.setPointerKind(PointerKind::Mouse);
+  table->onMouseDown(pointer({150, shortStart.pos.y}));
+  CHECK(clicked == 2 && column == 2); // Existing desktop mouse-down behavior.
+  table->onMouseUp(pointer({150, shortStart.pos.y}));
+  CHECK(clicked == 2);
+}
+
 static void testMenuExtensions(Application& app) {
   SECTION("menu_extensions");
   MenuExtensions mx;
@@ -3436,10 +3557,18 @@ static void testProfiler(Application& app) {
   CHECK(pf->frameCount() == 0 && pf->shownFrame() == nullptr);
   app.tick(); app.render();
   const auto gen = app.paintGeneration();
-  pf->pushFrame({}, false);
-  CHECK(pf->frameCount() == 1 && app.paintGeneration() == gen);  // recorded without a repaint (hidden panel)
+  for (int i = 0; i < 16; ++i) {
+    ProfileFrame sample; sample.cpuMs = 8.f + float(i); sample.drawCalls = 2;
+    pf->pushFrame(std::move(sample), false);
+  }
+  CHECK(pf->frameCount() == 16 && app.paintGeneration() == gen);
+  CHECK(pf->shownFrame()->cpuMs == 23.f && pf->shownFrame()->drawCalls == 2);
+  pf->selectFrame(3);  // scrubbing stored samples must repaint immediately, between refresh ticks
+  CHECK(pf->shownFrame()->cpuMs == 11.f && app.paintGeneration() != gen);
+  app.tick(); app.render();
+  const auto afterSelect = app.paintGeneration();
   pf->pushFrame({});
-  CHECK(pf->frameCount() == 2 && app.paintGeneration() != gen);
+  CHECK(pf->frameCount() == 17 && app.paintGeneration() != afterSelect);
   app.tick(); app.render();
 }
 
@@ -4502,6 +4631,7 @@ int main(int argc, char** argv) {
   testBlueprintEditing();
   testBlueprintPinValues(app);
   testBlueprintInteraction(app);
+  testClippedBlueprintNodeSettings(app);
   testBlueprintGestureCancel(app);
   testColorPickerWindow(app);
   testBlueprintGraphTypes(app);
@@ -4517,6 +4647,7 @@ int main(int argc, char** argv) {
   testAccessibility(app);
   testAccessibilityBridge(app);
   testTableView(app);
+  testTableTouchScroll(app);
   testMenuExtensions(app);
   testProfiler(app);
   testComplexText(app);

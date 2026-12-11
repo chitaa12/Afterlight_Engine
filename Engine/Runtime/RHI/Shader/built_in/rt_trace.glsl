@@ -25,7 +25,7 @@ layout(std430, binding = 1) readonly buffer RtParamsBlock {
     vec4 uSkyColorAndWidthHeight;
 };
 
-layout(binding = 2) uniform sampler2D uDepthTexture;
+layout(binding = 2) uniform highp sampler2D uDepthTexture;
 layout(rgba16f, binding = 3) uniform writeonly image2D uRtOutputImage;
 
 bool IntersectBox(vec3 origin, vec3 invDir, RtSceneBoxNode box, float tMin, float tMax,

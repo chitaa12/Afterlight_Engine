@@ -5,6 +5,7 @@
 
 #include "ae_ui.h"
 
+#include <cstddef>
 #include <cstdio>
 
 namespace {
@@ -17,6 +18,13 @@ struct ReportService {
 const ReportService* g_report = nullptr;
 const AeUiService* g_ui = nullptr;
 const AeHost* g_host = nullptr;
+AeWidget g_hierarchy = 0U;
+const AeUiTimelineTrack kTree[] = {
+    {sizeof(AeUiTimelineTrack), "actor", "Actor", -1, 1},
+    {sizeof(AeUiTimelineTrack), "graph", "Graph", 0, 1},
+    {sizeof(AeUiTimelineTrack), "clip", "Clip", 1, 0},
+};
+const AeUiTimelineSpan kSpan{sizeof(AeUiTimelineSpan), 2U, 2.0, 6.0, "Run", 1};
 
 void Note(const char* what) {
     if (g_report != nullptr && g_report->note != nullptr) {
@@ -35,6 +43,12 @@ void OnEvent(void*, const AeUiEvent* event) {
     std::snprintf(line, sizeof(line), "event %d row=%d value=%g text=%s", static_cast<int>(event->kind),
                   static_cast<int>(event->row), static_cast<double>(event->value), event->text != nullptr ? event->text : "");
     Note(line);
+}
+
+void OnHierarchySelect(void* user, const AeUiEvent* event) {
+    OnEvent(user, event);
+    // Emulate an advancing trace refreshing its tracks. The UI must keep a user's disclosure choice.
+    g_ui->timelineSetHierarchy(g_host, g_hierarchy, 2.0, 6.0, kTree, 3U, &kSpan, 1U);
 }
 
 uint32_t CellText(void*, const int32_t row, const int32_t column, char* buffer, const uint32_t capacity) {
@@ -105,6 +119,32 @@ int32_t Initialize(const AeHost* host) {
     g_ui->add(host, root, table, &grow);
     NoteResult("a box in itself", g_ui->add(host, root, root, nullptr) == AE_OK);
     NoteResult("a label in a label", g_ui->add(host, label, button, nullptr) == AE_OK);
+
+    if (g_ui->header.version >= 2U && g_ui->header.structSize >= offsetof(AeUiService, timelineSetHierarchy)) {
+        const AeWidget timeline = g_ui->create(host, AE_WIDGET_TIMELINE);
+        const char* names[] = {"Recorded pose", "Animation"};
+        AeUiTimelineSpan span{sizeof(AeUiTimelineSpan), 1U, 2.0, 6.0, "Sprint", 1};
+        NoteResult("timeline tracks", g_ui->timelineSetTracks(host, timeline, 2.0, 6.0, names, 2U, &span, 1U) == AE_OK);
+        span.track = 2U;
+        NoteResult("bad timeline track", g_ui->timelineSetTracks(host, timeline, 2.0, 6.0, names, 2U, &span, 1U) == AE_OK);
+        span.track = 1U;
+        span.endSeconds = 7.0;
+        NoteResult("bad timeline time", g_ui->timelineSetTracks(host, timeline, 2.0, 6.0, names, 2U, &span, 1U) == AE_OK);
+        g_ui->setCallback(host, timeline, AE_EVENT_CHANGED, &OnEvent, nullptr);
+        g_ui->setCallback(host, timeline, AE_EVENT_COMMIT, &OnEvent, nullptr);
+        g_ui->add(host, root, timeline, nullptr);
+    }
+    if (g_ui->header.version >= 3U && g_ui->header.structSize >= sizeof(AeUiService)) {
+        g_hierarchy = g_ui->create(host, AE_WIDGET_TIMELINE);
+        NoteResult("timeline hierarchy", g_ui->timelineSetHierarchy(host, g_hierarchy, 2.0, 6.0, kTree, 3U, &kSpan, 1U) == AE_OK);
+        auto broken = kTree[0];
+        broken.parent = 0;
+        NoteResult("bad hierarchy parent", g_ui->timelineSetHierarchy(host, g_hierarchy, 2.0, 6.0, &broken, 1U, nullptr, 0U) == AE_OK);
+        const AeUiTimelineTrack duplicate[]{kTree[0], kTree[0]};
+        NoteResult("duplicate hierarchy id", g_ui->timelineSetHierarchy(host, g_hierarchy, 2.0, 6.0, duplicate, 2U, nullptr, 0U) == AE_OK);
+        g_ui->setCallback(host, g_hierarchy, AE_EVENT_SELECT, &OnHierarchySelect, nullptr);
+        g_ui->add(host, root, g_hierarchy, nullptr);
+    }
 
     // Handles the plugin let go of keep working in their parent.
     g_ui->release(host, label);

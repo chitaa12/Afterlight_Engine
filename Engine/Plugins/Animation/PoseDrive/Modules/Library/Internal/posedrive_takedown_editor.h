@@ -15,7 +15,7 @@
 
 namespace AE::PoseDrive {
 
-/// The Takedown editor, built out of the engine's widgets (ae.ui.v1) and shown by a window of its own.
+/// The legacy Interaction editor, built out of the engine's widgets (ae.ui.v1) and shown by a window of its own.
 ///
 ///   [ Save | Undo Redo | + Row ]
 ///   [ the rows: id, where the pair stands, tolerance, when it fits, the two clips, what each does at the end ]
@@ -25,12 +25,12 @@ namespace AE::PoseDrive {
 /// A click on a cell opens a menu or a dialog for it. The document (`TakedownDocument`) holds every edit; this class
 /// shows it and sends edits to it. Every callback it gives a widget holds a weak reference to the editor, so a widget
 /// outliving the editor answers nothing.
-class TakedownEditor final : public std::enable_shared_from_this<TakedownEditor> {
+class LegacyInteractionEditor final : public std::enable_shared_from_this<LegacyInteractionEditor> {
 public:
-    explicit TakedownEditor(std::string path);
-    ~TakedownEditor();
-    TakedownEditor(const TakedownEditor&) = delete;
-    TakedownEditor& operator=(const TakedownEditor&) = delete;
+    explicit LegacyInteractionEditor(std::string path);
+    ~LegacyInteractionEditor();
+    LegacyInteractionEditor(const LegacyInteractionEditor&) = delete;
+    LegacyInteractionEditor& operator=(const LegacyInteractionEditor&) = delete;
 
     /// Opens the file. False (with `Error()`) when it cannot be read.
     [[nodiscard]] bool Start();

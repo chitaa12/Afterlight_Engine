@@ -3,9 +3,9 @@
   "target": "android",
   "assetBudgetBytes": 134217728,
   "runtimeFiles": [
-    "content/main.aescene",
-    "content/surface.aemat",
-    "content/surface.aetex",
+    "content/main.asset",
+    "content/surface.astd",
+    "content/surface.asset",
     "sample.aeproject",
     ".aeassetdb",
     "cooked.json"

@@ -76,7 +76,13 @@ TEST(PluginUiService, APluginBuildsAPanelOutOfEditorWidgetsAndHearsTheirEvents) 
 
     const prism::Ref<prism::Widget> root = WidgetOfHandle(RootHandle());
     ASSERT_NE(root, nullptr);
-    ASSERT_EQ(root->children().size(), 6U);
+    ASSERT_EQ(root->children().size(), 8U);
+    EXPECT_TRUE(Noted("timeline tracks: ok"));
+    EXPECT_TRUE(Noted("bad timeline track: refused"));
+    EXPECT_TRUE(Noted("bad timeline time: refused"));
+    EXPECT_TRUE(Noted("timeline hierarchy: ok"));
+    EXPECT_TRUE(Noted("bad hierarchy parent: refused"));
+    EXPECT_TRUE(Noted("duplicate hierarchy id: refused"));
 
     auto* label = Child<prism::Label>(*root, 0U);
     auto* button = Child<prism::Button>(*root, 1U);
@@ -109,6 +115,35 @@ TEST(PluginUiService, APluginBuildsAPanelOutOfEditorWidgetsAndHearsTheirEvents) 
     EXPECT_EQ(Notes(), (std::vector<std::string>{"event 1 row=-1 value=0 text=", "event 3 row=-1 value=0 text=typed",
                                                   "event 2 row=2 value=0 text=", "event 5 row=1 value=0 text="}));
 
+    auto* timeline = Child<prism::Slider>(*root, 6U);
+    ASSERT_NE(timeline, nullptr);
+    timeline->arrange({0.0F, 0.0F, 400.0F, 80.0F});
+    Notes().clear();
+    EXPECT_FALSE(timeline->onMouseDown({{30.0F, 32.0F}, prism::MouseButton::Left}));
+    EXPECT_TRUE(Notes().empty()) << "the track headers are not part of the time axis";
+    EXPECT_TRUE(timeline->onMouseDown({{276.0F, 32.0F}, prism::MouseButton::Left}));
+    EXPECT_FLOAT_EQ(timeline->value(), 0.5F);
+    EXPECT_TRUE(timeline->onMouseMove({{420.0F, 32.0F}, prism::MouseButton::None}));
+    EXPECT_TRUE(timeline->onMouseUp({{420.0F, 32.0F}, prism::MouseButton::Left}));
+    EXPECT_EQ(Notes(), (std::vector<std::string>{"event 2 row=-1 value=0.5 text=", "event 2 row=-1 value=1 text=",
+                                                  "event 3 row=-1 value=1 text="}));
+
+    auto* tree = Child<prism::Slider>(*root, 7U);
+    ASSERT_NE(tree, nullptr);
+    const auto expanded = tree->measure({500.0F, 200.0F});
+    const float row = expanded.y * 0.25F; // ruler, actor, graph, clip
+    tree->arrange({0.0F, 0.0F, 500.0F, expanded.y});
+    Notes().clear();
+    EXPECT_TRUE(tree->onMouseDown({{12.0F, row * 1.5F}, prism::MouseButton::Left}));
+    EXPECT_FLOAT_EQ(tree->measure({500.0F, 200.0F}).y, row * 2.0F) << "collapse survives refreshing the capture data";
+    EXPECT_FALSE(tree->onMouseDown({{40.0F, row * 3.5F}, prism::MouseButton::Left})) << "collapsed rows do not hit-test";
+    EXPECT_TRUE(tree->onMouseDown({{12.0F, row * 1.5F}, prism::MouseButton::Left}));
+    EXPECT_FLOAT_EQ(tree->measure({500.0F, 200.0F}).y, expanded.y);
+    EXPECT_TRUE(tree->onMouseDown({{60.0F, row * 3.5F}, prism::MouseButton::Left}));
+    EXPECT_FLOAT_EQ(tree->value(), 0.0F) << "clicking a tree row does not move the playhead";
+    EXPECT_EQ(Notes(), (std::vector<std::string>{"event 4 row=0 value=0 text=actor", "event 4 row=0 value=0 text=actor",
+                                                  "event 4 row=2 value=0 text=clip"}));
+
     // After the plugin unloads its widgets (kept alive here) answer nothing and its handles are gone.
     const AeWidget handle = RootHandle();
     Notes().clear();
@@ -117,6 +152,7 @@ TEST(PluginUiService, APluginBuildsAPanelOutOfEditorWidgetsAndHearsTheirEvents) 
     Notes().clear();
     button->onClick();
     table->onActivate(0);
+    timeline->onMouseDown({{180.0F, 32.0F}, prism::MouseButton::Left});
     EXPECT_EQ(table->cellText(0, 0), "");
     EXPECT_TRUE(Notes().empty()) << "no call into the unloaded library";
     UnregisterEditorPluginServices(services);

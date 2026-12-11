@@ -8,18 +8,18 @@
 namespace AE::PoseDrive {
 
 /// The asset type PoseDrive registers.
-inline constexpr std::string_view kPoseDatabaseExtension = ".apdb";
+inline constexpr std::string_view kPoseDatabaseExtension = ".asset";
 /// The Pose Router asset type.
-inline constexpr std::string_view kPoseRouterExtension = ".aprtr";
+inline constexpr std::string_view kPoseRouterExtension = ".asset";
 /// The Traversal Rules asset type.
-inline constexpr std::string_view kPoseTraversalExtension = ".atrv";
-/// The Takedown asset type.
-inline constexpr std::string_view kPoseTakedownExtension = ".atkd";
+inline constexpr std::string_view kPoseTraversalExtension = ".asset";
+/// File extension used by the legacy Interaction asset type.
+inline constexpr std::string_view kLegacyInteractionExtension = ".asset";
 
 /// The Interaction asset type.
-inline constexpr std::string_view kPoseInteractionExtension = ".aint";
+inline constexpr std::string_view kPoseInteractionExtension = ".asset";
 /// The Environment Profile asset type.
-inline constexpr std::string_view kPoseEnvironmentExtension = ".aenv";
+inline constexpr std::string_view kPoseEnvironmentExtension = ".asset";
 
 /// Adds PoseDrive to the editor through the plugin SDK's services: the Pose Database and Pose Router asset types (the + Add menu
 /// entries under Animation, Open), its windows, and what it adds to an Entity Editor. False when the editor has no asset

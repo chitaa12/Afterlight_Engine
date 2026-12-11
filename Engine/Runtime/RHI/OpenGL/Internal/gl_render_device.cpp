@@ -476,8 +476,10 @@ GlRenderDevice::GlRenderDevice(Window::IWindowManager& windowManager)
         m_impl->state.cachedCapabilities = GetCapabilities();
         m_impl->state.capabilitiesCached = true;
         Detail::RegisterGlDebugCallback(m_impl->state.gl);
-        AE_INFO("GlRenderDevice: initialized, backend GL_VERSION={}",
-                  reinterpret_cast<const char*>(glGetString(GL_VERSION)));
+        AE_INFO("GlRenderDevice: initialized, GL_VENDOR={}, GL_RENDERER={}, GL_VERSION={}",
+                reinterpret_cast<const char*>(glGetString(GL_VENDOR)),
+                reinterpret_cast<const char*>(glGetString(GL_RENDERER)),
+                reinterpret_cast<const char*>(glGetString(GL_VERSION)));
     }
 }
 

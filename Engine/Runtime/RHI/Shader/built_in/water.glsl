@@ -110,7 +110,7 @@ uniform float uCameraNear;
 uniform float uCameraFar;
 
 uniform sampler2D uSceneColorTexture;
-uniform sampler2D uSceneDepthTexture;
+uniform highp sampler2D uSceneDepthTexture;
 uniform float uDepthNdcScale;
 uniform float uDepthNdcBias;
 

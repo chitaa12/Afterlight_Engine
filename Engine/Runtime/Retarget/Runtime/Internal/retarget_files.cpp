@@ -264,7 +264,7 @@ RetargetFilesResult RetargetFiles(const RetargetFilesRequest& request, const Hum
                                         const RetargetProgress& progress) {
     RetargetFilesResult result;
     const bool hasModel = !request.model.empty();
-    // The mesh nodes of the character published beside it (`<model>.part-<node>.aemodel`): each is a mesh of
+    // The mesh nodes of the character published beside it (`<model>.part-<node>.asset`): each is a mesh of
     // its own that binds to the same skeleton, so it is conformed with the model or the scene would draw
     // old meshes on the conformed rig.
     std::vector<fs::path> partFiles;
@@ -273,7 +273,7 @@ RetargetFilesResult RetargetFiles(const RetargetFilesRequest& request, const Hum
         std::error_code listError;
         for (const fs::directory_entry& entry : fs::directory_iterator(request.model.parent_path(), listError)) {
             const std::string name = entry.path().filename().string();
-            if ((entry.path().extension() == ".aemodel" || entry.path().extension() == ".amdl") && name.rfind(partPrefix, 0U) == 0U &&
+            if (entry.path().extension() == ".asset" && name.rfind(partPrefix, 0U) == 0U &&
                 entry.is_regular_file(listError)) {
                 partFiles.push_back(entry.path());
             }
@@ -345,7 +345,7 @@ RetargetFilesResult RetargetFiles(const RetargetFilesRequest& request, const Hum
         // character stands in the A-pose without one vertex of its file moving, and clips conformed
         // to the humanoid play on it exactly.
         skeletonFile = request.model;
-        skeletonFile.replace_extension(request.model.extension() == ".amdl" ? ".askl" : ".aeskel");
+        skeletonFile.replace_extension(".arig");
         conformedSkeletonAsset.skeletonId = request.model.stem().string();
         conformedSkeletonAsset.joints.reserve(conformed->skeleton.bones.size());
         for (const RetargetBone& bone : conformed->skeleton.bones) {
@@ -366,14 +366,14 @@ RetargetFilesResult RetargetFiles(const RetargetFilesRequest& request, const Hum
         }
     }
 
-    // Reserve report slots in exact canonical order: model, .aeskel, parts, then animations in request order.
+    // Reserve report slots in exact canonical order: model, .arig, parts, then animations in request order.
     const std::size_t animReportBase = hasModel ? (2U + partFiles.size()) : 0U;
     result.files.resize(animReportBase + request.animations.size());
     for (std::size_t i = 0U; i < request.animations.size(); ++i) {
         result.files[animReportBase + i].file = request.animations[i];
     }
 
-    // Partition animations into embedded .aemodel#take groups (1 read + 1 write per model) and loose .aeanim files.
+    // Partition animations into embedded .asset#take groups (1 read + 1 write per model) and loose .acast files.
     struct EmbeddedReq final {
         std::size_t requestIndex = 0U;
         std::string take;
@@ -496,7 +496,7 @@ RetargetFilesResult RetargetFiles(const RetargetFilesRequest& request, const Hum
         result.files[0] = RetargetFileReport{request.model, true, modelNote};
         ++progressDone;
 
-        // Write sibling .aeskel (A-pose rest skeleton).
+        // Write sibling .arig (A-pose rest skeleton).
         if (!backup.BackupOnce(skeletonFile, backupError)) {
             return failWithRollback(backupError);
         }
@@ -524,7 +524,7 @@ RetargetFilesResult RetargetFiles(const RetargetFilesRequest& request, const Hum
         }
     }
 
-    // Batch-conform embedded takes inside any other .aemodel (e.g. already-conformed model or folder of .aemodels).
+    // Batch-conform embedded takes inside any other .asset (e.g. already-conformed model or folder of .assets).
     for (const auto& [backingModel, reqs] : embeddedGroups) {
         std::vector<Asset::AnimationClipAsset> takes;
         std::uint64_t stamp = 0U;
@@ -578,7 +578,7 @@ RetargetFilesResult RetargetFiles(const RetargetFilesRequest& request, const Hum
         }
     }
 
-    // Stream loose .aeanim files one clip at a time (O(1) peak memory even for 1,000+ animations).
+    // Stream loose .acast files one clip at a time (O(1) peak memory even for 1,000+ animations).
     for (const std::size_t reqIndex : looseIndices) {
         const fs::path& path = request.animations[reqIndex];
         report(++progressDone, path.filename().string());

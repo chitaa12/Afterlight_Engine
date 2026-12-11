@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -46,7 +47,7 @@ struct BuildRequest final {
     /// Where a successful build writes the database (`.pddb`).
     std::filesystem::path output;
     /// When the database already at `output` was made from exactly these inputs (its build key matches), do not build:
-    /// the build finishes at once with `BuildReport::upToDate` set and the file is left alone.
+    /// the worker reports `BuildReport::upToDate` and the file is left alone.
     bool skipIfCurrent = false;
     /// Left and right joint names of each pair, and the plane ("x" or "z") the mirrored copies are reflected in.
     std::vector<std::pair<std::string, std::string>> mirrorPairs;
@@ -110,5 +111,10 @@ struct PosedJoint final {
 
 /// The clip's skeleton posed at `timeSeconds` (clamped, or wrapped when `looping`); empty for a clip with no skeleton.
 [[nodiscard]] std::vector<PosedJoint> SamplePose(const PoseClip& clip, double timeSeconds, bool looping);
+
+/// Mirrors sampled world-space joint positions for the editor viewport. The pair list is authored by the database;
+/// missing pairs are ignored so partial source skeletons remain previewable.
+void MirrorPreviewPose(std::span<PosedJoint> pose, std::span<const ClipBone> bones,
+                       std::span<const std::pair<std::string, std::string>> pairs, bool reflectX) noexcept;
 
 } // namespace AE::PoseDrive::Api

@@ -7,6 +7,9 @@
 #include "posedrive_schema.h"
 
 #include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
 #include <string>
 #include <vector>
 
@@ -38,6 +41,11 @@ struct ClipRig final {
     std::uint32_t rootBone = 0U;
     std::vector<std::uint32_t> jointBones;
 };
+
+/// Exact authored names take precedence. For the starter humanoid slots only, accept an unambiguous
+/// retarget/import spelling. Never substitute the first bone or silently choose between two rigs.
+[[nodiscard]] std::optional<std::uint32_t> FindSchemaJoint(std::span<const ClipBone> bones, std::string_view name,
+                                                          std::string* problem = nullptr);
 
 /// False with `problem` when the clip's skeleton lacks the root joint or a joint the schema names.
 [[nodiscard]] bool ResolveRig(const PoseClip& clip, const PoseSchema& schema, const CompiledSchema& compiled, ClipRig& out,

@@ -277,7 +277,7 @@ std::string EditorEntityClassWindow::MakesText(const std::string_view itemId) co
     }
     const std::filesystem::path& directory = m_editor.m_entityClassPicker->directory;
     const std::string stem(item->fileStem.empty() ? item->label : item->fileStem);
-    const std::filesystem::path path = Editor::MakeUniqueContentPath(directory, stem, ".aent");
+    const std::filesystem::path path = Editor::MakeUniqueContentPath(directory, stem, Asset::kEntityAssetExtension);
     const std::string folder = directory.filename().string();
     return path.filename().string() + (folder.empty() ? std::string() : "   in " + folder);
 }

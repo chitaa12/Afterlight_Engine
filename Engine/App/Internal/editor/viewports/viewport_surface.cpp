@@ -27,7 +27,8 @@ namespace {
 // and the scene's own clear colour is indistinguishable from dark geometry.
 constexpr std::string_view kMeshBlitFragmentShader = R"(#version 330 core
 uniform sampler2D uMeshColor;
-uniform sampler2D uSceneDepth;
+// GLES sampler precision determines texelFetch precision independently of float defaults.
+uniform highp sampler2D uSceneDepth;
 uniform int uHasDepth;
 uniform int uDirectSceneDepth;
 uniform mat4 uSceneInvViewProj;
@@ -624,6 +625,16 @@ bool ViewportSurface::EnsureFramebuffers(const int width, const int height) {
         GLint maxSamples = 0;
         glGetIntegerv(GL_MAX_SAMPLES, &maxSamples);
         m_maxSamplesCache = static_cast<int>(maxSamples);
+        GLint maxTexture = 0;
+        GLint maxRenderbuffer = 0;
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexture);
+        glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &maxRenderbuffer);
+        m_maxFramebufferDimension = std::min(maxTexture, maxRenderbuffer);
+    }
+    // A failed storage call can leave the old attachment complete at its old size.
+    // Reject unsupported sizes before modifying either the live attachments or cached dimensions.
+    if (width > m_maxFramebufferDimension || height > m_maxFramebufferDimension) {
+        return false;
     }
     const int targetSamples =
         m_desiredMsaaSamples > 1 ? std::min(m_maxSamplesCache, m_desiredMsaaSamples) : 0;
@@ -644,19 +655,28 @@ bool ViewportSurface::EnsureFramebuffers(const int width, const int height) {
         targetSamples > 1 && m_sceneFbo != 0U && m_resolveFbo != 0U &&
         m_sceneColorTexture != 0U && m_msaaFbo != 0U &&
         m_msaaColorRb != 0U && m_msaaDepthRb != 0U && m_sceneDepthRb == 0U;
-    if (targetSamples == m_allocatedMsaaSamples && (reusableSingleSample || reusableMsaa)) {
-        // Resizing attachments is an internal operation: preserve the caller's GL bindings.
-        // Some mobile drivers are especially sensitive to leaving a different FBO/texture bound
-        // between editor panels that share the context.
-        GLint previousDrawFramebuffer = 0;
-        GLint previousReadFramebuffer = 0;
-        GLint previousTexture2D = 0;
-        GLint previousRenderbuffer = 0;
-        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &previousDrawFramebuffer);
-        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previousReadFramebuffer);
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture2D);
-        glGetIntegerv(GL_RENDERBUFFER_BINDING, &previousRenderbuffer);
+    const bool reuse = targetSamples == m_allocatedMsaaSamples && (reusableSingleSample || reusableMsaa);
+    if (!reuse) {
+        // Release the old layout before snapshotting bindings, so a removed attachment is
+        // never inadvertently rebound by name.
+        DestroyFramebuffers();
+    }
+    GLint previousDrawFramebuffer = 0;
+    GLint previousReadFramebuffer = 0;
+    GLint previousTexture2D = 0;
+    GLint previousRenderbuffer = 0;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &previousDrawFramebuffer);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previousReadFramebuffer);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture2D);
+    glGetIntegerv(GL_RENDERBUFFER_BINDING, &previousRenderbuffer);
+    const auto restoreBindings = [&] {
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(previousDrawFramebuffer));
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(previousReadFramebuffer));
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previousTexture2D));
+        glBindRenderbuffer(GL_RENDERBUFFER, static_cast<GLuint>(previousRenderbuffer));
+    };
 
+    if (reuse) {
         glBindFramebuffer(GL_FRAMEBUFFER, m_sceneFbo);
         glBindTexture(GL_TEXTURE_2D, m_sceneColorTexture);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
@@ -686,25 +706,18 @@ bool ViewportSurface::EnsureFramebuffers(const int width, const int height) {
             msaaComplete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
         }
 
+        restoreBindings();
         if (!sceneComplete || !resolveComplete || !msaaComplete) {
-            glBindFramebuffer(GL_FRAMEBUFFER, 0);
-            glBindTexture(GL_TEXTURE_2D, 0);
-            glBindRenderbuffer(GL_RENDERBUFFER, 0);
             AE_ERROR("ae_editor_app: resized viewport framebuffer incomplete (scene={}, resolve={}, msaa={})",
                      sceneComplete, resolveComplete, msaaComplete);
             DestroyFramebuffers();
             return false;
         }
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(previousDrawFramebuffer));
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(previousReadFramebuffer));
-        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previousTexture2D));
-        glBindRenderbuffer(GL_RENDERBUFFER, static_cast<GLuint>(previousRenderbuffer));
         m_framebufferWidth = width;
         m_framebufferHeight = height;
         return true;
     }
 
-    DestroyFramebuffers();
     m_framebufferWidth = width;
     m_framebufferHeight = height;
     m_allocatedMsaaSamples = targetSamples;
@@ -723,7 +736,7 @@ bool ViewportSurface::EnsureFramebuffers(const int width, const int height) {
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, m_msaaDepthRb);
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
             AE_ERROR("ae_editor_app: viewport MSAA framebuffer incomplete");
-            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            restoreBindings();
             DestroyFramebuffers();
             return false;
         }
@@ -747,7 +760,7 @@ bool ViewportSurface::EnsureFramebuffers(const int width, const int height) {
     }
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
         AE_ERROR("ae_editor_app: viewport scene framebuffer incomplete");
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        restoreBindings();
         DestroyFramebuffers();
         return false;
     }
@@ -763,7 +776,7 @@ bool ViewportSurface::EnsureFramebuffers(const int width, const int height) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_resolveColorTexture, 0);
     const bool complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    restoreBindings();
     if (!complete) {
         AE_ERROR("ae_editor_app: viewport resolve framebuffer incomplete");
         DestroyFramebuffers();

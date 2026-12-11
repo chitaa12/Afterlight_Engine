@@ -19,7 +19,7 @@ out vec4 FragColor;
 // (either 7-tap separable along (uBilateralAxisX, uBilateralAxisY) or a 3x3 fallback) so half-res
 // AO noise smooths cleanly without bleeding across geometric silhouettes or onto the sky.
 uniform sampler2D uSourceTexture;
-uniform sampler2D uDepthTexture;
+uniform highp sampler2D uDepthTexture;
 uniform int uSsaoBlurEnabled;
 uniform float uBilateralAxisX;
 uniform float uBilateralAxisY;

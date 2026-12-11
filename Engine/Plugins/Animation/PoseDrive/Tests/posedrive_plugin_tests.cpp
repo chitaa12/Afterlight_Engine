@@ -2,6 +2,7 @@
 
 #include "posedrive_pose_search_node.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -18,7 +19,7 @@
 namespace AE::PoseDrive {
 namespace {
 
-// PoseDrive's identity: what plugin.json and the library's descriptor both say.
+// PoseDrive's identity: what PoseDrive.plugin and the library's descriptor both say.
 constexpr std::string_view kPluginId = "ae.posedrive";
 constexpr std::string_view kPluginDisplayName = "PoseDrive";
 constexpr Plugins::NativePluginVersion kPluginVersion{0U, 1U, 0U};
@@ -29,9 +30,9 @@ std::filesystem::path PluginRoot() {
 }
 
 TEST(PoseDrivePluginTest, PluginJsonAgreesWithTheCodeIdentity) {
-    const std::filesystem::path manifestPath = PluginRoot() / "plugin.json";
+    const std::filesystem::path manifestPath = PluginRoot() / "PoseDrive.plugin";
     std::ifstream stream(manifestPath);
-    ASSERT_TRUE(stream.good()) << "No plugin.json at " << manifestPath.string();
+    ASSERT_TRUE(stream.good()) << "No PoseDrive.plugin at " << manifestPath.string();
     const nlohmann::json json = nlohmann::json::parse(stream, nullptr, /*allow_exceptions=*/false);
     ASSERT_TRUE(json.is_object());
 
@@ -76,28 +77,15 @@ TEST(PoseDrivePluginTest, TheShippedLibraryLoadsThroughTheHostAndUnloads) {
     EXPECT_FALSE(instance->Step(context).has_value()) << "nothing to search until a database is loaded";
     EXPECT_NE(instance->Explain().find("no database"), std::string::npos) << instance->Explain();
 
-    // The traversal node is a type of its own: it cannot work without a rule set, and with one it only needs the probe.
-    const auto traversalType = Scene::AnimationExternalNodes().Find(std::string(kTraversalNodeType));
-    ASSERT_NE(traversalType, nullptr);
-    Scene::AnimationGraphNode traversalNode = node;
-    traversalNode.externalType = std::string(kTraversalNodeType);
-    EXPECT_NE(traversalType->Validate(traversalNode).find("traversal.only"), std::string::npos);
-    Scene::AnimationExternalParameter rules;
-    rules.name = "traversal.rules";
-    rules.kind = Scene::AnimationExternalValueKind::Text;
-    rules.text = "course";
-    traversalNode.externalParameters = {database, rules};
-    EXPECT_NE(traversalType->Validate(traversalNode).find("probe.position"), std::string::npos);
-    Scene::AnimationExternalParameter probe;
-    probe.name = "probe.position";
-    probe.kind = Scene::AnimationExternalValueKind::Text;
-    probe.text = "me";
-    traversalNode.externalParameters = {database, rules, probe};
-    EXPECT_EQ(traversalType->Validate(traversalNode), "");
+    // Traversal is configured on the one Pose Search node, never registered as a second node type.
+    const std::vector<Scene::AnimationExternalField> searchFields = type->Fields(node);
+    EXPECT_NE(std::find_if(searchFields.begin(), searchFields.end(), [](const Scene::AnimationExternalField& field) {
+        return field.name == "traversal.only";
+    }), searchFields.end());
+    EXPECT_EQ(Scene::AnimationExternalNodes().Find("posedrive.traversal_search"), nullptr);
 
     EXPECT_TRUE(host.Unload(std::string(kPluginId)));
     EXPECT_EQ(Scene::AnimationExternalNodes().Find(std::string(kPoseSearchNodeType)), nullptr);
-    EXPECT_EQ(Scene::AnimationExternalNodes().Find(std::string(kTraversalNodeType)), nullptr);
     EXPECT_FALSE(instance->Step(context).has_value()) << "the shell of an unloaded plugin does nothing";
 }
 

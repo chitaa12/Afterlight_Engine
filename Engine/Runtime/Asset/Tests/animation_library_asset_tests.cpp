@@ -43,7 +43,7 @@ TEST(AnimationLibraryAssetTest, ValidationAcceptsEmptyAndPopulated) {
 }
 
 TEST(AnimationLibraryAssetTest, SaveThenLoad_RoundTripsEntriesVerbatim) {
-    const std::filesystem::path path = TestPath("ae_animation_library_round_trip.aeanimlib");
+    const std::filesystem::path path = TestPath("ae_animation_library_round_trip.asset");
     std::filesystem::remove(path);
     const AnimationLibraryAsset original = MakeValidLibrary();
     ASSERT_TRUE(SaveAnimationLibraryAsset(original, path));
@@ -54,7 +54,7 @@ TEST(AnimationLibraryAssetTest, SaveThenLoad_RoundTripsEntriesVerbatim) {
 }
 
 TEST(AnimationLibraryAssetTest, SaveThenLoad_RoundTripsEmptyLibrary) {
-    const std::filesystem::path path = TestPath("ae_animation_library_empty.aeanimlib");
+    const std::filesystem::path path = TestPath("ae_animation_library_empty.acast");
     std::filesystem::remove(path);
     AnimationLibraryAsset empty;
     empty.libraryId = "fresh";
@@ -69,7 +69,7 @@ TEST(AnimationLibraryAssetTest, SaveRefuses_DuplicateClipGuid) {
     AnimationLibraryAsset library = MakeValidLibrary();
     library.entries.push_back(AnimationLibraryEntry{AssetGuid{42U}, "Walk Again"});
     EXPECT_FALSE(IsAnimationLibraryAssetValid(library));
-    EXPECT_FALSE(SaveAnimationLibraryAsset(library, TestPath("ae_animation_library_dup.aeanimlib")));
+    EXPECT_FALSE(SaveAnimationLibraryAsset(library, TestPath("ae_animation_library_dup.acast")));
 }
 
 TEST(AnimationLibraryAssetTest, SaveRefuses_InvalidClipGuidAndBadNames) {
@@ -88,7 +88,7 @@ TEST(AnimationLibraryAssetTest, SaveRefuses_InvalidClipGuidAndBadNames) {
     AnimationLibraryAsset longId = MakeValidLibrary();
     longId.libraryId = std::string(kMaximumAnimationLibraryIdentifierBytes + 1U, 'x');
     EXPECT_FALSE(IsAnimationLibraryAssetValid(longId));
-    EXPECT_FALSE(SaveAnimationLibraryAsset(longId, TestPath("ae_animation_library_long.aeanimlib")));
+    EXPECT_FALSE(SaveAnimationLibraryAsset(longId, TestPath("ae_animation_library_long.acast")));
 }
 
 TEST(AnimationLibraryAssetTest, SaveRefuses_OverCapEntries) {
@@ -99,13 +99,13 @@ TEST(AnimationLibraryAssetTest, SaveRefuses_OverCapEntries) {
             AnimationLibraryEntry{AssetGuid{static_cast<std::uint64_t>(i + 1U)}, "Clip"});
     }
     EXPECT_FALSE(IsAnimationLibraryAssetValid(library));
-    EXPECT_FALSE(SaveAnimationLibraryAsset(library, TestPath("ae_animation_library_cap.aeanimlib")));
+    EXPECT_FALSE(SaveAnimationLibraryAsset(library, TestPath("ae_animation_library_cap.acast")));
 }
 
 TEST(AnimationLibraryAssetTest, LoadRejects_WrongKindEnvelope) {
     // A clip envelope is structurally a valid .aee file but the wrong kind — and saving it
     // proves the Animation path is undisturbed by the new AnimationLibrary kind beside it.
-    const std::filesystem::path path = TestPath("ae_animation_library_wrong_kind.aeanim");
+    const std::filesystem::path path = TestPath("ae_animation_library_wrong_kind.acast");
     std::filesystem::remove(path);
     AnimationClipAsset clip;
     clip.clipId = "walk";
@@ -119,7 +119,7 @@ TEST(AnimationLibraryAssetTest, LoadRejects_WrongKindEnvelope) {
 }
 
 TEST(AnimationLibraryAssetTest, LoadRejects_MalformedPayload) {
-    const std::filesystem::path garbage = TestPath("ae_animation_library_garbage.aeanimlib");
+    const std::filesystem::path garbage = TestPath("ae_animation_library_garbage.acast");
     std::filesystem::remove(garbage);
     {
         std::ofstream stream(garbage, std::ios::binary);
@@ -130,7 +130,7 @@ TEST(AnimationLibraryAssetTest, LoadRejects_MalformedPayload) {
 
     // Right kind, wrong bytes: proves AnimationLibrary flows through the envelope bound (a stale
     // Skeleton-capped bound would reject the kind before the payload is even inspected).
-    const std::filesystem::path badJson = TestPath("ae_animation_library_bad_json.aeanimlib");
+    const std::filesystem::path badJson = TestPath("ae_animation_library_bad_json.acast");
     std::filesystem::remove(badJson);
     const std::string payload = "{\"schema\":\"ae-animation-library-v1\"}"; // no libraryId/entries
     const auto* const bytes = reinterpret_cast<const std::byte*>(payload.data());

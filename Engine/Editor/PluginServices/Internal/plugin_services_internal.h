@@ -38,6 +38,9 @@ inline constexpr AeWidgetKind kExternalWidgetKind = 1000;
 /// The flag that goes false when the calling plugin unloads (null when the host is not a plugin's).
 [[nodiscard]] Alive PluginAlive(const AeHost* host);
 
+/// Retires studio worlds whose widget disappeared or whose owning plugin unloaded, even when not drawn.
+void PrunePluginViews(Editor::Editor& editor);
+
 /// Renders the plugin views under `root` (null: all) of window `window` and appends their images.
 void CollectPluginViews(Editor::Editor& editor, Editor::EditorHost& host, int window, const prism::Widget* root,
                         std::vector<Editor::EditorHost::ViewImage>& views);

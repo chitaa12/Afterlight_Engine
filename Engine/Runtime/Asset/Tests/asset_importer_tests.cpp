@@ -68,13 +68,9 @@ TEST_F(AssetImporterTest, ClassifySource_ReportsAuthorityAndRawParserBoundary) {
         std::string_view diagnostic;
     };
 
-    constexpr std::array<ClassificationCase, 38> kCases = {{
+    constexpr std::array<ClassificationCase, 20> kCases = {{
         {"Readme.TXT", AssetImportSourceKind::PlainText, "txt", true, false,
          "built-in text parser is registered"},
-        {"Character.AEMODEL", AssetImportSourceKind::MeshEnvelope, "aemodel", true, false,
-         "built-in generic copy importer is registered"},
-        {"Walk.AEANIM", AssetImportSourceKind::AnimationEnvelope, "aeanim", true, false,
-         "built-in generic copy importer is registered"},
         {"Character.FBX", AssetImportSourceKind::RawModel, "fbx", true, true,
          "format-specific parser is registered"},
         {"Character.DAE", AssetImportSourceKind::RawModel, "dae", false, true,
@@ -99,53 +95,21 @@ TEST_F(AssetImporterTest, ClassifySource_ReportsAuthorityAndRawParserBoundary) {
          "format-specific parser is not registered"},
         {"Notes.UNKNOWN", AssetImportSourceKind::Unknown, "unknown", false, false,
          "unsupported source extension"},
-        {"Character.ASCN", AssetImportSourceKind::SceneEnvelope, "ascn", true, false,
+        {"Character.ASSET", AssetImportSourceKind::GenericAssetEnvelope, "asset", true, false,
          "built-in generic copy importer is registered"},
-        {"Character.AENT", AssetImportSourceKind::PrefabEnvelope, "aent", true, false,
+        {"Humanoid.ARIG", AssetImportSourceKind::SkeletonEnvelope, "arig", true, false,
          "built-in generic copy importer is registered"},
-        {"Character.APFB", AssetImportSourceKind::PrefabEnvelope, "apfb", true, false,
+        {"Walk.ACAST", AssetImportSourceKind::AnimationEnvelope, "acast", true, false,
          "built-in generic copy importer is registered"},
-        {"Character.AWBP", AssetImportSourceKind::PrefabEnvelope, "awbp", true, false,
+        {"Surface.ASTD", AssetImportSourceKind::MaterialEnvelope, "astd", true, false,
          "built-in generic copy importer is registered"},
-        {"Character.AMDL", AssetImportSourceKind::MeshEnvelope, "amdl", true, false,
+        {"Packed.AORM", AssetImportSourceKind::TextureEnvelope, "aorm", true, false,
          "built-in generic copy importer is registered"},
-        {"Character.ATEX", AssetImportSourceKind::TextureEnvelope, "atex", true, false,
+        {"Main.ASHD", AssetImportSourceKind::ShaderEnvelope, "ashd", true, false,
          "built-in generic copy importer is registered"},
-        {"Character.ASHD", AssetImportSourceKind::ShaderEnvelope, "ashd", true, false,
+        {"Graph.ACPP", AssetImportSourceKind::BlueprintEnvelope, "acpp", true, false,
          "built-in generic copy importer is registered"},
-        {"Character.AMAT", AssetImportSourceKind::MaterialEnvelope, "amat", true, false,
-         "built-in generic copy importer is registered"},
-        {"Character.AANM", AssetImportSourceKind::AnimationEnvelope, "aanm", true, false,
-         "built-in generic copy importer is registered"},
-        {"Character.ASKL", AssetImportSourceKind::SkeletonEnvelope, "askl", true, false,
-         "built-in generic copy importer is registered"},
-        {"Character.AANL", AssetImportSourceKind::AnimationLibraryEnvelope, "aanl", true, false,
-         "built-in generic copy importer is registered"},
-        {"Character.AFNT", AssetImportSourceKind::FontEnvelope, "afnt", true, false,
-         "built-in generic copy importer is registered"},
-        {"Character.AMNT", AssetImportSourceKind::MotionMontageEnvelope, "amnt", true, false,
-         "built-in generic copy importer is registered"},
-        {"Character.ABP", AssetImportSourceKind::BlueprintEnvelope, "abp", true, false,
-         "built-in generic copy importer is registered"},
-        {"Character.AVFX", AssetImportSourceKind::ParticleSystemEnvelope, "avfx", true, false,
-         "built-in generic copy importer is registered"},
-        {"Character.AAUD", AssetImportSourceKind::AudioEnvelope, "aaud", true, false,
-         "built-in generic copy importer is registered"},
-        {"Character.ATBL", AssetImportSourceKind::DataTableEnvelope, "atbl", true, false,
-         "built-in generic copy importer is registered"},
-        {"Character.APDB", AssetImportSourceKind::PoseDatabaseEnvelope, "apdb", true, false,
-         "built-in generic copy importer is registered"},
-        {"Character.APRTR", AssetImportSourceKind::PoseRouterEnvelope, "aprtr", true, false,
-         "built-in generic copy importer is registered"},
-        {"Character.ATRV", AssetImportSourceKind::PoseTraversalEnvelope, "atrv", true, false,
-         "built-in generic copy importer is registered"},
-        {"Character.AENV", AssetImportSourceKind::PoseEnvironmentEnvelope, "aenv", true, false,
-         "built-in generic copy importer is registered"},
-        {"Character.AINT", AssetImportSourceKind::PoseInteractionEnvelope, "aint", true, false,
-         "built-in generic copy importer is registered"},
-        {"Character.ATKD", AssetImportSourceKind::PoseTakedownEnvelope, "atkd", true, false,
-         "built-in generic copy importer is registered"},
-    }};
+    }};;
 
     for (const ClassificationCase& expected : kCases) {
         const AssetImportSourceClassification actual = importer.ClassifySource(expected.path);
@@ -165,21 +129,25 @@ TEST_F(AssetImporterTest, ClassifySource_ReportsAuthorityAndRawParserBoundary) {
     EXPECT_EQ(custom.diagnostic, "custom importer is registered without built-in classification");
 }
 
-TEST_F(AssetImporterTest, CanonicalExtensionsCoverEveryShortAfterlightAssetFormat) {
-    constexpr std::array<std::pair<std::string_view, std::string_view>, 23> kFormats{{
-        {"aescene", "ascn"}, {"aentity", "aent"}, {"aeprefab", "apfb"}, {"aemodel", "amdl"},
-        {"aetex", "atex"}, {"aemat", "amat"}, {"aeshader", "ashd"}, {"aeanim", "aanm"},
-        {"aeskel", "askl"}, {"aeanimlib", "aanl"}, {"aebp", "abp"}, {"aewbp", "awbp"},
-        {"aefx", "avfx"}, {"aeaudio", "aaud"}, {"aefont", "afnt"}, {"aetable", "atbl"},
-        {"aemontage", "amnt"}, {"aeposedb", "apdb"}, {"aeposerouter", "aprtr"},
-        {"aetraversal", "atrv"}, {"aeenvironment", "aenv"}, {"aeinteraction", "aint"},
-        {"aetakedown", "atkd"},
+TEST_F(AssetImporterTest, CanonicalExtensionsAreOnlyTheCurrentAssetFormats) {
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 7> kFormats{{
+        {"asset", "asset"}, {"arig", "arig"}, {"acast", "acast"}, {"astd", "astd"},
+        {"aorm", "asset"}, {"ashd", "ashd"}, {"acpp", "acpp"},
     }};
-    for (const auto& [legacy, canonical] : kFormats) {
-        const auto actual = CanonicalAssetExtensionForExtension(legacy);
-        ASSERT_TRUE(actual.has_value()) << legacy;
-        EXPECT_EQ(*actual, canonical) << legacy;
-        EXPECT_EQ(CanonicalAssetExtensionForExtension("." + std::string{canonical}), canonical);
+    for (const auto& [extension, canonical] : kFormats) {
+        const auto actual = CanonicalAssetExtensionForExtension(extension);
+        ASSERT_TRUE(actual.has_value()) << extension;
+        EXPECT_EQ(*actual, canonical);
+        EXPECT_EQ(CanonicalAssetExtensionForExtension("." + std::string{extension}), canonical);
+    }
+    constexpr std::array<std::string_view, 25> kRetired{{
+        "aescene", "aentity", "aeprefab", "aemodel", "aetex", "aemat", "aeshader",
+        "aeanim", "aeskel", "aeanimlib", "aebp", "aewbp", "aefx", "aeaudio",
+        "aefont", "aetable", "aemontage", "aeposedb", "aeposerouter", "aetraversal",
+        "aeenvironment", "aeinteraction", "aetakedown", "aesc", "aemontagelib",
+    }};
+    for (const std::string_view extension : kRetired) {
+        EXPECT_EQ(CanonicalAssetExtensionForExtension(extension), std::nullopt) << extension;
     }
     EXPECT_EQ(CanonicalAssetExtensionForExtension("aebundle"), std::nullopt);
     EXPECT_EQ(CanonicalAssetExtensionForExtension("aesave"), std::nullopt);
@@ -261,6 +229,13 @@ TEST_F(AssetImporterTest, Import_RegistrationFailureReturnsInvalidAfterSuccessfu
     std::filesystem::remove(destinationPath);
 }
 
+TEST_F(AssetImporterTest, PoseSchemaUsesGenericAssetEnvelope) {
+    EXPECT_EQ(ExpectedAssetKindForExtension(".asset"), std::nullopt);
+    EXPECT_TRUE(IsCookableNativeEnvelopeExtension(".asset"));
+    EXPECT_EQ(ClassifyImportSourceKindForExtension(".asset"), AssetImportSourceKind::GenericAssetEnvelope);
+    EXPECT_EQ(AssetImportSourceKindLabel(AssetImportSourceKind::PoseSchemaEnvelope), "poseSchemaEnvelope");
+}
+
 TEST_F(AssetImporterTest, Import_GenericImporter_CopiesFileAndRegistersGuid) {
     const std::filesystem::path sourcePath = "ae_asset_importer_tests_source.txt";
     const std::filesystem::path destinationPath = "ae_asset_importer_tests_dest.txt";
@@ -279,9 +254,9 @@ TEST_F(AssetImporterTest, Import_GenericImporter_CopiesFileAndRegistersGuid) {
 }
 
 TEST_F(AssetImporterTest, Import_GenericImporter_CreatesMissingDestinationDirectories) {
-    const std::filesystem::path sourcePath = "ae_asset_importer_nested_source.aemodel";
+    const std::filesystem::path sourcePath = "ae_asset_importer_nested_source.asset";
     const std::filesystem::path destinationDirectory = "ae_asset_importer_nested_destination";
-    const std::filesystem::path destinationPath = destinationDirectory / "nested" / "asset.aemodel";
+    const std::filesystem::path destinationPath = destinationDirectory / "nested" / "asset.asset";
     std::filesystem::remove(sourcePath);
     std::filesystem::remove_all(destinationDirectory);
     WriteFixtureFile(sourcePath, "typed AE envelope import");
@@ -409,8 +384,8 @@ TEST(AssetImportSettingsTest, TextImportSettings_CacheVersionIsStable) {
 }
 
 TEST_F(AssetImporterTest, Import_TypedAEEnvelopeExtensions_CopyAndRegisterGuid) {
-    constexpr std::array<std::string_view, 4> kTypedEnvelopeExtensions = {
-        ".aemodel", ".aetex", ".aeshader", ".aemat"};
+    constexpr std::array<std::string_view, 7> kTypedEnvelopeExtensions = {
+        ".asset", ".arig", ".acast", ".astd", ".aorm", ".ashd", ".acpp"};
 
     for (const std::string_view extension : kTypedEnvelopeExtensions) {
         const std::filesystem::path sourcePath =
@@ -432,6 +407,24 @@ TEST_F(AssetImporterTest, Import_TypedAEEnvelopeExtensions_CopyAndRegisterGuid) 
     }
 }
 
+TEST_F(AssetImporterTest, Import_EntityExtensionRequiresPrefabKindAndKeepsLegacyReadable) {
+    const auto root = std::filesystem::temp_directory_path() / "ae_entity_import";
+    std::filesystem::remove_all(root);
+    ASSERT_TRUE(std::filesystem::create_directories(root));
+    const auto prefab = root / "legacy.apfb";
+    const auto target = root / "hero.aentity";
+    ASSERT_TRUE(WriteAeFile(prefab, AssetKind::Prefab, {}));
+    AssetDatabase db;
+    AssetImporter importer;
+    EXPECT_NE(importer.Import(prefab, target, db, AssetImportSettings{}), kInvalidAssetGuid);
+    EXPECT_TRUE(IsEntityAssetPath(target));
+    const auto misleading = root / "foreign.aentity";
+    ASSERT_TRUE(WriteAeFile(misleading, AssetKind::Mesh, {}));
+    EXPECT_EQ(importer.Import(misleading, target, db, AssetImportSettings{}), kInvalidAssetGuid);
+    EXPECT_TRUE(IsEntityAssetPath(target)) << "failed import leaves the existing entity untouched";
+    std::filesystem::remove_all(root);
+}
+
 TEST_F(AssetImporterTest, Import_RawShaderSource_InfersStageAndPublishesTypedEnvelope) {
     struct ShaderCase {
         std::string_view extension;
@@ -447,7 +440,7 @@ TEST_F(AssetImporterTest, Import_RawShaderSource_InfersStageAndPublishesTypedEnv
         const std::filesystem::path sourcePath =
             std::string("ae_asset_importer_raw_shader_source") + std::string(expected.extension);
         const std::filesystem::path destinationPath =
-            std::string("ae_asset_importer_raw_shader_destination") + std::string(expected.extension) + ".aeshader";
+            std::string("ae_asset_importer_raw_shader_destination") + std::string(expected.extension) + ".ashd";
         std::filesystem::remove(sourcePath);
         std::filesystem::remove(destinationPath);
         WriteFixtureFile(sourcePath, "#version 450\nvoid main() {}\n");
@@ -468,7 +461,7 @@ TEST_F(AssetImporterTest, Import_RawShaderSource_InfersStageAndPublishesTypedEnv
 
 TEST_F(AssetImporterTest, Import_RawShaderSource_RejectsEmptySourceAndPreservesDestination) {
     const std::filesystem::path sourcePath = "ae_asset_importer_raw_shader_empty.vert";
-    const std::filesystem::path destinationPath = "ae_asset_importer_raw_shader_empty.aeshader";
+    const std::filesystem::path destinationPath = "ae_asset_importer_raw_shader_empty.ashd";
     std::filesystem::remove(sourcePath);
     std::filesystem::remove(destinationPath);
     WriteFixtureFile(destinationPath, "prior typed shader");
@@ -666,42 +659,58 @@ TEST_F(AssetImporterTest, Import_ImporterReportsFailure_ReturnsInvalidAndLogsErr
 }
 
  
-TEST_F(AssetImporterTest, ShortNativeExtensions_AreCanonicalAndLegacyExtensionsRemainReadable) {
-    struct ExtensionCase { std::string_view legacy; std::string_view canonical; AssetKind kind; };
-    constexpr std::array<ExtensionCase, 23> cases{{
-        {".aescene", ".ascn", AssetKind::Scene},
-        {".aentity", ".aent", AssetKind::Prefab},
-        {".aeprefab", ".apfb", AssetKind::Prefab},
-        {".aewbp", ".awbp", AssetKind::Prefab},
-        {".aemodel", ".amdl", AssetKind::Mesh},
-        {".aetex", ".atex", AssetKind::Texture},
-        {".aeshader", ".ashd", AssetKind::Shader},
-        {".aemat", ".amat", AssetKind::Material},
-        {".aeanim", ".aanm", AssetKind::Animation},
-        {".aeskel", ".askl", AssetKind::Skeleton},
-        {".aeanimlib", ".aanl", AssetKind::AnimationLibrary},
-        {".aefont", ".afnt", AssetKind::Font},
-        {".aemontage", ".amnt", AssetKind::MotionMontage},
-        {".aebp", ".abp", AssetKind::Blueprint},
-        {".aefx", ".avfx", AssetKind::ParticleSystem},
-        {".aeaudio", ".aaud", AssetKind::Audio},
-        {".aetable", ".atbl", AssetKind::DataTable},
-        {".aeposedb", ".apdb", AssetKind::PoseDatabase},
-        {".aeposerouter", ".aprtr", AssetKind::PoseRouter},
-        {".aetraversal", ".atrv", AssetKind::PoseTraversal},
-        {".aeenvironment", ".aenv", AssetKind::PoseEnvironment},
-        {".aeinteraction", ".aint", AssetKind::PoseInteraction},
-        {".aetakedown", ".atkd", AssetKind::PoseTakedown},
+TEST_F(AssetImporterTest, CanonicalAssetExtensionsUseTypedEnvelopeKinds) {
+    EXPECT_EQ(CanonicalAssetExtensionForKind(AssetKind::Prefab), "aentity");
+    EXPECT_EQ(CanonicalAssetExtensionForKind(AssetKind::Mesh), "asset");
+    EXPECT_EQ(CanonicalAssetExtensionForKind(AssetKind::Audio), "asset");
+    EXPECT_EQ(CanonicalAssetExtensionForKind(AssetKind::ParticleSystem), "asset");
+    EXPECT_EQ(CanonicalAssetExtensionForKind(AssetKind::Skeleton), "arig");
+    EXPECT_EQ(CanonicalAssetExtensionForKind(AssetKind::Animation), "acast");
+    EXPECT_EQ(CanonicalAssetExtensionForKind(AssetKind::MotionMontage), "acast");
+    EXPECT_EQ(CanonicalAssetExtensionForKind(AssetKind::Material), "astd");
+    EXPECT_EQ(CanonicalAssetExtensionForKind(AssetKind::Shader), "ashd");
+    EXPECT_EQ(CanonicalAssetExtensionForKind(AssetKind::Blueprint), "acpp");
+
+    for (const std::string_view extension : {".asset", ".arig", ".acast", ".astd", ".aorm", ".ashd", ".acpp"}) {
+        EXPECT_TRUE(IsCookableNativeEnvelopeExtension(extension));
+        EXPECT_EQ(CanonicalAssetExtensionForExtension(extension).value_or(""),
+                  extension == ".aorm" ? std::string("asset") : NormalizeAssetExtension(extension));
+    }
+    for (const std::string_view ext : {".aentity", ".aent", ".apfb", ".aeprefab"}) {
+        EXPECT_TRUE(IsCookableNativeEnvelopeExtension(ext));
+        EXPECT_EQ(CanonicalAssetExtensionForExtension(ext), "aentity");
+        EXPECT_EQ(ExpectedAssetKindForExtension(ext), AssetKind::Prefab);
+        EXPECT_EQ(ClassifyImportSourceKindForExtension(ext), AssetImportSourceKind::PrefabEnvelope);
+    }
+    constexpr std::array<std::string_view, 46> kRetiredExtensions{{
+        ".aescene", ".aewbp", ".awbp",
+        ".aemodel", ".amdl", ".aetex", ".atex", ".aemat", ".aematerial", ".amat",
+        ".aeshader", ".aeanim", ".aanm", ".aeskel", ".askl", ".aeanimlib", ".aanl",
+        ".aefont", ".afnt", ".aemontage", ".amnt", ".aemontagelib", ".aebp", ".abp",
+        ".aefx", ".avfx", ".aeaudio", ".aaud", ".aetable", ".atbl",
+        ".aeposedb", ".apdb", ".aeposerouter", ".aprtr", ".aetraversal", ".atrv",
+        ".aeenvironment", ".aenv", ".aeinteraction", ".aint", ".aetakedown",
+        ".atkd", ".aesc", ".aerouter", ".acastlib", ".feature",
     }};
-    for (const ExtensionCase& entry : cases) {
-        EXPECT_EQ(CanonicalAssetExtensionForExtension(entry.legacy), entry.canonical);
-        EXPECT_EQ(CanonicalAssetExtensionForExtension(entry.canonical), entry.canonical);
-        EXPECT_EQ(ExpectedAssetKindForExtension(entry.legacy), entry.kind);
-        EXPECT_EQ(ExpectedAssetKindForExtension(entry.canonical), entry.kind);
-        EXPECT_TRUE(IsCookableNativeEnvelopeExtension(entry.canonical));
+    for (const std::string_view retired : kRetiredExtensions) {
+        EXPECT_FALSE(IsCookableNativeEnvelopeExtension(retired));
+        EXPECT_FALSE(CanonicalAssetExtensionForExtension(retired).has_value());
+        EXPECT_FALSE(ExpectedAssetKindForExtension(retired).has_value());
     }
     EXPECT_FALSE(CanonicalAssetExtensionForExtension(".aebundle").has_value());
     EXPECT_FALSE(CanonicalAssetExtensionForExtension(".aesave").has_value());
+}
+
+TEST_F(AssetImporterTest, GenericAssetAndAnimationExtensionsReadKindFromEnvelope) {
+    const std::filesystem::path genericPath = std::filesystem::temp_directory_path() / "ae_generic_asset.asset";
+    const std::filesystem::path animationPath = std::filesystem::temp_directory_path() / "ae_generic_animation.acast";
+    const std::vector<std::byte> payload{};
+    ASSERT_TRUE(WriteAeFile(genericPath, AssetKind::Mesh, payload));
+    ASSERT_TRUE(WriteAeFile(animationPath, AssetKind::MotionMontage, payload));
+    EXPECT_EQ(ExpectedAssetKindForPath(genericPath), AssetKind::Mesh);
+    EXPECT_EQ(ExpectedAssetKindForPath(animationPath), AssetKind::MotionMontage);
+    std::filesystem::remove(genericPath);
+    std::filesystem::remove(animationPath);
 }
 
 } // namespace

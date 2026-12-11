@@ -141,7 +141,7 @@ void EditorDetails::AddColliderFit(const Scene::Entity entity) {
         return;
     }
     // Only offered where there is a model to read: on the MeshInstance3D itself or a child of one.
-    if (!m_editor.LoadColliderSourceMesh(entity).has_value()) {
+    if (!m_editor.LoadColliderSourceMesh(entity)) {
         return;
     }
     const int category = m_grid->addCategory("Collider / Fit to Mesh", true);

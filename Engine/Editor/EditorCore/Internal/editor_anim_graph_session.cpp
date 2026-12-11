@@ -123,7 +123,8 @@ void Editor::StopAnimationGraphPreview() {
 }
 
 bool Editor::EditAnimationGraph(const Scene::Entity tree,
-                                     const std::function<void(Scene::AnimationGraphComponent&)>& change) {
+                                const std::function<void(Scene::AnimationGraphComponent&)>& change,
+                                const GraphEditPlayback playback) {
     if (!IsAuthoringCommandAllowed()) {
         return false;
     }
@@ -150,8 +151,11 @@ bool Editor::EditAnimationGraph(const Scene::Entity tree,
         m_animGraph.status = problem.empty() ? std::string{"That change could not be recorded."} : problem;
         return false;
     }
-    // The shape may have changed: the runtime rebuilds its per-node state from the new graph.
-    component.nodeStates.clear();
+    // Structural edits may invalidate runtime state. A preview-position edit only changes values
+    // on existing Blend Space nodes/parameters, so releasing its handle must not rewind the clips.
+    if (playback == GraphEditPlayback::Reset) {
+        component.nodeStates.clear();
+    }
     const EditorSelectionSnapshot selection = CaptureSelectionSnapshot();
     const bool dirtyBefore = m_sceneDirty;
     m_sceneDirty = true;

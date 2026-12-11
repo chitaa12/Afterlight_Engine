@@ -200,7 +200,7 @@ void EditorObjectMenu::Show(Editor& editor, const Scene::Entity entity, prism::T
                                  std::error_code error;
                                  std::filesystem::create_directories(folder, error);
                                  const std::filesystem::path path =
-                                     Editor::MakeUniqueContentPath(folder, name.empty() ? "Entity" : name, ".aent");
+                                     Editor::MakeUniqueContentPath(folder, name.empty() ? "Entity" : name, Asset::kEntityAssetExtension);
                                  if (editor.SaveSelectedPrefab(path)) {
                                      editor.RefreshProjectFileIndex();
                                      editor.m_contentStatusMessage = "Saved " + path.filename().string() + ".";

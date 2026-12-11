@@ -38,7 +38,7 @@ namespace {
 TEST(DataTablePipeline, BootstrapComposesImportAndTypedLoadServices) {
     const std::filesystem::path source = ::AE::Tests::ScratchRoot() / "ae_data_table_pipeline.csv";
     const std::filesystem::path destination =
-        ::AE::Tests::ScratchRoot() / "ae_data_table_pipeline.aetable";
+        ::AE::Tests::ScratchRoot() / "ae_data_table_pipeline.asset";
     static_cast<void>(std::filesystem::remove(source));
     static_cast<void>(std::filesystem::remove(destination));
     struct Cleanup final {

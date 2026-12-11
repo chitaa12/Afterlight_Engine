@@ -271,7 +271,7 @@ std::vector<std::size_t> ListContentFolder(const std::span<const Asset::ProjectF
     for (std::size_t index = 0U; index < entries.size(); ++index) {
         const std::filesystem::path& path = entries[index].relativePath;
         const bool shown = searching ? IsInsideContentDirectory(path, directory) &&
-                                           DoesContentNameMatch(path.filename().generic_string(), query)
+                                           DoesContentNameMatch(path.generic_string(), query)
                                      : path.parent_path() == directory;
         if (shown) {
             indices.push_back(index);
@@ -300,7 +300,7 @@ std::vector<std::size_t> ListContentShelf(const std::span<const Asset::ProjectFi
     std::vector<std::size_t> indices;
     for (const std::filesystem::path& item : shelf.items) {
         const auto it = std::ranges::find(entries, item, &Asset::ProjectFileEntry::relativePath);
-        if (it != entries.end() && DoesContentNameMatch(item.filename().generic_string(), query)) {
+        if (it != entries.end() && DoesContentNameMatch(item.generic_string(), query)) {
             indices.push_back(static_cast<std::size_t>(std::distance(entries.begin(), it)));
         }
     }

@@ -18,6 +18,7 @@ public class EditorCoreModule : ModuleRules
             "Diagnostics",
             "Networking",
             "PluginSDK",
+            "Online",
             "Retarget",
             "Prism",
             "Math",

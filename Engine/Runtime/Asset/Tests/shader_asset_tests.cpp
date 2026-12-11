@@ -34,7 +34,7 @@ namespace {
 }
 
 TEST(ShaderAssetTest, SaveThenLoad_RoundTripsFieldExact) {
-    const std::filesystem::path path = "ae_shader_asset_tests_round_trip.aeshader";
+    const std::filesystem::path path = "ae_shader_asset_tests_round_trip.ashd";
     std::filesystem::remove(path);
     const ShaderAsset original = MakeTestShader();
     ASSERT_TRUE(SaveShaderAsset(original, path));
@@ -76,7 +76,7 @@ TEST(ShaderAssetTest, LoadShaderAsset_WrongAssetKind_FailsCleanlyAndLogsError) {
 }
 
 TEST(ShaderAssetTest, LoadShaderAsset_MissingFile_ReturnsFalse) {
-    const std::filesystem::path path = "ae_shader_asset_tests_nonexistent.aeshader";
+    const std::filesystem::path path = "ae_shader_asset_tests_nonexistent.ashd";
     std::filesystem::remove(path);
 
     ShaderAsset shader;
@@ -84,7 +84,7 @@ TEST(ShaderAssetTest, LoadShaderAsset_MissingFile_ReturnsFalse) {
 }
 
 TEST(ShaderAssetTest, LoadShaderAsset_EmptySourceCode_FailsAndLogsError) {
-    const std::filesystem::path path = "ae_shader_asset_tests_empty_source.aeshader";
+    const std::filesystem::path path = "ae_shader_asset_tests_empty_source.ashd";
     std::filesystem::remove(path);
 
     ShaderAsset invalidShader = MakeTestShader();
@@ -113,7 +113,7 @@ TEST(ShaderAssetTest, LoadShaderAsset_EmptySourceCode_FailsAndLogsError) {
 }
 
 TEST(ShaderAssetTest, LoadShaderAsset_UnknownStageFailsBeforePublication) {
-    const std::filesystem::path path = "ae_shader_asset_tests_unknown_stage.aeshader";
+    const std::filesystem::path path = "ae_shader_asset_tests_unknown_stage.ashd";
     std::filesystem::remove(path);
     const std::string invalidPayload =
         R"({"stage":255,"sourceCode":"void main() { }","entryPointName":"main"})";
@@ -131,7 +131,7 @@ TEST(ShaderAssetTest, LoadShaderAsset_UnknownStageFailsBeforePublication) {
 }
 
 TEST(ShaderAssetTest, SaveShaderAsset_UnknownStagePreservesExistingEnvelope) {
-    const std::filesystem::path path = "ae_shader_asset_tests_unknown_stage_save.aeshader";
+    const std::filesystem::path path = "ae_shader_asset_tests_unknown_stage_save.ashd";
     std::filesystem::remove(path);
     const ShaderAsset original = MakeTestShader();
     ASSERT_TRUE(SaveShaderAsset(original, path));
@@ -149,7 +149,7 @@ TEST(ShaderAssetTest, SaveShaderAsset_UnknownStagePreservesExistingEnvelope) {
 }
 
 TEST(ShaderAssetTest, LoadShaderAsset_MalformedJson_FailsAndLogsError) {
-    const std::filesystem::path path = "ae_shader_asset_tests_malformed_json.aeshader";
+    const std::filesystem::path path = "ae_shader_asset_tests_malformed_json.ashd";
     std::filesystem::remove(path);
     const std::string garbage = "{ not valid json";
     const auto* const garbageBytes = reinterpret_cast<const std::byte*>(garbage.data());
@@ -177,7 +177,7 @@ TEST(ShaderAssetTest, LoadShaderAsset_MalformedJson_FailsAndLogsError) {
 }
 
 TEST(ShaderAssetTest, EndToEnd_RegisterLoaderThenLoad_ReachesLoadedWithMatchingData) {
-    const std::filesystem::path path = "ae_shader_asset_tests_end_to_end.aeshader";
+    const std::filesystem::path path = "ae_shader_asset_tests_end_to_end.ashd";
     std::filesystem::remove(path);
     const ShaderAsset original = MakeTestShader();
     ASSERT_TRUE(SaveShaderAsset(original, path));

@@ -228,9 +228,13 @@ ReplayResult ReplayTakedown(std::shared_ptr<const TakedownSet> set, const Takedo
     return result;
 }
 
-std::vector<std::string> ExplainTakedown(const TakedownRecording& recording, const std::size_t maximumLines) {
+namespace {
+
+std::vector<std::string> ExplainRecording(const TakedownRecording& recording, const std::size_t maximumLines, const bool legacy) {
     std::vector<std::string> lines;
-    lines.push_back("takedown \"" + recording.row + "\" of set \"" + recording.set + "\": attacker " + recording.attacker + ", victim " + recording.victim +
+    lines.push_back(std::string(legacy ? "takedown" : "interaction variant") + " \"" + recording.row + "\" of set \"" +
+                    recording.set + (legacy ? "\": attacker " : "\": initiator ") + recording.attacker +
+                    (legacy ? ", victim " : ", recipient ") + recording.victim +
                     ", started at clock " + Number(recording.startClock) + " s");
     if (recording.truncated) {
         lines.push_back("the recording was cut short after " + std::to_string(recording.events.size()) + " calls");
@@ -280,6 +284,16 @@ std::vector<std::string> ExplainTakedown(const TakedownRecording& recording, con
     }
     lines.push_back(std::to_string(frame) + " frames, " + std::to_string(recording.events.size()) + " calls");
     return lines;
+}
+
+} // namespace
+
+std::vector<std::string> ExplainTakedown(const TakedownRecording& recording, const std::size_t maximumLines) {
+    return ExplainRecording(recording, maximumLines, true);
+}
+
+std::vector<std::string> ExplainInteraction(const TakedownRecording& recording, const std::size_t maximumLines) {
+    return ExplainRecording(recording, maximumLines, false);
 }
 
 } // namespace AE::PoseDrive

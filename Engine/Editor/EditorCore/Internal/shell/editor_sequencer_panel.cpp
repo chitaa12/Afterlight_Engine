@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Westward Studio. All Rights Reserved.
 #include "editor_sequencer_panel.h"
+#include "asset_type_registry.h"
 #include "model_animations.h"
 
 #include "animation_clip_editing.h"
@@ -166,9 +167,11 @@ prism::Ref<prism::Widget> EditorSequencerPanel::Build() {
     column->add(m_keys, prism::Slot{1.0F});
     column->add(BuildStatusBar());
     auto page = prism::make<SequencerDrop>();
-    page->accepts = [](const std::string& path) {
-        const std::string ext = Utf8GenericOf(std::filesystem::path{path}.extension());
-        return ext == ".aeanimlib" || ext == ".aanl" || ext == ".aeanim" || ext == ".aanm";
+    page->accepts = [this](const std::string& path) {
+        std::filesystem::path candidate{path};
+        if (!candidate.is_absolute()) candidate = m_editor.m_services->GetProjectFileIndex().GetSnapshot().contentRoot / candidate;
+        const auto kind = Asset::ExpectedAssetKindForPath(candidate);
+        return kind == Asset::AssetKind::AnimationLibrary || kind == Asset::AssetKind::Animation;
     };
     page->dropped = [this](const std::string& path) { return AcceptDropped(path); };
     page->setChild(column);
@@ -246,7 +249,7 @@ prism::Ref<prism::Widget> EditorSequencerPanel::BuildToolbar() {
         }
     };
     row->add(m_keyButton, CentreSlot());
-    m_saveButton = ToolButton(prism::Icon::Save, "Save: write the edited clip to its .aanm (legacy .aeanim is still supported) (Ctrl+S)");
+    m_saveButton = ToolButton(prism::Icon::Save, "Save the edited animation clip as .acast (Ctrl+S)");
     m_saveButton->onClick = [this] { m_editor.SaveAnimationTimelineClip(); };
     row->add(m_saveButton, CentreSlot());
     auto undo = ToolButton(prism::Icon::Undo, "Undo a key edit (Ctrl+Z)");
@@ -519,7 +522,7 @@ void EditorSequencerPanel::ShowClipMenu() {
     std::weak_ptr<bool> alive = m_alive;
 
     // Never read/parse every clip file synchronously on menu open (causes OOM/ANR on large
-    // libraries or multi-MB .aemodel embedded takes on Android). Use cached ClipCards when present
+    // libraries or multi-MB .asset embedded takes on Android). Use cached ClipCards when present
     // and display the resolved asset name immediately otherwise.
     const auto clipItem = [&](const Asset::AssetGuid guid) {
         std::string label;
@@ -624,7 +627,7 @@ void EditorSequencerPanel::ShowClipMenu() {
         if (entry.kind != Asset::ProjectFileEntryKind::File) {
             continue;
         }
-        if ((Utf8GenericOf(entry.relativePath.extension()) != ".aeanimlib" && Utf8GenericOf(entry.relativePath.extension()) != ".aanl")) {
+        if (Asset::ExpectedAssetKindForPath(project.contentRoot / entry.relativePath) != Asset::AssetKind::AnimationLibrary) {
             continue;
         }
         if (!anyLibrary) {
@@ -658,7 +661,7 @@ void EditorSequencerPanel::ShowClipMenu() {
         bool anyClip = false;
         for (const Asset::ProjectFileEntry& entry : snapshot.entries) {
             if (entry.kind != Asset::ProjectFileEntryKind::File ||
-                (Utf8GenericOf(entry.relativePath.extension()) != ".aeanim" && Utf8GenericOf(entry.relativePath.extension()) != ".aanm")) {
+                Asset::ExpectedAssetKindForPath(snapshot.contentRoot / entry.relativePath) != Asset::AssetKind::Animation) {
                 continue;
             }
             if (entry.registeredAssetGuid.has_value() &&
@@ -793,9 +796,9 @@ void EditorSequencerPanel::ExportLibrary() {
             folder = clip.parent_path();
         }
         std::error_code ec;
-        std::filesystem::path target = folder / (name + ".aanl");
+        std::filesystem::path target = folder / (name + ".asset");
         for (int n = 2; std::filesystem::exists(target, ec) && !ec && n < 10000; ++n) {
-            target = folder / (name + " " + std::to_string(n) + ".aanl");
+            target = folder / (name + " " + std::to_string(n) + ".asset");
         }
         static_cast<void>(m_editor.ExportAnimationSequencerToLibrary(player, target));
     });
@@ -807,7 +810,7 @@ bool EditorSequencerPanel::AcceptDropped(const std::string& contentRelative) {
         return false;
     }
     const std::filesystem::path absolute = m_editor.m_services->GetProjectFileIndex().GetSnapshot().contentRoot / contentRelative;
-    if (absolute.extension() == ".aeanimlib" || absolute.extension() == ".aanl") {
+    if (Asset::ExpectedAssetKindForPath(absolute) == Asset::AssetKind::AnimationLibrary) {
         m_editor.RequestImportAnimationLibraryIntoSequencer(view.player, absolute);
         return true;
     }

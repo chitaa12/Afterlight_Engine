@@ -125,9 +125,8 @@ EditorViewportGizmos::~EditorViewportGizmos() {
 
 bool EditorViewportGizmos::TouchControllerVisible() const {
 #if defined(__ANDROID__)
-    if (Window::AndroidGlfwHasHardwareInput()) {
-        return false;
-    }
+    // An external input device is not a reason to remove the touch controls. The
+    // pad toggle remains reachable so users can choose on a mixed-input device.
     const prism::Rect r = rect();
     if (!visible() || m_gameWorkspace || r.w < 160.0F || r.h < 120.0F) {
         return false;
@@ -1040,7 +1039,7 @@ void EditorViewportGizmos::paint(prism::Canvas& c) {
         c.strokeRect(m_marqueeRect, prism::Color(110, 185, 255, 230), 1);
     }
 #if defined(__ANDROID__)
-    // Android-only Godot-style floating dual-thumb viewport controller (auto-hidden when mouse/KB active).
+    // Android-only floating dual-thumb viewport controller with an explicit show/hide toggle.
     if (m_touchControllerVisible) {
         const TouchControllerLayout layout = ComputeTouchLayout();
 

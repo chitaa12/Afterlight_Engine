@@ -3,6 +3,7 @@
 #include "motion_montage_asset.h"
 #include "asset_cooker.h"
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -13,6 +14,7 @@
 #include <nlohmann/json.hpp>
 #include "asset_database.h"
 #include "asset_type_registry.h"
+#include "material_graph_asset.h"
 #include "config_manager.h"
 #include "font_asset.h"
 #include "skeleton_asset.h"
@@ -49,13 +51,41 @@ std::string Extension(const std::filesystem::path& path) {
     std::transform(value.begin(),value.end(),value.begin(),[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return value;
 }
-/// A take kept inside a model ("Hero.aemodel#Walk") is runtime content of its model.
+/// A PoseDrive search image is an opaque sidecar, not a registered engine envelope.
+std::optional<std::filesystem::path> PoseDatabaseSidecar(const std::filesystem::path& authored) {
+    const auto header = Asset::ReadAeFileHeader(authored);
+    if (!header || header->assetType != Asset::AssetKind::PoseDatabase) {
+        return std::nullopt;
+    }
+    std::filesystem::path compiled = authored;
+    compiled.replace_extension(".pddb");
+    std::error_code error;
+    const auto status = std::filesystem::symlink_status(compiled, error);
+    if (status.type() == std::filesystem::file_type::not_found) {
+        return std::nullopt; // An authored database need not have been built yet.
+    }
+    if (error || !std::filesystem::is_regular_file(status)) {
+        throw std::runtime_error("Invalid Pose Database sidecar: " + compiled.string());
+    }
+    // Only check the outer file at cook time. The plugin validates the full image, version and checksum on load.
+    constexpr std::uintmax_t kMaximumSidecarBytes = 1ULL << 31;
+    constexpr std::array<char, 4> kImageMagic{'P', 'D', 'D', 'B'};
+    const auto size = std::filesystem::file_size(compiled);
+    std::ifstream source(compiled, std::ios::binary);
+    std::array<char, 4> magic{};
+    if (size <= kImageMagic.size() || size > kMaximumSidecarBytes ||
+        !source.read(magic.data(), magic.size()) || magic != kImageMagic) {
+        throw std::runtime_error("Invalid Pose Database sidecar: " + compiled.string());
+    }
+    return compiled;
+}
+/// A take kept inside a model ("Hero.asset#Walk") is runtime content of its model.
 bool EmbeddedClip(const std::filesystem::path& path, std::filesystem::path& model) {
     std::string take;
     return Asset::SplitEmbeddedClipPath(path, model, take);
 }
 bool RuntimePath(const std::filesystem::path& path) {
-    if (std::filesystem::path model; EmbeddedClip(path, model)) return Extension(model) == ".aemodel";
+    if (std::filesystem::path model; EmbeddedClip(path, model)) return Extension(model) == ".asset";
     return Asset::IsCookableRuntimeExtension(Extension(path));
 }
 void CheckGuid(Asset::AssetGuid guid, const Asset::AssetDatabase& db) {
@@ -123,9 +153,17 @@ bool Validate(const std::filesystem::path& path, Asset::AssetDatabase& db, const
         const std::string content{std::istreambuf_iterator<char>(input),{}};
         return !input.bad() && content.find('\0') == std::string::npos;
     }
+    // .ashd also stores authoring shader graphs as validated JSON; native compiled shader
+    // envelopes continue through the normal envelope loader below.
+    if (extension == ".ashd") {
+        Asset::MaterialGraphAsset graph;
+        if (Asset::LoadMaterialGraphAsset(path, graph)) {
+            return Asset::CompileMaterialGraphToGlsl(graph).ok;
+        }
+    }
     auto envelope = Asset::ReadAeFile(path);
     if (!envelope) return false;
-    const auto expectedKind = Asset::ExpectedAssetKindForExtension(extension);
+    const auto expectedKind = Asset::ExpectedAssetKindForPath(path);
     if (!expectedKind.has_value() || !Asset::IsCookableNativeEnvelopeExtension(extension) ||
         *expectedKind != envelope->first.assetType) {
         return false;
@@ -198,6 +236,17 @@ bool Validate(const std::filesystem::path& path, Asset::AssetDatabase& db, const
     case Asset::AssetKind::PoseTakedown: {
         Asset::PoseTakedownAsset v;
         return Asset::LoadPoseTakedownAsset(path,v);
+    }
+    case Asset::AssetKind::PoseSchema: {
+        const auto& bytes = envelope->second;
+        try {
+            const Json document = Json::parse(reinterpret_cast<const char*>(bytes.data()),
+                reinterpret_cast<const char*>(bytes.data()) + bytes.size());
+            return document.is_object() && document.value("format", std::string{}) == "ae-pose-schema-v1" &&
+                   document.contains("schema") && document.at("schema").is_string();
+        } catch (const std::exception&) {
+            return false;
+        }
     }
     case Asset::AssetKind::ParticleSystem: {
         Asset::ParticleSystemAsset v;
@@ -354,11 +403,19 @@ AssetCookResult CookProjectAssets(const std::filesystem::path& projectFile,
                 }
             }
         }
+        std::set<std::filesystem::path> poseSidecars;
         for (const auto& entry : std::filesystem::recursive_directory_iterator(content)) {
             if (entry.is_symlink()) throw std::runtime_error("Cook does not accept symlinks");
             if (!entry.is_regular_file()) continue;
             const auto extension = Extension(entry.path());
             if (Asset::IsCookableRuntimeExtension(extension)) required.insert(entry.path().lexically_relative(root));
+            if (extension == ".asset") {
+                if (const auto sidecar = PoseDatabaseSidecar(entry.path())) {
+                    const auto relative = sidecar->lexically_relative(root);
+                    poseSidecars.insert(relative);
+                    required.insert(relative);
+                }
+            }
         }
         Json runtimeFiles = Json::array();
         for (const auto& relative : required) {
@@ -368,7 +425,9 @@ AssetCookResult CookProjectAssets(const std::filesystem::path& projectFile,
             std::filesystem::create_directories(dest.parent_path());
             const auto extension = Extension(source);
             if (Asset::IsCookableRuntimeExtension(extension) && !Validate(source,db,contentPrefix)) throw std::runtime_error("Corrupt native content: " + source.string());
-            if (extension == ".aetex") CookTexture(source,dest,textureSizeLimit);
+            const auto cookedEnvelope = poseSidecars.contains(relative) ? std::nullopt : Asset::ReadAeFile(source);
+            if (cookedEnvelope && cookedEnvelope->first.assetType == Asset::AssetKind::Texture)
+                CookTexture(source,dest,textureSizeLimit);
             else std::filesystem::copy_file(source,dest);
             result.sourceBytes += std::filesystem::file_size(source);
             result.cookedBytes += std::filesystem::file_size(dest);
@@ -388,6 +447,27 @@ AssetCookResult CookProjectAssets(const std::filesystem::path& projectFile,
                 std::filesystem::copy_file(source,stage/p);
                 runtimeFiles.push_back(p.generic_string());
             }
+        }
+        // The runtime resolves this project-level opt-in separately from the platform's bundled
+        // plugin binaries. Without it, a cooked build silently disables opt-in plugins like PoseDrive.
+        const std::filesystem::path pluginSelection = "Plugins/plugins.json";
+        if (std::filesystem::is_regular_file(root / pluginSelection)) {
+            const auto source = Contained(root, root / pluginSelection);
+            constexpr std::uintmax_t kMaximumPluginSelectionBytes = 64U * 1024U;
+            if (std::filesystem::file_size(source) > kMaximumPluginSelectionBytes)
+                throw std::runtime_error("Project plugin selection is too large");
+            std::ifstream input(source);
+            const auto json = Json::parse(input, nullptr, false);
+            const auto validList = [&json](const char* key) {
+                if (!json.contains(key)) return true;
+                const auto& ids = json.at(key);
+                return ids.is_array() && std::all_of(ids.begin(), ids.end(), [](const auto& id) { return id.is_string(); });
+            };
+            if (!json.is_object() || !validList("enabled") || !validList("disabled"))
+                throw std::runtime_error("Invalid project plugin selection");
+            std::filesystem::create_directories((stage / pluginSelection).parent_path());
+            std::filesystem::copy_file(source, stage / pluginSelection);
+            runtimeFiles.push_back(pluginSelection.generic_string());
         }
         const char* targetName = "windows";
         if (target == CookTarget::Android) targetName = "android";

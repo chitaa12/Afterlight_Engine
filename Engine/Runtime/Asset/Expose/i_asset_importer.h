@@ -17,6 +17,7 @@ namespace AE::Asset {
 /// classification rather than hiding parser authority inside generic copy behavior.
 enum class AssetImportSourceKind {
     Unknown,
+    GenericAssetEnvelope,
     PlainText,
     SceneEnvelope,
     PrefabEnvelope,
@@ -38,6 +39,7 @@ enum class AssetImportSourceKind {
     PoseEnvironmentEnvelope,
     PoseInteractionEnvelope,
     PoseTakedownEnvelope,
+    PoseSchemaEnvelope,
     DataTableEnvelope,
     AudioEnvelope,
     RawModel,
@@ -99,10 +101,10 @@ struct ModelImportSettings final : AssetImportSettings {
 /// IAssetImporter is the spec's "import pipeline with settings per asset type" (Part 7.4):
 /// register an import function per source file extension, then Import() any source file
 /// through whichever one matches. Built-in registrations include the bounded text parser for `.txt`,
-/// deterministic generic envelope copying for AE-owned formats, including `.aeanim`, and bounded PNG/BMP/TGA-to-`.aetex`,
-/// OBJ-to-`.aemodel` (publishing the MTL materials and textures the OBJ uses), MTL-to-`.aemat`,
-/// glTF/GLB-to-`.aemodel` (publishing the primitive's material and every texture it samples), and
-/// JPEG-to-`.aetex` bridges. FBX conversion, raw animation decoding, multi-primitive glTF scenes and
+/// deterministic generic envelope copying for AE-owned formats, including `.acast`, and bounded PNG/BMP/TGA-to-`.asset`,
+/// OBJ-to-`.asset` (publishing the MTL materials and textures the OBJ uses), MTL-to-`.astd`,
+/// glTF/GLB-to-`.asset` (publishing the primitive's material and every texture it samples), and
+/// JPEG-to-`.asset` bridges. FBX conversion, raw animation decoding, multi-primitive glTF scenes and
 /// dynamic material variants remain independently registered through RegisterImporter().
 
 /// Thread-safety: thread-safe. Every method is guarded by an internal mutex, matching
@@ -123,8 +125,8 @@ public:
             importFunc) = 0;
 
     /// Importer callback that also receives the asset database (Foundation WP7). Importers that
-    /// publish MORE than the destination file - the FBX importer writes one `.aemat` per material
-    /// and must know those GUIDs before it writes the `.aemodel` that references them - register
+    /// publish MORE than the destination file - the FBX importer writes one `.astd` per material
+    /// and must know those GUIDs before it writes the `.asset` that references them - register
     /// through this overload; `Import` hands them the same database it registers the
     /// destination in afterwards. Everything else about the contract matches `RegisterImporter`.
     using DatabaseAwareImportFunc =

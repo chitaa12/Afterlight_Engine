@@ -31,7 +31,25 @@ int32_t Initialize(const AeHost* host) {
     if (animation == nullptr || g_report == nullptr || g_report->argument == nullptr) {
         return 1;
     }
-    Note(animation->loadClip(host, "/no/such/clip.aeanim") == 0U ? "missing file: refused" : "missing file: loaded");
+    if (animation->header.version >= 3U && animation->header.structSize >= sizeof(AeAnimationService) &&
+        animation->inspectClipFile != nullptr) {
+        AeClipFileSummary summary{};
+        summary.structSize = sizeof(summary);
+        char line[160];
+        const AeResult inspected = animation->inspectClipFile(host, g_report->argument(), &summary);
+        if (inspected == AE_OK) {
+            std::snprintf(line, sizeof(line), "summary duration=%g rest=%u tracks=%u events=%u",
+                          summary.durationSeconds, static_cast<unsigned>(summary.restBoneCount),
+                          static_cast<unsigned>(summary.boneTrackCount), static_cast<unsigned>(summary.eventCount));
+            Note(line);
+        }
+        const AeResult missing = animation->inspectClipFile(host, "/no/such/clip.acast", &summary);
+        Note(missing == AE_ERR_NOT_FOUND && summary.eventCount == 2U ? "missing summary: unchanged" : "missing summary: unexpected");
+        summary.structSize = 1U;
+        Note(animation->inspectClipFile(host, g_report->argument(), &summary) == AE_ERR_INVALID_ARGUMENT
+                 ? "short summary: refused" : "short summary: accepted");
+    }
+    Note(animation->loadClip(host, "/no/such/clip.acast") == 0U ? "missing file: refused" : "missing file: loaded");
     const AeClip clip = animation->loadClip(host, g_report->argument());
     if (clip == 0U) {
         return 2;

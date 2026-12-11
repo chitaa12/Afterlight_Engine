@@ -51,6 +51,30 @@ int32_t Initialize(const AeHost* host) {
         &found);
     Note("listed " + std::to_string(count) + " " + found.path + " guid=" + std::to_string(found.guid));
 
+    Found libraryFound;
+    const uint32_t libraryCount = project->listAssets(
+        host, AE_ASSET_KIND_ANIMATION_LIBRARY,
+        [](void* user, const char* path, const uint64_t guid) {
+            auto* out = static_cast<Found*>(user);
+            out->path = path;
+            out->guid = guid;
+        },
+        &libraryFound);
+    Note("typed libraries " + std::to_string(libraryCount) + " " + libraryFound.path +
+         " guid=" + std::to_string(libraryFound.guid));
+
+    Found clipFound;
+    const uint32_t clipCount = project->listAssets(
+        host, AE_ASSET_KIND_ANIMATION,
+        [](void* user, const char* path, const uint64_t guid) {
+            auto* out = static_cast<Found*>(user);
+            out->path = path;
+            out->guid = guid;
+        },
+        &clipFound);
+    Note("typed clips " + std::to_string(clipCount) + " " + clipFound.path +
+         " guid=" + std::to_string(clipFound.guid));
+
     char resolved[512] = {};
     const uint32_t needed = project->resolveGuid(host, found.guid, resolved, sizeof(resolved));
     Note(needed == 0U ? std::string("resolve: unknown") : std::string("resolved ") + resolved);

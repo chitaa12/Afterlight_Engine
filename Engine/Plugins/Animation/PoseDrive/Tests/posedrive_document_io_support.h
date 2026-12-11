@@ -42,6 +42,21 @@ inline DocumentIo MakeIo(const std::map<std::uint64_t, std::filesystem::path>& f
         }
         return MakeAssetClip(std::move(clip));
     };
+    io.inspectClip = [](const std::string& path, ClipFileSummary& out) {
+        const Asset::AnimationClipSummary summary = Asset::InspectAnimationClipFileSummary(PathFromUtf8(path));
+        out.valid = summary.valid;
+        out.conformed = summary.conformed;
+        out.hasRest = summary.hasRest;
+        out.hasBones = summary.hasBones;
+        out.durationSeconds = summary.durationSeconds;
+        out.objectSampleCount = summary.objectSampleCount;
+        out.eventCount = summary.eventCount;
+        out.boneTrackCount = summary.boneTrackCount;
+        out.objectTrackCount = summary.objectTrackCount;
+        out.restBoneCount = summary.restBoneCount;
+        out.morphTrackCount = summary.morphTrackCount;
+        return true;
+    };
     return io;
 }
 

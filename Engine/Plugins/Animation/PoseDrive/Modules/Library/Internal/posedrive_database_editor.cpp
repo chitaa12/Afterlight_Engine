@@ -1,12 +1,15 @@
 // Copyright (c) 2026 Westward Studio. All Rights Reserved.
 
 #include "posedrive_database_editor.h"
+#include "posedrive_preview_trajectory.h"
 
 #include "posedrive_ae_clip.h"
 #include "posedrive_editor_io.h"
+#include "posedrive_feature_vector.h"
 #include "posedrive_movement.h"
 #include "posedrive_runtime_databases.h"
 #include "posedrive_search.h"
+#include "posedrive_pose_search_editor.h"
 
 #include <algorithm>
 #include <array>
@@ -14,7 +17,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
+#include <new>
+#include <optional>
 #include <string_view>
 #include <type_traits>
 #include <system_error>
@@ -24,6 +30,7 @@ namespace AE::PoseDrive {
 
 namespace {
 
+constexpr float kGhostSpacing = 1.0F;
 constexpr std::array<const char*, 3> kQuantizationNames{"float32", "float16", "uint8"};
 constexpr std::array<const char*, 2> kMirrorAxisNames{"x", "z"};
 constexpr std::array<const char*, 4> kIndexNames{"auto", "linear", "kd", "vp"};
@@ -35,6 +42,10 @@ constexpr std::array<ChannelKind, 15> kChannelKinds{ChannelKind::JointPosition, 
                                                    ChannelKind::AngularVelocity, ChannelKind::FootContact,
                                                    ChannelKind::GaitPhase, ChannelKind::TimeToMarker,
                                                    ChannelKind::CurveValue};
+
+[[nodiscard]] std::string JoinStrings(const std::vector<std::string>& values);
+[[nodiscard]] std::string Lower(std::string text);
+
 
 [[nodiscard]] std::string Trim(std::string_view text) {
     std::size_t begin = 0U;
@@ -128,6 +139,123 @@ constexpr std::array<ChannelKind, 15> kChannelKinds{ChannelKind::JointPosition, 
     return out;
 }
 
+[[nodiscard]] std::string MotionText(const DocumentClip& clip) {
+    if (!clip.metadataValid) {
+        return clip.missing ? "Missing" : "Unknown";
+    }
+    std::vector<std::string> kinds;
+    if (clip.hasBones) kinds.emplace_back("Skeletal");
+    if (clip.objectSampleCount > 0U || clip.objectTrackCount > 0U) kinds.emplace_back("Object");
+    if (clip.morphTrackCount > 0U) kinds.emplace_back("Facial");
+    std::string out = kinds.empty() ? "No tracks" : JoinStrings(kinds);
+    out += " · " + FormatFloat(static_cast<float>(clip.durationSeconds)) + "s";
+    if (clip.eventCount > 0U) out += " · " + std::to_string(clip.eventCount) + " events";
+    return out;
+}
+
+[[nodiscard]] bool MatchesClipFilter(const DocumentClip& clip, const std::string& query) {
+    if (Trim(query).empty()) return true;
+
+    std::string searchable = Lower(clip.name);
+    const auto append = [&searchable](const std::vector<std::string>& values) {
+        for (const std::string& value : values) searchable += " " + Lower(value);
+    };
+    append(clip.tags);
+    append(clip.requirements);
+    if (clip.missing) searchable += " missing";
+    if (clip.metadataValid) {
+        if (clip.hasBones) searchable += " skeletal bones";
+        if (clip.hasRest) searchable += " rest skeleton";
+        if (clip.conformed) searchable += " conformed retargeted";
+        if (clip.objectSampleCount > 0U || clip.objectTrackCount > 0U) searchable += " object transform";
+        if (clip.morphTrackCount > 0U) searchable += " facial morph blendshape";
+        if (clip.eventCount > 0U) searchable += " events markers";
+        searchable += " " + FormatFloat(static_cast<float>(clip.durationSeconds));
+        searchable += " " + std::to_string(clip.boneTrackCount) + " bones";
+        searchable += " " + std::to_string(clip.restBoneCount) + " restbones";
+    }
+
+    const auto hasTag = [&clip](const std::string& value) {
+        return std::ranges::any_of(clip.tags, [&](const std::string& tag) {
+            return Lower(tag).find(value) != std::string::npos;
+        });
+    };
+    const auto numericMatch = [](const std::string& token, const std::string& key, const double actual) {
+        if (!token.starts_with(key)) return std::optional<bool>{};
+        const std::string expression = token.substr(key.size());
+        std::size_t opSize = 0U;
+        enum class Op { Equal, Greater, GreaterEqual, Less, LessEqual } op = Op::Equal;
+        if (expression.starts_with(">=")) { op = Op::GreaterEqual; opSize = 2U; }
+        else if (expression.starts_with("<=")) { op = Op::LessEqual; opSize = 2U; }
+        else if (expression.starts_with(">")) { op = Op::Greater; opSize = 1U; }
+        else if (expression.starts_with("<")) { op = Op::Less; opSize = 1U; }
+        else if (expression.starts_with("=")) { op = Op::Equal; opSize = 1U; }
+        else return std::optional<bool>{};
+        float expected = 0.0F;
+        if (!ParseFloat(std::string_view(expression).substr(opSize), expected)) return std::optional<bool>{false};
+        switch (op) {
+        case Op::Equal: return std::optional<bool>{std::abs(actual - expected) <= 0.0001};
+        case Op::Greater: return std::optional<bool>{actual > expected};
+        case Op::GreaterEqual: return std::optional<bool>{actual >= expected};
+        case Op::Less: return std::optional<bool>{actual < expected};
+        case Op::LessEqual: return std::optional<bool>{actual <= expected};
+        }
+        return std::optional<bool>{false};
+    };
+
+    // All terms are ANDed. Field terms provide precise filters; plain terms search names,
+    // tags, requirements and the metadata that is actually available from the host.
+    const std::string normalized = Lower(query);
+    std::size_t start = 0U;
+    while (start < normalized.size()) {
+        while (start < normalized.size() && std::isspace(static_cast<unsigned char>(normalized[start])) != 0) ++start;
+        if (start == normalized.size()) break;
+        std::size_t finish = start;
+        while (finish < normalized.size() && std::isspace(static_cast<unsigned char>(normalized[finish])) == 0) ++finish;
+        const std::string token = normalized.substr(start, finish - start);
+        bool matched = false;
+
+        if (token.starts_with("tag:")) {
+            const std::string value = token.substr(4U);
+            matched = !value.empty() && hasTag(value);
+        } else if (token.starts_with("needs:") || token.starts_with("req:")) {
+            const std::size_t prefix = token.starts_with("needs:") ? 6U : 4U;
+            const std::string value = token.substr(prefix);
+            matched = !value.empty() && std::ranges::any_of(clip.requirements, [&](const std::string& requirement) {
+                return Lower(requirement).find(value) != std::string::npos;
+            });
+        } else if (token == "status:missing" || token == "missing:true") {
+            matched = clip.missing;
+        } else if (token == "status:ready" || token == "missing:false") {
+            matched = !clip.missing && clip.metadataValid;
+        } else if (token == "status:unknown") {
+            matched = !clip.missing && !clip.metadataValid;
+        } else if (token == "type:skeletal" || token == "type:bone") {
+            matched = clip.metadataValid && clip.hasBones;
+        } else if (token == "type:object") {
+            matched = clip.metadataValid && (clip.objectSampleCount > 0U || clip.objectTrackCount > 0U);
+        } else if (token == "type:facial" || token == "type:morph") {
+            matched = clip.metadataValid && clip.morphTrackCount > 0U;
+        } else if (token == "conformed:true") {
+            matched = clip.metadataValid && clip.conformed;
+        } else if (token == "conformed:false") {
+            matched = clip.metadataValid && !clip.conformed;
+        } else if (const auto value = numericMatch(token, "duration", clip.durationSeconds); value.has_value()) {
+            matched = clip.metadataValid && *value;
+        } else if (const auto value = numericMatch(token, "events", static_cast<double>(clip.eventCount)); value.has_value()) {
+            matched = clip.metadataValid && *value;
+        } else if (const auto value = numericMatch(token, "bones", static_cast<double>(clip.restBoneCount)); value.has_value()) {
+            matched = clip.metadataValid && *value;
+        } else {
+            matched = searchable.find(token) != std::string::npos;
+        }
+
+        if (!matched) return false;
+        start = finish;
+    }
+    return true;
+}
+
 [[nodiscard]] std::string JoinStrings(const std::vector<std::string>& values) {
     std::string out;
     for (std::size_t i = 0U; i < values.size(); ++i) {
@@ -202,10 +330,7 @@ template <class F>
 DatabaseEditor::DatabaseEditor(std::string path) : m_path(std::move(path)), m_document(MakeEditorIo()) {}
 
 DatabaseEditor::~DatabaseEditor() {
-    if (m_job.build) {
-        m_job.build->Cancel();
-        m_job.build->Wait();
-    }
+    if (m_job.build) m_job.build->Cancel();
 }
 
 bool DatabaseEditor::Start() {
@@ -234,20 +359,61 @@ ae::Widget DatabaseEditor::Body(const bool toolbar) {
         bar.Add(BuildToolbar());
         window.Add(bar);
     }
-    ae::Widget body = ae::SplitH();
-    ae::Widget left = ae::SplitV();
-    left.Add(ae::Panel().Add(BuildLeft()), ae::Slot::Pane(0.0F, 220.0F).Stretch(1.0F));
-    left.Add(ae::Panel().Add(ae::Scroll().Add(BuildRight())), ae::Slot::Pane(300.0F, 160.0F));
-    body.Add(left, ae::Slot::Pane(400.0F, 320.0F));
-    body.Add(BuildCenter(), ae::Slot::Pane(0.0F, 420.0F).Stretch(1.0F));
+    const auto weak = weak_from_this();
+    auto sidebar = ae::VBox(4.0);
+    m_workspacePages = ae::Stack();
+    m_workspacePages.Add(BuildLeft());
+    m_workspacePages.Add(ae::Scroll().Add(BuildRight()));
+#ifdef __ANDROID__
+    m_workspaceTabs = ae::Segmented({"Clips", "Details", "Preview", "Analysis"}, 0);
+    m_workspacePages.Add(BuildCenter());
+    m_workspacePages.Add(BuildAnalysisPane());
+#else
+    m_workspaceTabs = ae::Segmented({"Clips", "Details"}, 0);
+#endif
+    m_workspaceTabs.OnChanged(Guard(weak, [](DatabaseEditor& self, const ae::Event& e) {
+        self.ShowWorkspacePage(e.row);
+    }));
+    ShowWorkspacePage(0);
+    sidebar.Add(m_workspaceTabs);
+    sidebar.Add(m_workspacePages, ae::Slot::Fill());
+#ifdef __ANDROID__
+    window.Add(sidebar, ae::Slot::Fill());
+#else
+    auto body = ae::SplitH();
+    body.Add(ae::Panel().Add(sidebar), ae::Slot::Pane(360.0F, 220.0F));
+    body.Add(BuildCenter(), ae::Slot::Pane(0.0F, 230.0F).Stretch(1.0F));
     window.Add(body, ae::Slot::Fill());
+#endif
 
+    auto progressRow = ae::HBox(6.0);
+    m_progress = ae::Progress();
+    m_progress.Visible(false);
+    m_progressText = Dim("");
+    m_progressText.Visible(false);
+    progressRow.Add(m_progress, ae::Slot::Aligned(AE_ALIGN_FILL, AE_ALIGN_CENTER).Stretch(1.0F));
+    progressRow.Add(m_progressText, Centre());
+    window.Add(progressRow);
     m_status = Dim("");
     ae::Widget footer = ae::HBox(8.0);
     footer.Add(m_status, ae::Slot::Aligned(AE_ALIGN_FILL, AE_ALIGN_CENTER).Stretch(1.0F).Margin(8.0F, 2.0F, 8.0F, 2.0F));
     window.Add(footer);
     m_shownRevision = 0U;
     return window;
+}
+
+void DatabaseEditor::ShowWorkspacePage(const int page) {
+    m_workspacePage = page;
+    m_workspaceTabs.Selected(page);
+    m_workspacePages.Selected(page);
+#ifdef __ANDROID__
+    // The viewport compositor sees the view's own visibility, not the active
+    // Stack page. Hide it explicitly so its old rectangle can't cover controls.
+    if (m_view) {
+        auto viewport = m_view.GetWidget();
+        viewport.Visible(page == 2); // Preview
+    }
+#endif
 }
 
 ae::Widget DatabaseEditor::BuildToolbar() {
@@ -258,6 +424,15 @@ ae::Widget DatabaseEditor::BuildToolbar() {
     m_saveButton = ae::ToolButton("save", "Save the database", "Save");
     m_saveButton.OnClick(Guard(weak, [](DatabaseEditor& self) { self.Save(); }));
     row.Add(m_saveButton, Centre());
+    ae::Widget openSearch = ae::ToolButton("search", "Open the dedicated Pose Search workspace", "Pose Search");
+    openSearch.OnClick(Guard(weak, [](DatabaseEditor& self) {
+        if (self.m_document.IsDirty()) {
+            self.Save();
+            if (self.m_document.IsDirty()) return;
+        }
+        static_cast<void>(OpenPoseSearchInWindow(self.m_path));
+    }));
+    row.Add(openSearch, Centre());
     m_undoButton = ae::ToolButton("undo", "Undo the last edit");
     m_undoButton.OnClick(Guard(weak, [](DatabaseEditor& self) {
         if (self.m_document.Undo()) {
@@ -284,11 +459,6 @@ ae::Widget DatabaseEditor::BuildToolbar() {
         }
     }));
     row.Add(m_buildButton, Centre());
-    m_progress = ae::Progress();
-    m_progress.FixedWidth(140.0);
-    row.Add(m_progress, ae::Slot::Aligned(AE_ALIGN_START, AE_ALIGN_CENTER).Margin(6.0F, 0.0F, 6.0F, 0.0F));
-    m_progressText = Dim("");
-    row.Add(m_progressText, Centre());
     return row;
 }
 
@@ -297,7 +467,9 @@ ae::Widget DatabaseEditor::BuildLeft() {
     ae::Widget column = ae::VBox(6.0);
     column.Padding(8.0);
 
+#ifndef __ANDROID__
     column.Add(Heading("Animation Library"));
+#endif
     ae::Widget slot = ae::HBox(4.0);
     m_libraryButton = ae::Button("Choose animation library...", "anim_library");
     m_libraryButton.Tooltip("The clips of this library are the clips the database searches");
@@ -309,88 +481,119 @@ ae::Widget DatabaseEditor::BuildLeft() {
         self.Changed();
     }));
     slot.Add(clear, Centre());
+#ifndef __ANDROID__
     column.Add(slot);
-
     column.Add(Heading("Clips"));
-    ae::Widget tools = ae::HBox(4.0);
-    ae::Widget filter = ae::TextInput("", "Filter clips");
+#endif
+    ae::Widget filter = ae::TextInput("", "Search: name, tag:walk, type:skeletal, duration>=1");
     filter.OnChanged(Guard(weak, [](DatabaseEditor& self, const ae::Event& event) {
         self.m_filter = event.text;
-        self.m_shownRevision = 0U;
     }));
+#ifdef __ANDROID__
+    // Retain space for actual clip rows on a short screen rather than stacking
+    // two headings, a library row, a filter and a separate selection readout.
+    auto tools = ae::HBox(8.0);
+    tools.Add(slot, ae::Slot::Fill().Stretch(1.0F));
     tools.Add(filter, ae::Slot::Aligned(AE_ALIGN_FILL, AE_ALIGN_CENTER).Stretch(1.0F));
-    ae::Widget all = ae::Button("All");
-    all.Tooltip("Search every clip");
-    all.OnClick(Guard(weak, [](DatabaseEditor& self) {
-        if (self.m_document.SetAllClipsEnabled(true)) {
-            self.Changed();
-        }
-    }));
-    tools.Add(all, Centre());
-    ae::Widget none = ae::Button("None");
-    none.Tooltip("Search no clip");
-    none.OnClick(Guard(weak, [](DatabaseEditor& self) {
-        if (self.m_document.SetAllClipsEnabled(false)) {
-            self.Changed();
-        }
-    }));
-    tools.Add(none, Centre());
     column.Add(tools);
-
-    ae::Widget picks = ae::HBox(4.0);
-    ae::Widget toggle = ae::Button("Search on/off");
-    toggle.Tooltip("Search or skip the picked clips");
-    toggle.OnClick(Guard(weak, [](DatabaseEditor& self) { self.ToggleSelected(false); }));
-    picks.Add(toggle, Centre());
-    ae::Widget loop = ae::Button("Loop on/off");
-    loop.Tooltip("Mark the picked clips as looping or not");
-    loop.OnClick(Guard(weak, [](DatabaseEditor& self) { self.ToggleSelected(true); }));
-    picks.Add(loop, Centre());
-    ae::Widget mirror = ae::Button("Mirror on/off");
-    mirror.Tooltip("Also build a left/right mirrored copy of the picked clips (set the joint pairs under Database Details > Mirror)");
-    mirror.OnClick(Guard(weak, [](DatabaseEditor& self) { self.ToggleMirror(self.SelectedClips()); }));
-    picks.Add(mirror, Centre());
-    ae::Widget speeds = ae::Button("Speeds...");
-    speeds.Tooltip("Also build copies of the picked clips played faster or slower");
-    speeds.OnClick(Guard(weak, [](DatabaseEditor& self) { self.EditSpeeds(self.SelectedClips()); }));
-    picks.Add(speeds, Centre());
-    ae::Widget needs = ae::Button("Needs...");
-    needs.Tooltip("Where the picked clips may be played: ranges of graph numbers, e.g. env.wallDistance=0.2..1.0");
-    needs.OnClick(Guard(weak, [](DatabaseEditor& self) { self.EditRequirements(self.SelectedClips()); }));
-    picks.Add(needs, Centre());
-    ae::Widget tags = ae::Button("Tags...");
-    tags.Tooltip("Choose the schema tags the picked clips carry");
-    tags.OnClick(Guard(weak, [](DatabaseEditor& self) { self.EditTags(self.SelectedClips()); }));
-    picks.Add(tags, Centre());
+#else
+    auto tools = ae::HBox(4.0);
+    tools.Add(filter, ae::Slot::Aligned(AE_ALIGN_FILL, AE_ALIGN_CENTER).Stretch(1.0F));
+    column.Add(tools);
+#endif
+    auto picks = ae::HBox(5.0);
+    m_selectAll = ae::CheckBox("Select all");
+    m_selectAll.MinHeight(38).Tooltip("Check all visible animations. Does not change which clips are built.");
+    m_selectAll.OnChanged(Guard(weak, [](DatabaseEditor& self, const ae::Event& event) {
+        self.m_clipChecks.SetVisible(self.m_visibleIds, event.value != 0.0F);
+        self.m_clips.Refresh();
+        self.RefreshSelection();
+    }));
+    picks.Add(m_selectAll, Centre());
+    m_editTags = ae::Button("Edit tags…");
+    m_editTags.MinHeight(38).Tooltip("Assign tags to the selected clips");
+    m_editTags.OnClick(Guard(weak, [](DatabaseEditor& self) { self.EditTags(self.SelectedClips()); }));
+    picks.Add(m_editTags, Centre());
+    m_clipActions = ae::Button("Clip actions…");
+    m_clipActions.MinHeight(38).Tooltip("Include, skip, loop, mirror, or edit clips");
+    m_clipActions.OnClick(Guard(weak, [](DatabaseEditor& self) { self.ShowClipMenu(0, 0, true); }));
+    picks.Add(m_clipActions, Centre());
+    m_selectionLabel = Dim("Check clips to tag them.");
+#ifdef __ANDROID__
+    picks.Add(m_selectionLabel, ae::Slot::Aligned(AE_ALIGN_FILL, AE_ALIGN_CENTER).Stretch(1.0F));
     column.Add(picks);
+#else
+    column.Add(picks);
+    column.Add(m_selectionLabel);
+#endif
 
-    m_clips.Columns({{"on", "On", 44.0F, 36.0F, AE_ALIGN_CENTER},
+    m_clipTableHost = ae::Panel();
+    RecreateClipTable();
+    column.Add(m_clipTableHost, ae::Slot::Fill());
+
+    m_clipSummary = Dim("");
+    column.Add(m_clipSummary);
+    return column;
+}
+
+void DatabaseEditor::RecreateClipTable() {
+    // Table selections and shift anchors are row indices. A new filter or library may
+    // put another asset at that same row. Drop the old selection before accepting edits.
+    const auto weak = weak_from_this();
+    m_clipTableHost.Clear();
+    m_clips = ae::Table();
+#ifdef __ANDROID__
+    // Fit all columns at the narrow landscape size, including the touch check target.
+    m_clips.Columns({{"select", "Select", 52.0F, 48.0F, AE_ALIGN_CENTER},
+                     {"on", "On", 38.0F, 36.0F, AE_ALIGN_CENTER},
+                     {"clip", "Clip", 144.0F, 80.0F, AE_ALIGN_START},
+                     {"tags", "Tags", 88.0F, 60.0F, AE_ALIGN_START},
+                     {"loop", "Loop", 52.0F, 40.0F, AE_ALIGN_CENTER},
+                     {"copies", "Copies", 80.0F, 60.0F, AE_ALIGN_START},
+                     {"needs", "Needs", 88.0F, 60.0F, AE_ALIGN_START},
+                     {"motion", "Motion", 130.0F, 80.0F, AE_ALIGN_START}});
+#else
+    m_clips.Columns({{"select", "Select", 58.0F, 48.0F, AE_ALIGN_CENTER},
+                     {"on", "On", 44.0F, 36.0F, AE_ALIGN_CENTER},
                      {"clip", "Clip", 240.0F, 80.0F, AE_ALIGN_START},
+                     {"tags", "Tags", 140.0F, 60.0F, AE_ALIGN_START},
                      {"loop", "Loop", 52.0F, 40.0F, AE_ALIGN_CENTER},
                      {"copies", "Copies", 120.0F, 60.0F, AE_ALIGN_START},
                      {"needs", "Needs", 150.0F, 60.0F, AE_ALIGN_START},
-                     {"tags", "Tags", 200.0F, 60.0F, AE_ALIGN_START}});
+                     {"motion", "Motion", 150.0F, 80.0F, AE_ALIGN_START}});
+#endif
     m_clips.Cells(Guard(weak, [](DatabaseEditor& self, const int row, const int col) -> std::string {
         if (row < 0 || row >= static_cast<int>(self.m_visible.size())) {
             return {};
         }
         const DocumentClip& clip = self.m_document.Clips()[static_cast<std::size_t>(self.m_visible[static_cast<std::size_t>(row)])];
         switch (col) {
-        case 0: return clip.enabled ? "on" : "off";
-        case 1: return clip.missing ? clip.name + "  (missing)" : clip.name;
-        case 2: return clip.looping ? "loop" : "";
-        case 3: return CopiesText(clip);
-        case 4: return JoinStrings(clip.requirements);
-        default: return JoinStrings(clip.tags);
+        case 0: return self.m_clipChecks.Contains(clip.clip) ? "✓" : "□";
+        case 1: return clip.enabled ? "on" : "off";
+        case 2: return clip.missing ? clip.name + "  (missing)" : clip.name;
+        case 3: return JoinStrings(clip.tags);
+        case 4: return clip.looping ? "loop" : "";
+        case 5: return CopiesText(clip);
+        case 6: return JoinStrings(clip.requirements);
+        default: return MotionText(clip);
         }
     }));
-    m_clips.OnActivate(Guard(weak, [](DatabaseEditor& self, const ae::Event&) { self.EditTags(self.SelectedClips()); }));
+    m_clips.OnSelect(Guard(weak, [](DatabaseEditor& self) { self.RefreshSelection(); }));
+    m_clips.OnCellClick(Guard(weak, [](DatabaseEditor& self, const ae::Event& event) {
+        if (event.row < 0 || static_cast<std::size_t>(event.row) >= self.m_visibleIds.size()) return;
+        if (event.column == 0) {
+            self.m_clipChecks.Toggle(self.m_visibleIds[static_cast<std::size_t>(event.row)]);
+            self.m_clips.Refresh();
+        } else {
+            self.m_clipChecks.UseFocusIfEmpty();
+        }
+        self.RefreshSelection();
+    }));
+    m_clips.OnActivate(Guard(weak, [](DatabaseEditor& self, const ae::Event& event) {
+        if (event.column != 0) self.EditTags(self.SelectedClips());
+    }));
     m_clips.OnContext(Guard(weak, [](DatabaseEditor& self, const ae::Event& event) { self.ShowClipMenu(event.x, event.y); }));
-    column.Add(m_clips, ae::Slot::Fill());
-
-    m_clipSummary = Dim("");
-    column.Add(m_clipSummary);
-    return column;
+    m_clipTableHost.Add(m_clips);
 }
 
 ae::Widget DatabaseEditor::Field(const std::string& placeholder, std::function<bool(const std::string&)> apply) {
@@ -527,13 +730,36 @@ ae::Widget DatabaseEditor::BuildCenter() {
     m_clock = Dim("0.00 / 0.00 s", "regular");
     transport.Add(m_clock, Centre());
     m_trajectoryBox = ae::CheckBox("Trajectory", true);
-    m_trajectoryBox.Tooltip("Show where the root is at the offsets of the schema's trajectory channels: blue before the pose, orange after");
-    transport.Add(m_trajectoryBox, Centre());
+    m_trajectoryBox.Tooltip("Show the root at the Schema offsets: dashed before now, solid after now");
+    m_trajectoryBox.Enabled(m_view.SupportsLines());
+    m_bonesBox = ae::CheckBox("Bones", true);
+    auto overlays = ae::HBox(10.0);
+    overlays.Padding(6.0);
+    overlays.Add(m_trajectoryBox, Centre());
+    overlays.Add(m_bonesBox, Centre());
+#ifndef __ANDROID__
+    overlays.Add(Dim("Dashed: history  |  Solid: future  |  Diamond: now"), Centre());
+#endif
     column.Add(transport);
+    column.Add(overlays);
+#ifdef __ANDROID__
+    column.Add(Dim("Past: dashed   ·   Future: solid   ·   Now: diamond"));
+    // The full-height preview keeps its transport visible on short landscape
+    // displays. The same channel/search tools live in the Analysis workspace.
+    return column;
+#else
+    ae::Widget split = ae::SplitV();
+    split.Add(column, ae::Slot::Pane(0.0F, 240.0F).Stretch(1.0F));
+    split.Add(BuildAnalysisPane(), ae::Slot::Pane(250.0F, 120.0F));
+    return split;
+#endif
+}
 
-    // The panels under the preview: one at a time, chosen by the tabs.
+ae::Widget DatabaseEditor::BuildAnalysisPane() {
+    const std::weak_ptr<DatabaseEditor> weak = weak_from_this();
+    // Show one analysis tool at a time.
     ae::Widget bottom = ae::VBox();
-    m_bottomTabs = ae::Segmented({"Channels", "Statistics", "Search", "Movement"}, 0);
+    m_bottomTabs = ae::Segmented({"Channels", "Statistics", "Search"}, 0);
     m_bottomTabs.OnChanged(Guard(weak, [](DatabaseEditor& self, const ae::Event& event) { self.ShowBottomTab(event.row); }));
     ae::Widget tabRow = ae::HBox();
     tabRow.Padding(6.0);
@@ -541,17 +767,12 @@ ae::Widget DatabaseEditor::BuildCenter() {
     bottom.Add(tabRow);
     m_bottomStack = ae::Stack();
     m_bottomStack.Add(BuildChannelsPane());
-    m_bottomStack.Add(BuildStatisticsPane());
+    m_bottomStack.Add(ae::Scroll().Add(BuildStatisticsPane()));
     m_bottomStack.Add(BuildSearchPane());
-    m_movementPane = std::make_shared<MovementPane>(m_document, Guard(weak, [](DatabaseEditor& self) { self.Changed(); }));
-    m_bottomStack.Add(m_movementPane->Build());
     bottom.Add(ae::Panel().Add(m_bottomStack), ae::Slot::Fill());
     ShowBottomTab(0);
 
-    ae::Widget split = ae::SplitV();
-    split.Add(column, ae::Slot::Pane(0.0F, 240.0F).Stretch(1.0F));
-    split.Add(bottom, ae::Slot::Pane(250.0F, 120.0F));
-    return split;
+    return bottom;
 }
 
 ae::Widget DatabaseEditor::BuildStatisticsPane() {
@@ -652,7 +873,12 @@ std::vector<ae::MenuItem> DatabaseEditor::Menus() {
 void DatabaseEditor::Frame() {
     FollowBuild();
     Refresh();
+#ifdef __ANDROID__
+    if (m_workspacePage == 2) TickPreview();
+    else m_ticked = false;
+#else
     TickPreview();
+#endif
     if (m_document.IsDirty() != m_shownDirty) {
         m_shownDirty = m_document.IsDirty();
         if (m_onDirty) {
@@ -668,15 +894,16 @@ void DatabaseEditor::SetStatus(const std::string& text, const bool problem) {
 }
 
 void DatabaseEditor::Refresh() {
-    if (m_movementPane) {
-        m_movementPane->Refresh();
-    }
     const bool building = IsBuilding();
     m_saveButton.Enabled(m_document.IsDirty());
     m_undoButton.Enabled(m_document.CanUndo() && !building);
     m_redoButton.Enabled(m_document.CanRedo() && !building);
-    m_buildButton.Text(building ? "Cancel Build" : "Build Database").Icon(building ? "stop" : "play");
-    if (m_shownRevision == m_revision && m_filter == m_shownFilter) {
+    m_buildButton.Text(building ? "Cancel Build" : m_document.IsDirty() ? "Save + Build" : "Build Database").Icon(building ? "stop" : "play");
+    if (m_shownRevision == m_revision) {
+        if (m_filter != m_shownFilter) {
+            m_shownFilter = m_filter;
+            RefreshClips();
+        }
         return;
     }
     m_shownRevision = m_revision;
@@ -740,15 +967,23 @@ void DatabaseEditor::RefreshStatistics() {
 
 void DatabaseEditor::RefreshClips() {
     m_visible.clear();
+    std::vector<AssetId> ids;
     const std::string needle = Lower(m_filter);
     const auto& clips = m_document.Clips();
     for (std::size_t i = 0U; i < clips.size(); ++i) {
-        if (needle.empty() || Lower(clips[i].name).find(needle) != std::string::npos) {
+        if (MatchesClipFilter(clips[i], needle)) {
             m_visible.push_back(static_cast<int>(i));
+            ids.push_back(clips[i].clip);
         }
     }
+    if (ids != m_visibleIds) {
+        m_clipChecks.RetainVisible(ids);
+        m_visibleIds = std::move(ids);
+        RecreateClipTable();
+    }
     m_clips.Rows(static_cast<int>(m_visible.size())).Refresh();
-    m_clipSummary.Text(std::to_string(m_document.EnabledClipCount()) + " of " + std::to_string(clips.size()) + " clips searched" +
+    RefreshSelection();
+    m_clipSummary.Text(clips.empty() ? "Choose an animation library to add clips." : std::to_string(m_document.EnabledClipCount()) + " of " + std::to_string(clips.size()) + " clips searched" +
                        (m_visible.size() != clips.size() ? "  -  " + std::to_string(m_visible.size()) + " shown" : ""));
 }
 
@@ -823,17 +1058,18 @@ void DatabaseEditor::TickPreview() {
     }
     m_playButton.Icon(m_playing ? "pause" : "play");
     if (m_view) {
-        std::vector<AeViewBone> bones = PreviewBones();
-        if (m_trajectoryBox && m_trajectoryBox.IsChecked()) {
-            const std::vector<AeViewBone> trajectory = TrajectoryViewBones();
-            bones.insert(bones.end(), trajectory.begin(), trajectory.end());
-        }
         for (const Match& match : m_matches) {
             static_cast<void>(ClipOfAsset(match.clip));
         }
-        const std::vector<AeViewBone> ghosts = GhostBones();
-        bones.insert(bones.end(), ghosts.begin(), ghosts.end());
+        std::vector<AeViewBone> bones;
+        if (m_bonesBox.IsChecked()) {
+            bones = PreviewBones();
+            const auto ghosts = GhostBones();
+            bones.insert(bones.end(), ghosts.begin(), ghosts.end());
+        }
         m_view.SetBones(bones);
+        m_view.SetLines(m_view.SupportsLines() && m_trajectoryBox.IsChecked() ? PreviewLines()
+                                                                           : std::vector<AeViewLine>{});
     }
 }
 
@@ -844,81 +1080,20 @@ std::vector<AeViewBone> DatabaseEditor::PreviewBones() const {
     return PoseBones(*m_previewClip, m_time, m_previewLooping, 0.0F, 0);
 }
 
-std::vector<AeViewBone> DatabaseEditor::TrajectoryViewBones() const {
-    if (!m_previewClip) {
-        return {};
+std::vector<AeViewLine> DatabaseEditor::PreviewLines() const {
+    const auto& schema = m_document.Schema();
+    std::vector<AeViewLine> lines;
+    if (m_previewClip) lines = PreviewTrajectory(*m_previewClip, schema, m_time, m_previewLooping);
+    for (std::size_t i = 0U; i < m_matches.size(); ++i) {
+        const auto& match = m_matches[i];
+        const auto found = m_ghostClips.find(match.clip);
+        if (found == m_ghostClips.end() || found->second == nullptr) continue;
+        const auto ghost = PreviewTrajectory(*found->second, schema, match.time, match.looping,
+                                               kGhostSpacing * static_cast<float>(i + 1U));
+        if (lines.size() + ghost.size() > 16384U) break;
+        lines.insert(lines.end(), ghost.begin(), ghost.end());
     }
-    // The offsets of every trajectory channel, once each, in time order: the points the database stores for a pose.
-    std::vector<float> offsets;
-    for (const FeatureChannel& channel : m_document.Schema().channels) {
-        if (channel.kind == ChannelKind::TrajectoryPosition) {
-            for (const float offset : channel.offsetsSeconds) {
-                if (std::isfinite(offset) && std::ranges::find(offsets, offset) == offsets.end()) {
-                    offsets.push_back(offset);
-                }
-            }
-        }
-    }
-    if (offsets.empty()) {
-        return {};
-    }
-    std::ranges::sort(offsets);
-    const auto rootOf = [this](const double time, float& x, float& z) {
-        for (const Api::PosedJoint& joint : Api::SamplePose(*m_previewClip, time, m_previewLooping)) {
-            if (joint.parent < 0) {
-                x = joint.x;
-                z = joint.z;
-                return true;
-            }
-        }
-        return false;
-    };
-    float originX = 0.0F;
-    float originZ = 0.0F;
-    if (!rootOf(m_time, originX, originZ)) {
-        return {};
-    }
-    constexpr float kHeight = 0.02F;
-    constexpr float kMark = 0.06F;
-    std::vector<AeViewBone> bones;
-    const auto segment = [&bones](const float x0, const float z0, const float x1, const float z1, const float r, const float g, const float b) {
-        AeViewBone bone{};
-        bone.head[0] = x0;
-        bone.head[1] = bone.tail[1] = kHeight;
-        bone.head[2] = z0;
-        bone.tail[0] = x1;
-        bone.tail[2] = z1;
-        bone.hasColor = 1;
-        bone.color[0] = r;
-        bone.color[1] = g;
-        bone.color[2] = b;
-        bones.push_back(bone);
-    };
-    bool have = false;
-    float lastX = 0.0F;
-    float lastZ = 0.0F;
-    for (const float offset : offsets) {
-        float x = 0.0F;
-        float z = 0.0F;
-        if (!rootOf(m_time + static_cast<double>(offset), x, z)) {
-            continue;
-        }
-        x -= originX;
-        z -= originZ;
-        const bool past = offset < 0.0F;
-        const float r = past ? 0.35F : 1.0F;
-        const float g = past ? 0.65F : 0.55F;
-        const float b = past ? 1.0F : 0.20F;
-        if (have) {
-            segment(lastX, lastZ, x, z, r, g, b);
-        }
-        segment(x - kMark, z, x + kMark, z, r, g, b);
-        segment(x, z - kMark, x, z + kMark, r, g, b);
-        lastX = x;
-        lastZ = z;
-        have = true;
-    }
-    return bones;
+    return lines;
 }
 
 std::vector<AeViewBone> DatabaseEditor::PoseBones(const PoseClip& clip, const double time, const bool looping, const float offsetX,
@@ -987,7 +1162,6 @@ std::string Fixed(const double value, const int decimals) {
     std::snprintf(buffer, sizeof(buffer), "%.*f", decimals, value);
     return buffer;
 }
-constexpr float kGhostSpacing = 1.0F;
 constexpr std::size_t kMaximumMatches = 8U;
 /// Seconds either side of the query in its own clip that count as "the same pose", so it is not its own best match.
 constexpr double kQueryNeighborhood = 0.2;
@@ -1003,7 +1177,11 @@ ae::Widget DatabaseEditor::BuildSearchPane() {
     find.OnClick(Guard(weak, [](DatabaseEditor& self) { self.FindSimilar(); }));
     header.Add(find, Centre());
     column.Add(header);
+#ifdef __ANDROID__
+    m_searchSummary = Dim("Pause on a pose in Preview, then Find similar here.", "small");
+#else
     m_searchSummary = Dim("Pause the preview on a pose, then Find similar. The matches stand beside it as ghosts.", "small");
+#endif
     column.Add(m_searchSummary);
 
     m_matchTable.Columns({{"rank", "#", 30.0F, 24.0F, AE_ALIGN_START},
@@ -1158,60 +1336,6 @@ std::vector<AeViewBone> DatabaseEditor::GhostBones() const {
         const std::vector<AeViewBone> ghost = PoseBones(*found->second, match.time, match.looping,
                                                         kGhostSpacing * static_cast<float>(i + 1U), isPicked ? 2 : 1);
         bones.insert(bones.end(), ghost.begin(), ghost.end());
-        // Where the matched character goes: its root's path a moment before and after the matched pose.
-        const std::vector<AeViewBone> path = TrajectoryBones(*found->second, match, kGhostSpacing * static_cast<float>(i + 1U), isPicked);
-        bones.insert(bones.end(), path.begin(), path.end());
-    }
-    return bones;
-}
-
-std::vector<AeViewBone> DatabaseEditor::TrajectoryBones(const PoseClip& clip, const Match& match, const float offsetX,
-                                                        const bool picked) const {
-    constexpr int kSteps = 10;
-    constexpr double kReach = 0.5;
-    const auto rootOf = [&](const double time, float& x, float& z) {
-        for (const Api::PosedJoint& joint : Api::SamplePose(clip, time, match.looping)) {
-            if (joint.parent < 0) {
-                x = joint.x;
-                z = joint.z;
-                return true;
-            }
-        }
-        return false;
-    };
-    float originX = 0.0F;
-    float originZ = 0.0F;
-    if (!rootOf(match.time, originX, originZ)) {
-        return {};
-    }
-    std::vector<AeViewBone> bones;
-    float lastX = 0.0F;
-    float lastZ = 0.0F;
-    bool have = false;
-    for (int step = 0; step <= kSteps; ++step) {
-        float x = 0.0F;
-        float z = 0.0F;
-        if (!rootOf(match.time - kReach + 2.0 * kReach * static_cast<double>(step) / kSteps, x, z)) {
-            continue;
-        }
-        x -= originX;
-        z -= originZ;
-        if (have) {
-            AeViewBone bone{};
-            bone.head[0] = lastX + offsetX;
-            bone.head[2] = lastZ;
-            bone.tail[0] = x + offsetX;
-            bone.tail[2] = z;
-            bone.head[1] = bone.tail[1] = 0.02F;
-            bone.hasColor = 1;
-            bone.color[0] = picked ? 0.30F : 0.85F;
-            bone.color[1] = picked ? 0.85F : 0.70F;
-            bone.color[2] = picked ? 0.45F : 0.25F;
-            bones.push_back(bone);
-        }
-        lastX = x;
-        lastZ = z;
-        have = true;
     }
     return bones;
 }
@@ -1224,7 +1348,7 @@ void DatabaseEditor::Save() {
     SetStatus(result.IsOk() ? "Saved." : result.message, !result.IsOk());
 }
 
-void DatabaseEditor::StartBuild(const bool force) {
+void DatabaseEditor::StartBuild(const bool force) try {
     if (IsBuilding()) {
         return;
     }
@@ -1234,6 +1358,10 @@ void DatabaseEditor::StartBuild(const bool force) {
         SetStatus(prepared.message, true);
         return;
     }
+    if (m_document.IsDirty()) {
+        Save();
+        if (m_document.IsDirty()) return;
+    }
     plan.skipIfCurrent = !force;
     m_job.build = Api::StartBuild(std::move(plan));
     if (!m_job.build) {
@@ -1241,6 +1369,10 @@ void DatabaseEditor::StartBuild(const bool force) {
         return;
     }
     SetStatus("Building...");
+} catch (const std::bad_alloc&) {
+    SetStatus("There is not enough memory to prepare this build.", true);
+} catch (const std::exception&) {
+    SetStatus("Could not prepare the database build. Check the clip files and try again.", true);
 }
 
 void DatabaseEditor::CancelBuild() {
@@ -1251,8 +1383,9 @@ void DatabaseEditor::CancelBuild() {
 }
 
 void DatabaseEditor::FollowBuild() {
+    m_progress.Visible(IsBuilding());
+    m_progressText.Visible(IsBuilding());
     if (!IsBuilding()) {
-        m_progress.Value(0.0);
         return;
     }
     const Api::BuildProgress progress = m_job.build->Progress();
@@ -1262,7 +1395,14 @@ void DatabaseEditor::FollowBuild() {
         return;
     }
     Api::BuildReport report;
-    const bool taken = m_job.build->Finish(report);
+    bool taken = false;
+    try {
+        taken = m_job.build->Finish(report);
+    } catch (const std::exception&) {
+        m_job.build.reset();
+        SetStatus("Could not finish the database build. Check free storage and try again.", true);
+        return;
+    }
     m_job.build.reset();
     m_progressText.Text("");
     if (!taken) {
@@ -1281,7 +1421,12 @@ void DatabaseEditor::FollowBuild() {
                                 PathToUtf8(m_document.OutputPath().filename());
     Changed();
     // The graph nodes of the running editor use the database just built.
-    static_cast<void>(LoadProjectDatabases());
+    try {
+        static_cast<void>(LoadProjectDatabases());
+    } catch (const std::exception&) {
+        SetStatus("Database saved, but it could not be reloaded for preview.", true);
+        return;
+    }
     SetStatus("Built: " + summary + ".");
     m_buildSummary.Text("Last build: " + summary +
                         (report.droppedSamples != 0U ? ", " + std::to_string(report.droppedSamples) + " left out at clip ends" : ""));
@@ -1328,7 +1473,7 @@ void DatabaseEditor::ShowLibraryMenu() {
     const std::weak_ptr<DatabaseEditor> weak = weak_from_this();
     std::vector<ae::MenuItem> items;
     const std::string root = ae::ContentRoot();
-    for (const ae::ProjectFile& file : ae::ListFiles(".aeanimlib")) {
+    for (const ae::ProjectFile& file : ae::ListAssets(AE_ASSET_KIND_ANIMATION_LIBRARY)) {
         const std::uint64_t guid = file.guid;
         const std::string absolute = root + "/" + file.path;
         items.push_back(ae::MenuItem::Item(file.path, Guard(weak, [guid, absolute](DatabaseEditor& self) {
@@ -1347,12 +1492,35 @@ void DatabaseEditor::ShowLibraryMenu() {
 
 std::vector<std::size_t> DatabaseEditor::SelectedClips() const {
     std::vector<std::size_t> out;
+    if (m_clipChecks.IsActive()) {
+        for (std::size_t row = 0; row < m_visibleIds.size(); ++row) {
+            if (m_clipChecks.Contains(m_visibleIds[row])) {
+                out.push_back(static_cast<std::size_t>(m_visible[row]));
+            }
+        }
+        return out;
+    }
     for (const int row : m_clips.Selection()) {
         if (row >= 0 && row < static_cast<int>(m_visible.size())) {
             out.push_back(static_cast<std::size_t>(m_visible[static_cast<std::size_t>(row)]));
         }
     }
     return out;
+}
+
+void DatabaseEditor::RefreshSelection() {
+    const auto selection = SelectedClips();
+    m_selectAll.Enabled(!m_visibleIds.empty()).Checked(m_clipChecks.All(m_visibleIds));
+    m_editTags.Enabled(!selection.empty());
+    m_clipActions.Enabled(!m_visible.empty() || !m_document.Clips().empty());
+    if (selection.empty()) {
+        m_selectionLabel.Text("Check clips to tag them.");
+    } else if (selection.size() == 1) {
+        const auto& clip = m_document.Clips()[selection.front()];
+        m_selectionLabel.Text(clip.name + "  ·  " + (clip.tags.empty() ? "No tags" : JoinStrings(clip.tags)));
+    } else {
+        m_selectionLabel.Text(std::to_string(selection.size()) + (m_clipChecks.IsActive() ? " clips checked" : " clips selected"));
+    }
 }
 
 void DatabaseEditor::ToggleSelected(const bool loop) {
@@ -1488,9 +1656,9 @@ void DatabaseEditor::EditSpeeds(std::vector<std::size_t> clips) {
                    360.0F);
 }
 
-void DatabaseEditor::ShowClipMenu(const float x, const float y) {
+void DatabaseEditor::ShowClipMenu(const float x, const float y, const bool anchored) {
     const std::vector<std::size_t> picked = SelectedClips();
-    if (picked.empty()) {
+    if (picked.empty() && !anchored) {
         return;
     }
     const std::weak_ptr<DatabaseEditor> weak = weak_from_this();
@@ -1506,18 +1674,31 @@ void DatabaseEditor::ShowClipMenu(const float x, const float y) {
         });
     };
     std::vector<ae::MenuItem> items;
-    items.push_back(ae::MenuItem::Item("Search these clips", apply([](PoseDatabaseDocument& d, const DocumentClip& c) { (void)d.SetClipEnabled(c.clip, true); })));
-    items.push_back(ae::MenuItem::Item("Skip these clips", apply([](PoseDatabaseDocument& d, const DocumentClip& c) { (void)d.SetClipEnabled(c.clip, false); })));
-    items.push_back(ae::MenuItem::Sep());
-    items.push_back(ae::MenuItem::Item("Mark as looping", apply([](PoseDatabaseDocument& d, const DocumentClip& c) { (void)d.SetClipLooping(c.clip, true); })));
-    items.push_back(ae::MenuItem::Item("Mark as not looping", apply([](PoseDatabaseDocument& d, const DocumentClip& c) { (void)d.SetClipLooping(c.clip, false); })));
-    items.push_back(ae::MenuItem::Sep());
-    items.push_back(ae::MenuItem::Item("Build mirrored copy", apply([](PoseDatabaseDocument& d, const DocumentClip& c) { (void)d.SetClipMirrored(c.clip, true); })));
-    items.push_back(ae::MenuItem::Item("No mirrored copy", apply([](PoseDatabaseDocument& d, const DocumentClip& c) { (void)d.SetClipMirrored(c.clip, false); })));
-    items.push_back(ae::MenuItem::Item("Speeds...", Guard(weak, [picked](DatabaseEditor& self) { self.EditSpeeds(picked); })));
-    items.push_back(ae::MenuItem::Item("Needs...", Guard(weak, [picked](DatabaseEditor& self) { self.EditRequirements(picked); })));
-    items.push_back(ae::MenuItem::Sep());
-    items.push_back(ae::MenuItem::Item("Tags...", Guard(weak, [picked](DatabaseEditor& self) { self.EditTags(picked); })));
+    if (!picked.empty()) {
+        items.push_back(ae::MenuItem::Item("Search these clips", apply([](PoseDatabaseDocument& d, const DocumentClip& c) { (void)d.SetClipEnabled(c.clip, true); })));
+        items.push_back(ae::MenuItem::Item("Skip these clips", apply([](PoseDatabaseDocument& d, const DocumentClip& c) { (void)d.SetClipEnabled(c.clip, false); })));
+        items.push_back(ae::MenuItem::Sep());
+        items.push_back(ae::MenuItem::Item("Mark as looping", apply([](PoseDatabaseDocument& d, const DocumentClip& c) { (void)d.SetClipLooping(c.clip, true); })));
+        items.push_back(ae::MenuItem::Item("Mark as not looping", apply([](PoseDatabaseDocument& d, const DocumentClip& c) { (void)d.SetClipLooping(c.clip, false); })));
+        items.push_back(ae::MenuItem::Sep());
+        items.push_back(ae::MenuItem::Item("Build mirrored copy", apply([](PoseDatabaseDocument& d, const DocumentClip& c) { (void)d.SetClipMirrored(c.clip, true); })));
+        items.push_back(ae::MenuItem::Item("No mirrored copy", apply([](PoseDatabaseDocument& d, const DocumentClip& c) { (void)d.SetClipMirrored(c.clip, false); })));
+        items.push_back(ae::MenuItem::Item("Speeds...", Guard(weak, [picked](DatabaseEditor& self) { self.EditSpeeds(picked); })));
+        items.push_back(ae::MenuItem::Item("Needs...", Guard(weak, [picked](DatabaseEditor& self) { self.EditRequirements(picked); })));
+        items.push_back(ae::MenuItem::Sep());
+        items.push_back(ae::MenuItem::Item("Tags...", Guard(weak, [picked](DatabaseEditor& self) { self.EditTags(picked); })));
+    }
+    if (anchored) {
+        if (!items.empty()) items.push_back(ae::MenuItem::Sep());
+        items.push_back(ae::MenuItem::Item("Include entire library in build", Guard(weak, [](DatabaseEditor& self) {
+            if (self.m_document.SetAllClipsEnabled(true)) self.Changed();
+        })));
+        items.push_back(ae::MenuItem::Item("Exclude entire library from build", Guard(weak, [](DatabaseEditor& self) {
+            if (self.m_document.SetAllClipsEnabled(false)) self.Changed();
+        })));
+        ae::ShowSearchMenu(items, m_clipActions, "Choose a clip action");
+        return;
+    }
     ae::ShowMenu(items, x, y);
 }
 
@@ -1528,45 +1709,60 @@ void DatabaseEditor::EditTags(std::vector<std::size_t> clips) {
         SetStatus("Pick one or more clips first.", true);
         return;
     }
-    const std::vector<std::string> names = m_document.Schema().tags;
+    const auto names = m_document.Schema().tags;
     if (names.empty()) {
-        SetStatus("The schema has no tags yet. Add some under Database Details > Tags.", true);
+        ShowWorkspacePage(1);
+        SetStatus("Define tag names in Details → Tags, then return to Clips.");
         return;
     }
-    auto boxes = std::make_shared<std::vector<ae::Widget>>();
-    ae::Widget content = ae::VBox(4.0);
-    content.Padding(8.0);
-    for (const std::string& name : names) {
-        bool every = true;
-        for (const std::size_t index : clips) {
-            const auto& tags = all[index].tags;
-            every = every && std::ranges::find(tags, name) != tags.end();
-        }
-        ae::Widget box = ae::CheckBox(name, every);
-        boxes->push_back(box);
-        content.Add(box);
-    }
+    const bool batch = clips.size() > 1;
+    const auto weak = weak_from_this();
+    auto controls = std::make_shared<std::vector<ae::Widget>>();
     std::vector<AssetId> guids;
-    guids.reserve(clips.size());
-    for (const std::size_t index : clips) {
-        guids.push_back(all[index].clip);
+    for (auto i : clips) guids.push_back(all[i].clip);
+
+    auto content = ae::VBox(6.0);
+    content.Padding(8);
+    content.Add(Dim(batch ? "Keep leaves each clip’s existing tag unchanged." : "Checked tags will be assigned to this clip."));
+    auto list = ae::VBox(4.0);
+    for (const auto& name : names) {
+        const auto count = std::ranges::count_if(clips, [&](const auto i) {
+            return std::ranges::find(all[i].tags, name) != all[i].tags.end();
+        });
+        if (batch) {
+            auto row = ae::HBox(6);
+            row.Add(ae::Label(name + " (" + std::to_string(count) + "/" + std::to_string(clips.size()) + ")"), ae::Slot::Fill());
+            auto action = ae::Combo({"Keep", "Add to all", "Remove from all"}, 0);
+            controls->push_back(action);
+            row.Add(action, Centre());
+            list.Add(row);
+        } else {
+            auto box = ae::CheckBox(name, count != 0);
+            box.MinHeight(36);
+            controls->push_back(box);
+            list.Add(box);
+        }
     }
-    const std::weak_ptr<DatabaseEditor> weak = weak_from_this();
-    ae::ShowDialog(clips.size() == 1U ? "Tags of " + all[clips.front()].name : "Tags of " + std::to_string(clips.size()) + " clips", content,
-                   {{"Cancel", false, {}},
-                    {"Apply", true, Guard(weak, [guids, boxes, names](DatabaseEditor& self) {
-                         std::vector<std::string> chosen;
-                         for (std::size_t i = 0U; i < names.size(); ++i) {
-                             if ((*boxes)[i].IsChecked()) {
-                                 chosen.push_back(names[i]);
-                             }
-                         }
-                         for (const AssetId guid : guids) {
-                             (void)self.m_document.SetClipTags(guid, chosen);
-                         }
-                         self.Changed();
-                     })}},
-                   360.0F);
+    auto scroll = ae::Scroll();
+    scroll.FixedHeight(static_cast<double>(std::min<std::size_t>(names.size(), 5U)) * 42.0);
+    content.Add(scroll.Add(list));
+    const auto title = batch ? "Edit tags · " + std::to_string(clips.size()) + " clips" : "Edit tags · " + all[clips.front()].name;
+    ae::ShowDialog(title, content, {{"Cancel", false, {}},
+        {"Apply", true, Guard(weak, [guids, names, controls, batch](DatabaseEditor& self) {
+            std::vector<std::string> add, remove;
+            for (std::size_t i = 0; i < names.size(); ++i) {
+                const auto& control = (*controls)[i];
+                const int action = batch ? control.SelectedIndex() : control.IsChecked() ? 1 : 2;
+                if (action == 1) add.push_back(names[i]);
+                else if (action == 2) remove.push_back(names[i]);
+            }
+            if (!self.m_document.UpdateClipTags(guids, add, remove)) {
+                self.SetStatus("The clips or tags changed. Select the clips again; nothing was applied.", true);
+                return;
+            }
+            self.Changed();
+            self.SetStatus(self.m_document.IsDirty() ? "Tags applied. Save + Build to update the search database." : "No tag changes.");
+        })}}, 360.0F);
 }
 
 namespace {

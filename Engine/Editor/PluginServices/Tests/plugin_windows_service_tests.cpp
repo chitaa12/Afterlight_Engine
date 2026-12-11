@@ -99,6 +99,17 @@ TEST(PluginViewportService, IsRegisteredWithItsCapabilityAndMakesNoViewWithoutAn
     EXPECT_EQ(entry.requiredCapability, AE_CAPABILITY_EDITOR_VIEWPORT);
     const auto* table = static_cast<const AeViewportService*>(entry.table);
     EXPECT_EQ(table->createView(nullptr), 0U) << "not a plugin's host table";
+    EXPECT_EQ(table->header.version, 4U);
+    EXPECT_EQ(table->header.structSize, sizeof(AeViewportService));
+    ASSERT_NE(table->setReplayTrajectories, nullptr);
+    EXPECT_EQ(table->setReplayTrajectories(nullptr, 0U, nullptr, 0U, 0), AE_ERR_NOT_FOUND);
+    ASSERT_NE(table->setLines, nullptr);
+    EXPECT_EQ(table->setLines(nullptr, 0U, nullptr, 0U), AE_ERR_NOT_FOUND);
+    ASSERT_NE(table->startReplay, nullptr);
+    EXPECT_EQ(table->startReplay(nullptr, 0U, 0U, 0U, nullptr, nullptr), AE_ERR_NOT_FOUND);
+    EXPECT_EQ(table->stopReplay(nullptr, 0U), AE_ERR_NOT_FOUND);
+    AeViewportReplayInfo replay{};
+    EXPECT_EQ(table->showReplay(nullptr, 0U, 0U, &replay), AE_ERR_NOT_FOUND);
     UnregisterEditorPluginServices(services);
 }
 

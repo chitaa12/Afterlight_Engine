@@ -38,6 +38,7 @@
 
 #include <nlohmann/json.hpp>
 #include "ae_file_envelope.h"
+#include "asset_type_registry.h"
 #include "shader_asset.h"
 
 #include "name_component.h"
@@ -125,11 +126,11 @@ inline constexpr GUID kIidIFileOpenDialog{
     if (!pickFolders) {
         static constexpr COMDLG_FILTERSPEC kFilters[] = {
             {L"All Supported Assets",
-             L"*.fbx;*.gltf;*.glb;*.obj;*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.hdr;*.wav;*.ogg;*.mp3;*.aeshader;*.ashd;*.glsl;*.aeanim;*.aanm;*.aemodel;*.amdl;*.aeskel;*.askl;*.aescene;*.ascn;*.aentity;*.aent;*.aeprefab;*.apfb;*.aewbp;*.awbp;*.aetex;*.atex;*.aemat;*.aematerial;*.amat;*.aeanimlib;*.aanl;*.aefont;*.afnt;*.aemontage;*.amnt;*.aebp;*.abp;*.aefx;*.avfx;*.aeaudio;*.aaud;*.aetable;*.atbl;*.aeposedb;*.apdb;*.aeposerouter;*.aprtr;*.aetraversal;*.atrv;*.aeenvironment;*.aenv;*.aeinteraction;*.aint;*.aetakedown;*.atkd"},
-            {L"3D Models & Animations (*.fbx;*.gltf;*.glb;*.obj;*.amdl;*.aanm)", L"*.fbx;*.gltf;*.glb;*.obj;*.aemodel;*.amdl;*.aeanim;*.aanm;*.aeskel;*.askl"},
-            {L"Images & Textures (*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.hdr;*.atex)", L"*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.hdr;*.aetex;*.atex"},
-            {L"Audio (*.wav;*.ogg;*.mp3;*.aaud)", L"*.wav;*.ogg;*.mp3;*.aeaudio;*.aaud"},
-            {L"Shaders (*.ashd;*.aeshader;*.glsl)", L"*.ashd;*.aeshader;*.glsl"},
+             L"*.fbx;*.gltf;*.glb;*.obj;*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.hdr;*.wav;*.ogg;*.mp3;*.asset;*.aentity;*.aent;*.apfb;*.aeprefab;*.arig;*.acast;*.astd;*.aorm;*.ashd;*.acpp;*.glsl;*.vert;*.frag;*.comp"},
+            {L"3D Models & Animations (*.fbx;*.gltf;*.glb;*.obj;*.asset;*.arig;*.acast)", L"*.fbx;*.gltf;*.glb;*.obj;*.asset;*.arig;*.acast"},
+            {L"Images & Textures (*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.hdr;*.asset;*.aorm)", L"*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.hdr;*.asset;*.aorm"},
+            {L"Audio (*.wav;*.ogg;*.mp3;*.asset)", L"*.wav;*.ogg;*.mp3;*.asset"},
+            {L"Shaders (*.ashd;*.glsl;*.vert;*.frag;*.comp)", L"*.ashd;*.glsl;*.vert;*.frag;*.comp"},
             {L"All Files (*.*)", L"*.*"},
         };
         dialog->SetFileTypes(static_cast<UINT>(sizeof(kFilters) / sizeof(kFilters[0])), kFilters);
@@ -242,8 +243,9 @@ std::optional<std::filesystem::path> Editor::RenameContentAsset(const std::files
         }
     }
     const std::string ext = LowerExtension(*target);
-    const bool isSceneOrEntityOrPrefab = (ext == ".aentity" || ext == ".aeprefab" || ext == ".aescene" ||
-                                          ext == ".aent" || ext == ".apfb" || ext == ".ascn");
+    const std::optional<Asset::AssetKind> renamedAssetKind = Asset::ExpectedAssetKindForPath(*target);
+    const bool isSceneOrEntityOrPrefab = renamedAssetKind.has_value() &&
+        (*renamedAssetKind == Asset::AssetKind::Scene || *renamedAssetKind == Asset::AssetKind::Prefab);
 
     if (m_entityEditSession.has_value() && m_entityEditSession->assetPath == file) {
         m_entityEditSession->assetPath = *target;
@@ -314,9 +316,10 @@ std::optional<std::filesystem::path> Editor::DuplicateContentFile(const std::fil
         return std::nullopt;
     }
     const bool directory = std::filesystem::is_directory(file, error);
+    const std::string extension = directory ? std::string{} :
+        Asset::IsEntityAssetPath(file) ? std::string{Asset::kEntityAssetExtension} : file.extension().string();
     const std::filesystem::path target =
-        MakeUniqueContentPath(file.parent_path(), (directory ? file.filename() : file.stem()).string(),
-                                 directory ? std::string_view{} : std::string_view{file.extension().string()});
+        MakeUniqueContentPath(file.parent_path(), (directory ? file.filename() : file.stem()).string(), extension);
     std::filesystem::copy(file, target, std::filesystem::copy_options::recursive, error);
     if (error) {
         return std::nullopt;
@@ -436,11 +439,11 @@ bool Editor::PromptImportFiles(const std::filesystem::path& targetDirectory) {
             ofn.nMaxFile = static_cast<DWORD>(buffer.size());
             ofn.lpstrTitle = L"Select Assets to Import";
             ofn.lpstrFilter =
-                L"All Supported Assets\0*.fbx;*.gltf;*.glb;*.obj;*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.hdr;*.wav;*.ogg;*.mp3;*.aeshader;*.glsl;*.aeanim\0"
-                L"3D Models & Animations (*.fbx;*.gltf;*.glb;*.obj;*.aeanim)\0*.fbx;*.gltf;*.glb;*.obj;*.aeanim\0"
-                L"Images & Textures (*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.hdr)\0*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.hdr\0"
-                L"Audio (*.wav;*.ogg;*.mp3)\0*.wav;*.ogg;*.mp3\0"
-                L"Shaders (*.aeshader;*.glsl)\0*.aeshader;*.glsl\0"
+                L"All Supported Assets\0*.fbx;*.gltf;*.glb;*.obj;*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.hdr;*.wav;*.ogg;*.mp3;*.asset;*.aentity;*.aent;*.apfb;*.aeprefab;*.arig;*.acast;*.astd;*.aorm;*.ashd;*.acpp;*.glsl;*.vert;*.frag;*.comp\0"
+                L"3D Models & Animations (*.fbx;*.gltf;*.glb;*.obj;*.asset;*.arig;*.acast)\0*.fbx;*.gltf;*.glb;*.obj;*.asset;*.arig;*.acast\0"
+                L"Images & Textures (*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.hdr;*.asset;*.aorm)\0*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.hdr;*.asset;*.aorm\0"
+                L"Audio (*.wav;*.ogg;*.mp3;*.asset)\0*.wav;*.ogg;*.mp3;*.asset\0"
+                L"Shaders (*.ashd;*.glsl;*.vert;*.frag;*.comp)\0*.ashd;*.glsl;*.vert;*.frag;*.comp\0"
                 L"All Files (*.*)\0*.*\0\0";
             ofn.nFilterIndex = 1;
             // NOCHANGEDIR: the project's relative paths stay valid after browsing elsewhere.
@@ -491,7 +494,7 @@ bool Editor::PromptImportFiles(const std::filesystem::path& targetDirectory) {
     request.mode = FilePickerMode::Open;
     request.allowMultiSelect = true;
     request.title = "Import Assets";
-    request.extensions = {".fbx", ".gltf", ".glb", ".obj", ".aeanim", ".aanm", ".ascn", ".aent", ".apfb", ".awbp", ".amdl", ".atex", ".amat", ".ashd", ".askl", ".aanl", ".afnt", ".amnt", ".abp", ".avfx", ".aaud", ".atbl", ".apdb", ".aprtr", ".atrv", ".aenv", ".aint", ".atkd", ".png", ".jpg", ".jpeg", ".tga", ".bmp", ".hdr", ".wav", ".ogg", ".mp3", ".aeshader", ".glsl"};
+    request.extensions = {".fbx", ".gltf", ".glb", ".obj", ".asset", ".aentity", ".aent", ".apfb", ".aeprefab", ".arig", ".acast", ".astd", ".aorm", ".ashd", ".acpp", ".png", ".jpg", ".jpeg", ".tga", ".bmp", ".hdr", ".wav", ".ogg", ".mp3", ".glsl", ".vert", ".frag", ".comp"};
     request.onPick = [this, destDir](const std::filesystem::path& chosen) {
         static_cast<void>(ImportExternalFiles({chosen}, destDir));
     };

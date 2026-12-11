@@ -6,6 +6,8 @@
 #include "plugin_service_registry.h"
 #include "prism/Widget.h"
 
+#include <cstdint>
+
 namespace AE::Editor {
 class Editor;
 } // namespace AE::Editor
@@ -21,6 +23,9 @@ void UnregisterEditorPluginServices(Plugins::PluginServiceRegistry& registry);
 /// unbound before it goes; a service that needs it answers "nothing" while none is bound. UI thread only.
 void BindEditor(Editor::Editor* editor) noexcept;
 [[nodiscard]] Editor::Editor* BoundEditor() noexcept;
+
+/// Sample armed captures immediately before the editor presents the post-simulation frame.
+void CapturePluginReplayFrame(Editor::Editor& editor, std::uint64_t renderedFrame, double timeSeconds);
 
 /// The widget behind a handle a plugin made through "ae.ui.v1" (null once it was released or its plugin unloaded).
 /// The editor puts a plugin's panels in its windows with it. UI thread only.

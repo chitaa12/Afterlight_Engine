@@ -1080,6 +1080,8 @@ void EngineCore::SyncAnimation(const float deltaSeconds, const bool physicsStep)
             continue;
         }
         Scene::AnimationGraphComponent& tree = m_entityManager->GetComponent<Scene::AnimationGraphComponent>(entity);
+        const Scene::Entity liveOwner = m_simulationExecutionMode == SimulationExecutionMode::Running
+                                            ? entity : Scene::kInvalidEntity;
         // Parameters fed from the character: the Character Controller on the tree's target or an
         // object above the tree (the character it sits in), searched up.
         if (std::any_of(tree.parameters.begin(), tree.parameters.end(), [](const Scene::AnimationParameter& p) {
@@ -1116,7 +1118,7 @@ void EngineCore::SyncAnimation(const float deltaSeconds, const bool physicsStep)
             Scene::Skeleton3DComponent& skeleton =
                 m_entityManager->GetComponent<Scene::Skeleton3DComponent>(skeletonEntity);
             const bool posed = Scene::StepSkeletalAnimationGraph(tree, clipFor, animDeltaSeconds * mixer.speedScale,
-                                                                   skeleton, mixer);
+                                                                   skeleton, mixer, liveOwner);
             if (posed && posedSkeletonSet.insert(skeletonEntity).second) {
                 posedSkeletons.push_back(skeletonEntity);
             }
@@ -1132,7 +1134,7 @@ void EngineCore::SyncAnimation(const float deltaSeconds, const bool physicsStep)
         Scene::TransformComponent* const target = resolveTarget(entity, mixer.target);
         if (target != nullptr) {
             static_cast<void>(
-                Scene::StepAnimationGraph(tree, clipFor, animDeltaSeconds * mixer.speedScale, *target, mixer));
+                Scene::StepAnimationGraph(tree, clipFor, animDeltaSeconds * mixer.speedScale, *target, mixer, liveOwner));
             const std::vector<std::string> firedEvents = tree.firedEvents;
             raiseAnimationEvents(entity, mixer.target, firedEvents);
         }

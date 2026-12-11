@@ -24,6 +24,7 @@ enum class FolderKind {
     Shaders,
     Fonts,
     Plugins,
+    Assets,
 };
 
 /// The kind a folder's name says ("Blueprints", "BP", "C++", "Source", "UI", "Textures" ... any case, ignoring spaces,

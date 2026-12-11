@@ -107,7 +107,7 @@ TEST(RetargetHumanoidTest, BuildHumanoidReference_RenamesAndStandsTheRigInTheAPo
     ASSERT_TRUE(reference.has_value()) << error;
     const std::vector<WorldTransform> world = ComputeWorldTransforms(reference->skeleton);
 
-    EXPECT_EQ(reference->skeleton.bones[1].name, "Hips");
+    EXPECT_EQ(reference->skeleton.bones[1].name, "AE_Hips_CE");
     EXPECT_GE(FindBone(reference->skeleton, "ForeArm_L"), 0);
     EXPECT_GE(FindBone(reference->skeleton, "Prop_R"), 0);
     EXPECT_GE(FindBone(reference->skeleton, "IKFootRoot"), 0);

@@ -12,12 +12,16 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace AE::PoseDrive {
 
-// The Pose Database as the editor edits it, with no user interface in it: the open `.aeposedb`, its schema, the clips of
+// Forward declaration: schema document APIs return this before its full definition below.
+struct DocumentResult;
+
+// The Pose Database as the editor edits it, with no user interface in it: the open `.asset`, its schema, the clips of
 // its animation library with the rule each has, an undo history, and building the search database from them. The editor
 // window shows and drives this; tests drive it directly.
 
@@ -37,6 +41,21 @@ inline constexpr std::uint32_t kPoseDatabaseKind = 20U;
 /// An asset's id: the 64-bit guid the engine's asset registry knows it by (0 is none).
 using AssetId = std::uint64_t;
 
+/// Lightweight clip metadata supplied by the host asset system.
+struct ClipFileSummary final {
+    bool valid = false;
+    bool conformed = false;
+    bool hasRest = false;
+    bool hasBones = false;
+    double durationSeconds = 0.0;
+    std::size_t objectSampleCount = 0U;
+    std::size_t eventCount = 0U;
+    std::size_t boneTrackCount = 0U;
+    std::size_t objectTrackCount = 0U;
+    std::size_t restBoneCount = 0U;
+    std::size_t morphTrackCount = 0U;
+};
+
 /// Where the document finds and keeps things. The editor plugin fills it from the engine's services; a test fills it
 /// with files of its own. Every member is needed except `resolve` and `loadClip` for a document that is never built.
 struct DocumentIo final {
@@ -48,12 +67,56 @@ struct DocumentIo final {
     std::function<std::string(AssetId)> resolve;
     /// A clip file as PoseDrive's runtime sees a clip (null when it cannot be read).
     std::function<std::shared_ptr<const PoseClip>(const std::string& path)> loadClip;
+    /// Host-side metadata inspection; Runtime does not depend on engine asset internals.
+    std::function<bool(const std::string& path, ClipFileSummary& out)> inspectClip;
 };
 
-/// A new, valid `.aeposedb` at `path`: the id taken from the file name, the starter schema, no library yet.
+/// A new, valid `.asset` at `path`: the id taken from the file name, the starter schema, no library yet.
 [[nodiscard]] bool CreateStarterPoseDatabase(const DocumentIo& io, const std::filesystem::path& path);
 
-/// What a Pose Database stores (the engine's `.aeposedb` payload, "ae-pose-database-v1").
+/// The reusable schema asset kind. Asset kind numbers are global and never reused.
+inline constexpr std::uint32_t kPoseSchemaKind = 26U;
+inline constexpr std::string_view kPoseSchemaExtension = ".asset";
+
+/// A standalone, reusable Pose Schema document. It owns validation, persistence and undo independently
+/// of any Pose Database; databases can reference the same schema asset.
+[[nodiscard]] bool CreateStarterPoseSchema(const DocumentIo& io, const std::filesystem::path& path);
+[[nodiscard]] std::string SerializePoseSchemaAsset(const PoseSchema& schema);
+[[nodiscard]] bool ParsePoseSchemaAsset(const std::string& payload, PoseSchema& out);
+
+class PoseSchemaDocument final {
+public:
+    explicit PoseSchemaDocument(DocumentIo io);
+    [[nodiscard]] DocumentResult Open(const std::filesystem::path& path);
+    [[nodiscard]] DocumentResult Save();
+    [[nodiscard]] bool IsOpen() const noexcept { return m_open; }
+    [[nodiscard]] bool IsDirty() const noexcept { return m_open && m_schema != m_saved; }
+    [[nodiscard]] const std::filesystem::path& Path() const noexcept { return m_path; }
+    [[nodiscard]] const PoseSchema& Schema() const noexcept { return m_schema; }
+    [[nodiscard]] const SchemaResult& Validation() const noexcept { return m_validation; }
+    void Edit(const std::function<void(PoseSchema&)>& edit);
+    /// Add (-1) or replace an authored channel; keep local group links intact across an ID change.
+    [[nodiscard]] DocumentResult SetChannel(int row, const FeatureChannel& channel);
+    [[nodiscard]] bool CanUndo() const noexcept { return !m_undo.empty(); }
+    [[nodiscard]] bool CanRedo() const noexcept { return !m_redo.empty(); }
+    bool Undo();
+    bool Redo();
+
+private:
+    void Revalidate();
+    void Remember();
+    DocumentIo m_io;
+    bool m_open = false;
+    std::filesystem::path m_path;
+    PoseSchema m_schema;
+    PoseSchema m_saved;
+    SchemaResult m_validation;
+    std::vector<PoseSchema> m_undo;
+    std::vector<PoseSchema> m_redo;
+    static constexpr std::size_t kMaximumUndo = 200U;
+};
+
+/// What a Pose Database stores (the engine's `.asset` payload, "ae-pose-database-v1").
 inline constexpr std::size_t kMaximumRuleRequirements = 16U;
 
 struct ClipRule final {
@@ -80,7 +143,8 @@ struct CategoryRule final {
 struct PoseDatabaseFile final {
     std::string databaseId;
     AssetId animationLibrary = 0U;
-    std::string schemaJson;
+    std::string schemaJson; // Legacy embedded schema; empty when schemaAsset is set.
+    AssetId schemaAsset = 0U;
     std::vector<ClipRule> clipRules;
     std::vector<CategoryRule> categories;
     std::string quantization = "float32";
@@ -119,6 +183,18 @@ struct DocumentClip final {
     std::vector<std::string> requirements;
     bool mirrored = false;
     std::vector<float> timeWarps;
+    /// Lightweight metadata from the clip envelope; no keyframe curves are retained.
+    bool metadataValid = false;
+    bool conformed = false;
+    bool hasRest = false;
+    bool hasBones = false;
+    double durationSeconds = 0.0;
+    std::size_t objectSampleCount = 0U;
+    std::size_t eventCount = 0U;
+    std::size_t boneTrackCount = 0U;
+    std::size_t objectTrackCount = 0U;
+    std::size_t restBoneCount = 0U;
+    std::size_t morphTrackCount = 0U;
     /// The clip's file could not be found.
     bool missing = false;
 };
@@ -168,6 +244,11 @@ public:
     [[nodiscard]] AssetId AnimationLibrary() const noexcept {
         return m_asset.animationLibrary;
     }
+    [[nodiscard]] AssetId SchemaAsset() const noexcept {
+        return m_asset.schemaAsset;
+    }
+    /// Links a validated standalone .aesc asset.
+    [[nodiscard]] DocumentResult SetSchemaAsset(AssetId guid, const std::filesystem::path& schemaPath);
     [[nodiscard]] const PoseSchema& Schema() const noexcept {
         return m_schema;
     }
@@ -204,6 +285,10 @@ public:
     [[nodiscard]] bool SetClipEnabled(AssetId clip, bool enabled);
     [[nodiscard]] bool SetClipLooping(AssetId clip, bool looping);
     [[nodiscard]] bool SetClipTags(AssetId clip, std::vector<std::string> tags);
+    /// Applies only explicit additions/removals to the given clips; mixed tags are preserved.
+    /// Validates every ID and tag before changing anything. One dialog = one undo step.
+    [[nodiscard]] bool UpdateClipTags(const std::vector<AssetId>& clips, const std::vector<std::string>& add,
+                                      const std::vector<std::string>& remove);
     /// Also build a mirrored copy of the clip. False for an unknown clip.
     [[nodiscard]] bool SetClipMirrored(AssetId clip, bool mirrored);
     /// Also build copies played at these speeds (an empty list: none). False for an unknown clip or speeds that

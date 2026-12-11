@@ -1,9 +1,11 @@
 // Copyright (c) 2026 Westward Studio. All Rights Reserved.
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <thread>
 #include <utility>
 
 #include <gtest/gtest.h>
@@ -11,6 +13,10 @@
 #include "Support/test_scratch.h"
 #include "editor.h"
 #include "engine_core.h"
+#include "i_entity_manager.h"
+#include "mesh_asset.h"
+#include "mesh_component.h"
+#include "scene_object_type.h"
 #include "vector2.h"
 
 namespace AE::Editor::Tests {
@@ -52,6 +58,105 @@ TEST(EditorViewportsTest, DefaultEditorStartsWithAllSevenViewportSlotsUnbound) {
         editor.Shutdown();
     }
 
+    engine.Shutdown();
+}
+
+TEST(EditorViewportsTest, SavedEntityUsesAentityAndOlderPrefabPathsStillPlace) {
+    const auto root = ::AE::Tests::MakeTestCaseDirectory("editor_entity_asset_paths");
+    const auto content = root / "Content";
+    ASSERT_TRUE(std::filesystem::create_directories(content));
+    Core::EngineCore engine(MakeViewportTestConfig());
+    engine.Init();
+    ASSERT_TRUE(engine.Load());
+    {
+        Editor editor(engine.GetServices(), root / "level.aescene", 100U, &engine);
+        editor.Init();
+        const auto entity = editor.CreateContentCatalogueItem("character", content);
+        ASSERT_TRUE(entity.has_value());
+        EXPECT_EQ(*entity, content / "Character.aentity");
+
+        FilePickerRequest picker;
+        picker.requiredAssetKind = Asset::AssetKind::Prefab;
+        EXPECT_TRUE(picker.MatchesRequiredAssetKind(*entity));
+        EXPECT_NE(editor.PlaceEntityAsset(*entity), Scene::kInvalidEntity);
+        for (const std::string_view ext : {".aent", ".aeprefab", ".apfb", ".asset"}) {
+            const auto legacy = content / ("OldCharacter" + std::string{ext});
+            ASSERT_TRUE(std::filesystem::copy_file(*entity, legacy));
+            EXPECT_TRUE(picker.MatchesRequiredAssetKind(legacy));
+            EXPECT_NE(editor.PlaceEntityAsset(legacy), Scene::kInvalidEntity) << ext;
+        }
+        const auto unrelated = content / "Foreign.asset";
+        ASSERT_TRUE(Asset::WriteAeFile(unrelated, Asset::AssetKind::Mesh, {}));
+        EXPECT_FALSE(picker.MatchesRequiredAssetKind(unrelated));
+        EXPECT_EQ(editor.PlaceEntityAsset(unrelated), Scene::kInvalidEntity);
+        editor.Shutdown();
+    }
+    engine.Shutdown();
+}
+
+TEST(EditorViewportsTest, HeavyMeshAssignmentWaitsForLoadAndCannotMutateAnotherSelection) {
+    const auto root = ::AE::Tests::MakeTestCaseDirectory("editor_heavy_mesh_assignment");
+    const auto content = root / "Content";
+    ASSERT_TRUE(std::filesystem::create_directories(content));
+    const auto asset = content / "Large.asset";
+    Asset::MeshAsset mesh;
+    mesh.vertices = {
+        Asset::MeshVertex{{0.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F}, 0.0F, 0.0F},
+        Asset::MeshVertex{{1.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F}, 1.0F, 0.0F},
+        Asset::MeshVertex{{0.0F, 1.0F, 0.0F}, {0.0F, 1.0F, 0.0F}, 0.0F, 1.0F},
+    };
+    mesh.indices = {0U, 1U, 2U};
+    mesh.localBounds = Math::Aabb{{0.0F, 0.0F, 0.0F}, {1.0F, 1.0F, 0.0F}};
+    ASSERT_TRUE(Asset::SaveMeshAsset(mesh, asset));
+    EXPECT_LT(std::filesystem::file_size(asset), 4U * 1024U * 1024U);
+    // A sparse tail keeps this test cheap while exercising the interactive large-file gate.
+    std::filesystem::resize_file(asset, 5U * 1024U * 1024U);
+
+    auto config = MakeViewportTestConfig();
+    config.projectContentRoot = content;
+    config.projectRootDirectory = root;
+    config.assetDatabaseFilePath = root / "assets.json";
+    Core::EngineCore engine(config);
+    engine.Init();
+    ASSERT_TRUE(engine.Load());
+    {
+        Editor editor(engine.GetServices(), root / "level.aescene", 100U, &engine);
+        editor.Init();
+        using Kind = Scene::Objects::SceneObjectKind;
+        const auto first = editor.CreateDocumentSceneObject(Kind::MeshInstance3D);
+        const auto second = editor.CreateDocumentSceneObject(Kind::MeshInstance3D);
+        ASSERT_NE(first, Scene::kInvalidEntity);
+        ASSERT_NE(second, Scene::kInvalidEntity);
+        auto& entities = engine.GetServices().GetEntityManager();
+        const auto original = entities.GetComponent<Scene::MeshComponent>(first).meshGuid;
+        const auto other = entities.GetComponent<Scene::MeshComponent>(second).meshGuid;
+        const auto pump = [&] {
+            const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+            while (!editor.GetHeavyMeshLoadingStatus().empty() && std::chrono::steady_clock::now() < end) {
+                editor.Tick();
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+            return editor.GetHeavyMeshLoadingStatus().empty();
+        };
+        editor.SelectEntity(first);
+        ASSERT_TRUE(editor.TryQueueHeavyMeshAssignment(asset));
+        EXPECT_FALSE(editor.GetHeavyMeshLoadingStatus().empty());
+        EXPECT_EQ(entities.GetComponent<Scene::MeshComponent>(first).meshGuid, original);
+        editor.SelectEntity(second);
+        ASSERT_TRUE(pump());
+        EXPECT_EQ(entities.GetComponent<Scene::MeshComponent>(first).meshGuid, original);
+        EXPECT_EQ(entities.GetComponent<Scene::MeshComponent>(second).meshGuid, other);
+        editor.SelectEntity(first);
+        ASSERT_TRUE(editor.TryQueueHeavyMeshAssignment(asset));
+        ASSERT_TRUE(pump());
+        EXPECT_NE(entities.GetComponent<Scene::MeshComponent>(first).meshGuid, original);
+        ASSERT_TRUE(editor.TryQueueHeavyMeshPlacement(asset, Scene::kInvalidEntity));
+        EXPECT_EQ(editor.GetSelectedEntity(), first);
+        ASSERT_TRUE(pump());
+        EXPECT_NE(editor.GetSelectedEntity(), first);
+
+        editor.Shutdown();
+    }
     engine.Shutdown();
 }
 

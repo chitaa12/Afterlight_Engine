@@ -2,8 +2,10 @@
 
 
 #include "ae_file_envelope.h"
+#include "asset_type_registry.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -11,6 +13,8 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -45,6 +49,65 @@ TEST(AeFileEnvelopeTest, WriteThenRead_RoundTripsPayloadAndAssetKind) {
     EXPECT_EQ(result->first.compressionMethod, 0U);
     EXPECT_EQ(result->second, payload);
 
+    std::filesystem::remove(path);
+}
+
+TEST(AeFileEnvelopeTest, ReadHeader_ReportsKindWithoutLoadingPayload) {
+    const std::filesystem::path path = "ae_file_envelope_tests_header.asset";
+    std::filesystem::remove(path);
+    ASSERT_TRUE(WriteAeFile(path, AssetKind::Mesh, MakePayload("large payload placeholder")));
+    const auto header = ReadAeFileHeader(path);
+    ASSERT_TRUE(header.has_value());
+    EXPECT_EQ(header->assetType, AssetKind::Mesh);
+    EXPECT_EQ(header->version, 1U);
+    EXPECT_EQ(header->compressionMethod, 0U);
+    std::filesystem::remove(path);
+}
+
+TEST(AeFileEnvelopeTest, ReadHeader_RejectsTruncatedDeclaredPayload) {
+    const std::filesystem::path path = "ae_file_envelope_tests_header_truncated.asset";
+    std::filesystem::remove(path);
+    ASSERT_TRUE(WriteAeFile(path, AssetKind::Mesh, MakePayload("payload")));
+    std::filesystem::resize_file(path, kAeFileEnvelopeHeaderBytes);
+    EXPECT_FALSE(ReadAeFileHeader(path).has_value());
+    std::filesystem::remove(path);
+}
+
+TEST(AeFileEnvelopeTest, DiskReaderMatchesMemoryDecoderAndIgnoresTrailingBytes) {
+    const std::filesystem::path path = "ae_file_envelope_tests_trailing_bytes.asset";
+    auto payload = MakePayload("mesh-contents");
+    auto envelope = EncodeAeFileEnvelope(AssetKind::Mesh, payload);
+    envelope.insert(envelope.end(), 37, std::byte{0xA5});
+    {
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        file.write(reinterpret_cast<const char*>(envelope.data()), static_cast<std::streamsize>(envelope.size()));
+        ASSERT_TRUE(file.good());
+    }
+    const auto fromDisk = ReadAeFile(path);
+    const auto fromMemory = DecodeAeFileEnvelope(envelope);
+    ASSERT_TRUE(fromDisk);
+    ASSERT_TRUE(fromMemory);
+    EXPECT_EQ(fromDisk->first.assetType, fromMemory->first.assetType);
+    EXPECT_EQ(fromDisk->second, payload);
+    EXPECT_EQ(fromDisk->second, fromMemory->second);
+    {
+        std::ifstream stream(path, std::ios::binary);
+        std::uint64_t payloadBytes = 0;
+        const auto header = ReadAeFileHeader(stream, payloadBytes);
+        ASSERT_TRUE(header);
+        EXPECT_EQ(header->assetType, AssetKind::Mesh);
+        EXPECT_EQ(payloadBytes, payload.size());
+        EXPECT_EQ(stream.tellg(), static_cast<std::streamoff>(kAeFileEnvelopeHeaderBytes));
+    }
+    std::filesystem::remove(path);
+}
+
+TEST(AeFileEnvelopeTest, DiskReaderRejectsTruncatedPayloadBeforeReturningData) {
+    const std::filesystem::path path = "ae_file_envelope_tests_short_payload.acast";
+    ASSERT_TRUE(WriteAeFile(path, AssetKind::Animation, MakePayload("animation")));
+    std::filesystem::resize_file(path, kAeFileEnvelopeHeaderBytes + 1U);
+    EXPECT_FALSE(ReadAeFile(path));
+    EXPECT_FALSE(ReadAeFileHeader(path));
     std::filesystem::remove(path);
 }
 
@@ -205,6 +268,106 @@ TEST(AeFileEnvelopeTest, ReadAeFile_OversizedDeclaredPayload_ReturnsNulloptWitho
     }
 
     EXPECT_FALSE(ReadAeFile(path).has_value());
+    std::filesystem::remove(path);
+}
+
+
+TEST(AssetTypeRegistryTest, TextureUsesGenericAssetExtensionAndRetainsLegacyReadSupport) {
+    EXPECT_EQ(CanonicalAssetExtensionForKind(AssetKind::Texture), "asset");
+    EXPECT_EQ(CanonicalAssetExtensionForKind(AssetKind::Mesh), "asset");
+    EXPECT_EQ(CanonicalAssetExtensionForKind(AssetKind::Skeleton), "arig");
+    EXPECT_EQ(CanonicalAssetExtensionForKind(AssetKind::Animation), "acast");
+    EXPECT_EQ(CanonicalAssetExtensionForExtension("aorm"), "asset");
+    EXPECT_EQ(ExpectedAssetKindForExtension("aorm"), AssetKind::Texture);
+}
+
+TEST(AssetTypeRegistryTest, TextureAssetEnvelopeIsResolvedFromHeader) {
+    const std::filesystem::path path = "ae_file_envelope_tests_texture.asset";
+    std::filesystem::remove(path);
+    ASSERT_TRUE(WriteAeFile(path, AssetKind::Texture, MakePayload("texture payload")));
+    EXPECT_EQ(ExpectedAssetKindForPath(path), AssetKind::Texture);
+    std::filesystem::remove(path);
+}
+
+TEST(AssetTypeRegistryTest, EveryCanonicalAssetKindResolvesFromItsEnvelope) {
+    constexpr std::array<std::pair<AssetKind, std::string_view>, 24> kCases{{
+        {AssetKind::Scene, "asset"}, {AssetKind::Prefab, "aentity"}, {AssetKind::Blob, "asset"},
+        {AssetKind::Mesh, "asset"}, {AssetKind::Texture, "asset"}, {AssetKind::Shader, "ashd"},
+        {AssetKind::Material, "astd"}, {AssetKind::DataTable, "asset"}, {AssetKind::Audio, "asset"},
+        {AssetKind::Animation, "acast"}, {AssetKind::Skeleton, "arig"},
+        {AssetKind::AnimationLibrary, "asset"}, {AssetKind::Font, "asset"},
+        {AssetKind::MotionMontage, "acast"}, {AssetKind::MontageLibrary, "acast"},
+        {AssetKind::Blueprint, "acpp"}, {AssetKind::ParticleSystem, "asset"},
+        {AssetKind::PoseDatabase, "asset"}, {AssetKind::PoseRouter, "asset"},
+        {AssetKind::PoseTraversal, "asset"}, {AssetKind::PoseEnvironment, "asset"},
+        {AssetKind::PoseInteraction, "asset"}, {AssetKind::PoseTakedown, "asset"},
+        {AssetKind::PoseSchema, "asset"},
+    }};
+
+    std::size_t index = 0U;
+    for (const auto& [kind, extension] : kCases) {
+        const std::filesystem::path path =
+            "ae_file_envelope_registry_" + std::to_string(index++) + "." + std::string{extension};
+        std::filesystem::remove(path);
+        ASSERT_TRUE(WriteAeFile(path, kind, MakePayload("registry payload"))) << path.string();
+        EXPECT_EQ(CanonicalAssetExtensionForKind(kind), extension) << path.string();
+        EXPECT_EQ(ExpectedAssetKindForPath(path), kind) << path.string();
+        std::filesystem::remove(path);
+    }
+
+    EXPECT_EQ(CanonicalAssetExtensionForKind(AssetKind::Bundle), std::nullopt);
+    EXPECT_EQ(CanonicalAssetExtensionForKind(AssetKind::Save), std::nullopt);
+}
+
+TEST(AssetTypeRegistryTest, ExistingAnimationLibraryAcastRemainsReadableByKind) {
+    const std::filesystem::path oldPath = "ae_file_envelope_older_library.acast";
+    ASSERT_TRUE(WriteAeFile(oldPath, AssetKind::AnimationLibrary, MakePayload("library")));
+    EXPECT_EQ(ExpectedAssetKindForPath(oldPath), AssetKind::AnimationLibrary);
+    EXPECT_EQ(CanonicalAssetExtensionForKind(AssetKind::AnimationLibrary), "asset");
+    std::filesystem::remove(oldPath);
+}
+
+TEST(AssetTypeRegistryTest, RejectsEnvelopeKindThatDoesNotMatchItsExtension) {
+    const std::array<std::pair<std::filesystem::path, AssetKind>, 7> cases{{
+        {"ae_file_envelope_wrong_generic.asset", AssetKind::Animation},
+        {"ae_file_envelope_wrong_animation.acast", AssetKind::Mesh},
+        {"ae_file_envelope_wrong_rig.arig", AssetKind::Texture},
+        {"ae_file_envelope_wrong_legacy_texture.aorm", AssetKind::Mesh},
+        {"ae_file_envelope_wrong_entity.aentity", AssetKind::Scene},
+        {"ae_file_envelope_wrong_entity.aent", AssetKind::Texture},
+        {"ae_file_envelope_wrong_entity.aeprefab", AssetKind::Mesh},
+    }};
+    for (const auto& [path, kind] : cases) {
+        std::filesystem::remove(path);
+        ASSERT_TRUE(WriteAeFile(path, kind, MakePayload("wrong kind")));
+        EXPECT_EQ(ExpectedAssetKindForPath(path), std::nullopt) << path.string();
+        EXPECT_FALSE(IsEntityAssetPath(path)) << path.string();
+        std::filesystem::remove(path);
+    }
+}
+
+TEST(AssetTypeRegistryTest, ExistingEntityPrefabExtensionsAndGenericPrefabRemainReadable) {
+    for (const std::string_view ext : {".aentity", ".aeprefab", ".aent", ".apfb", ".asset", ".AENTITY"}) {
+        const std::filesystem::path path = "ae_legacy_prefab_registry" + std::string(ext);
+        ASSERT_TRUE(WriteAeFile(path, AssetKind::Prefab, MakePayload("legacy prefab")));
+        EXPECT_TRUE(IsEntityAssetPath(path)) << ext;
+        EXPECT_EQ(ExpectedAssetKindForPath(path), AssetKind::Prefab) << ext;
+        EXPECT_TRUE(IsCookableNativeEnvelopeExtension(ext)) << ext;
+        std::filesystem::remove(path);
+    }
+    const std::filesystem::path unrelated = "ae_entity_filter_texture.asset";
+    ASSERT_TRUE(WriteAeFile(unrelated, AssetKind::Texture, MakePayload("texture")));
+    EXPECT_EQ(ExpectedAssetKindForPath(unrelated), AssetKind::Texture);
+    EXPECT_FALSE(IsEntityAssetPath(unrelated));
+    std::filesystem::remove(unrelated);
+}
+
+TEST(AssetTypeRegistryTest, LegacyAormTextureEnvelopeRemainsReadable) {
+    const std::filesystem::path path = "ae_file_envelope_legacy_texture.aorm";
+    std::filesystem::remove(path);
+    ASSERT_TRUE(WriteAeFile(path, AssetKind::Texture, MakePayload("legacy texture")));
+    EXPECT_EQ(ExpectedAssetKindForPath(path), AssetKind::Texture);
+    EXPECT_EQ(CanonicalAssetExtensionForExtension("aorm"), "asset");
     std::filesystem::remove(path);
 }
 

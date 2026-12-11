@@ -166,6 +166,7 @@ private:
     int m_framebufferHeight = 0;
     int m_allocatedMsaaSamples = -1;
     int m_maxSamplesCache = -1;
+    int m_maxFramebufferDimension = -1;
 
     int m_desiredMsaaSamples = 0;
     int m_fxaaQuality = 0;

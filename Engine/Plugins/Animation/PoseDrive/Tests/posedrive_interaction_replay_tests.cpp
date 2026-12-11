@@ -219,7 +219,14 @@ TEST(TakedownReplayTest, TheCommandsHandTheRecordingAndItsExplanationToTheGame) 
 
     const nlohmann::json explain = nlohmann::json::parse(commands.Run("explain", R"({"id":)" + id + "}"));
     ASSERT_TRUE(explain["ok"].get<bool>());
-    EXPECT_FALSE(explain["lines"].empty());
+    ASSERT_FALSE(explain["lines"].empty());
+    EXPECT_TRUE(explain["lines"].front().get<std::string>().starts_with("takedown "));
+    const nlohmann::json canonical = nlohmann::json::parse(commands.RunInteraction("explain", R"({"id":)" + id + "}"));
+    ASSERT_TRUE(canonical["ok"].get<bool>());
+    ASSERT_FALSE(canonical["lines"].empty());
+    const std::string first = canonical["lines"].front().get<std::string>();
+    EXPECT_TRUE(first.starts_with("interaction variant "));
+    EXPECT_NE(first.find("initiator ann, recipient bo"), std::string::npos);
     EXPECT_FALSE(nlohmann::json::parse(commands.Run("explain", "{}"))["ok"].get<bool>()) << "the id is needed";
 }
 

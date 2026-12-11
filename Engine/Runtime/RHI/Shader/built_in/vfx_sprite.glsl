@@ -140,7 +140,7 @@ uniform float uCameraFadeFar;
 uniform float uEmissive;
 
 #ifdef AE_VFX_TRANSLUCENT
-uniform sampler2D uSceneDepthTexture;
+uniform highp sampler2D uSceneDepthTexture;
 uniform mat4 uInverseProjection;
 uniform vec2 uInvViewportSize;
 uniform float uSoftDistance;

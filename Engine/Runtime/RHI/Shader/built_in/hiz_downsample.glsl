@@ -4,7 +4,7 @@
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
-layout(binding = 0) uniform sampler2D uSourceDepthMip;
+layout(binding = 0) uniform highp sampler2D uSourceDepthMip;
 layout(r32f, binding = 1) uniform writeonly image2D uDestDepthMip;
 
 void main() {

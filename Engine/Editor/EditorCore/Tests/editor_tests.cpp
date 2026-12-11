@@ -35,6 +35,7 @@
 #include <GL/gl.h>
 
 #include "animation_clip_asset.h"
+#include "animation_library_asset.h"
 #include "material_asset.h"
 #include "mesh_asset.h"
 #include "model_animations.h"
@@ -240,6 +241,14 @@ struct EditorAccess final {
 
     static void SelectAssetTableRegisteredFocus(Editor& editor) {
         editor.m_assetTableTypeFocus = Editor::AssetTableTypeFocus::Registered;
+    }
+
+    static void SelectAssetTableAnimationFocus(Editor& editor) {
+        editor.m_assetTableTypeFocus = Editor::AssetTableTypeFocus::Animation;
+    }
+
+    static void SelectAssetTableAnimationLibraryFocus(Editor& editor) {
+        editor.m_assetTableTypeFocus = Editor::AssetTableTypeFocus::AnimationLibrary;
     }
 
     [[nodiscard]] static bool DoesAssetTableEntryMatchFocus(const Editor& editor,
@@ -824,12 +833,33 @@ TEST(EditorTest, OutlinerContext_AncestryAndEligibleParentsExcludeSelectedSubtre
 }
 
 TEST(EditorTest, AssetTableWorkflow_UsesPrimaryExtensionTagAndIndependentRegisteredFocus) {
-    Core::EngineCore engine(MakeEditorTestConfig());
+    const std::filesystem::path scratch = ::AE::Tests::MakeTestCaseDirectory("asset_table_animation_filters");
+    const std::filesystem::path content = scratch / "Content";
+    ASSERT_TRUE(std::filesystem::create_directories(content / "Animations"));
+
+    Asset::AnimationClipAsset clip;
+    clip.clipId = "Walk";
+    clip.durationSeconds = 1.0;
+    clip.samples = {Asset::AnimationAssetSample{0.0, Asset::AnimationAssetPose{}}};
+    const std::filesystem::path clipPath = content / "Animations" / "Walk.acast";
+    ASSERT_TRUE(Asset::SaveAnimationClipAsset(clip, clipPath));
+
+    Asset::AnimationLibraryAsset library;
+    library.libraryId = "Locomotion";
+    library.entries = {Asset::AnimationLibraryEntry{Asset::AssetGuid{42U}, "Walk"}};
+    const std::filesystem::path libraryPath = content / "Animations" / "Locomotion.acast";
+    ASSERT_TRUE(Asset::SaveAnimationLibraryAsset(library, libraryPath));
+
+    Core::EngineConfig config = MakeEditorTestConfig();
+    config.projectContentRoot = content;
+    config.assetDatabaseFilePath = scratch / "assets.json";
+    config.logFilePath = scratch / "editor.log";
+    Core::EngineCore engine(config);
     engine.Init();
     ASSERT_TRUE(engine.Load());
 
     {
-        Editor editor(engine.GetServices(), "ae_editor_tests_asset_table_tags.aescene");
+        Editor editor(engine.GetServices(), scratch / "asset_table_tags.aescene");
         Asset::ProjectFileEntry registeredMesh;
         registeredMesh.relativePath = "Characters/Hero.AEMODEL";
         registeredMesh.kind = Asset::ProjectFileEntryKind::File;
@@ -842,6 +872,18 @@ TEST(EditorTest, AssetTableWorkflow_UsesPrimaryExtensionTagAndIndependentRegiste
         Asset::ProjectFileEntry directory;
         directory.relativePath = "Characters";
         directory.kind = Asset::ProjectFileEntryKind::Directory;
+
+        Asset::ProjectFileEntry animationClip;
+        animationClip.relativePath = "Animations/Walk.acast";
+        animationClip.kind = Asset::ProjectFileEntryKind::File;
+
+        Asset::ProjectFileEntry animationLibrary;
+        animationLibrary.relativePath = "Animations/Locomotion.acast";
+        animationLibrary.kind = Asset::ProjectFileEntryKind::File;
+
+        // Both files use .acast. The envelope kind distinguishes a clip from a library.
+        EXPECT_EQ(EditorAccess::GetAssetTableEntryTypeLabel(editor, animationClip), "Animation");
+        EXPECT_EQ(EditorAccess::GetAssetTableEntryTypeLabel(editor, animationLibrary), "Animation Library");
 
         // A registered file keeps its semantic extension tag; registration remains an independent badge/focus.
         EXPECT_EQ(EditorAccess::GetAssetTableItemTypeLabel(registeredMesh), "Mesh");
@@ -856,6 +898,19 @@ TEST(EditorTest, AssetTableWorkflow_UsesPrimaryExtensionTagAndIndependentRegiste
         EXPECT_TRUE(EditorAccess::DoesAssetTableEntryMatchFocus(editor, registeredMesh));
         EXPECT_FALSE(EditorAccess::DoesAssetTableEntryMatchFocus(editor, ordinaryFile));
         EXPECT_FALSE(EditorAccess::DoesAssetTableEntryMatchFocus(editor, directory));
+
+        EditorAccess::SelectAssetTableAnimationFocus(editor);
+        EXPECT_TRUE(EditorAccess::DoesAssetTableEntryMatchFocus(editor, animationClip));
+        EXPECT_EQ(EditorAccess::GetAssetTableTypeFocusLabel(editor), "Animation");
+
+        EditorAccess::SelectAssetTableAnimationLibraryFocus(editor);
+        EXPECT_FALSE(EditorAccess::DoesAssetTableEntryMatchFocus(editor, animationClip));
+        EXPECT_TRUE(EditorAccess::DoesAssetTableEntryMatchFocus(editor, animationLibrary));
+        EXPECT_EQ(EditorAccess::GetAssetTableTypeFocusLabel(editor), "Animation Library");
+
+        EditorAccess::SelectAssetTableAnimationFocus(editor);
+        EXPECT_TRUE(EditorAccess::DoesAssetTableEntryMatchFocus(editor, animationClip));
+        EXPECT_FALSE(EditorAccess::DoesAssetTableEntryMatchFocus(editor, animationLibrary));
 
         editor.Shutdown();
     }

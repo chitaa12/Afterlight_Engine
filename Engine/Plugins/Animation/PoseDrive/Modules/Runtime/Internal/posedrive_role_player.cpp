@@ -112,7 +112,7 @@ ResolvedRole ResolveTakedownRole(const TakedownRoleSettings& settings, const Tak
     } else if (!(settings.fadeSeconds >= 0.0F) || settings.fadeSeconds > kMaximumSeconds) {
         resolved.problem = "fade must be from 0 to 10 seconds";
     } else if (settings.set.empty()) {
-        resolved.problem = "no takedown set is named";
+        resolved.problem = "no interaction set is named";
     } else if (settings.side != "attacker" && settings.side != "victim") {
         resolved.problem = "side must be \"attacker\" or \"victim\"";
     }
@@ -121,12 +121,12 @@ ResolvedRole ResolveTakedownRole(const TakedownRoleSettings& settings, const Tak
     }
     const std::shared_ptr<const TakedownSet> set = library.Find(settings.set);
     if (set == nullptr) {
-        resolved.problem = "the takedown set \"" + settings.set + "\" is not in the project";
+        resolved.problem = "the interaction set \"" + settings.set + "\" is not in the project";
         return resolved;
     }
     const TakedownRow* row = FindRow(*set, settings.row);
     if (row == nullptr) {
-        resolved.problem = "the takedown set \"" + settings.set + "\" has no row \"" + settings.row + "\"";
+        resolved.problem = "the interaction set \"" + settings.set + "\" has no row \"" + settings.row + "\"";
         return resolved;
     }
     const std::string& roleId = settings.side == "attacker" ? row->attacker : row->victim;
@@ -153,7 +153,8 @@ namespace {
 
 } // namespace
 
-ClipGuid PickTakedownClip(const TakedownSet& set, const std::string& parameters, const ClipByName& clipOf, const NumberByName& number, std::string& note) {
+ClipGuid PickTakedownClip(const TakedownSet& set, const std::string& parameters, const ClipByName& clipOf, const NumberByName& number,
+                         std::string& note, const std::string_view requiredVariant) {
     double side = 0.0;
     if (!number || !number(parameters + ".side", side) || !std::isfinite(side)) {
         note = "the graph has no number " + parameters + ".side (0 the attacker, 1 the victim)";
@@ -178,6 +179,10 @@ ClipGuid PickTakedownClip(const TakedownSet& set, const std::string& parameters,
         return 0U;
     }
     const TakedownRow& chosen = set.rows[static_cast<std::size_t>(roundedRow)];
+    if (!requiredVariant.empty() && chosen.id != requiredVariant) {
+        note = "the running session uses another Interaction variant";
+        return 0U;
+    }
     const std::string& roleId = roundedSide == 0.0 ? chosen.attacker : chosen.victim;
     const InteractionRole* role = FindRole(chosen.pair, roleId);
     const ClipGuid clip = role != nullptr && clipOf ? clipOf(role->clip) : 0U;
@@ -198,14 +203,14 @@ std::string ValidateTakedownNode(const TakedownRoleSettings& settings, const Tak
         return "fade must be from 0 to 10 seconds";
     }
     if (settings.set.empty()) {
-        return "no takedown is chosen";
+        return "no interaction is chosen";
     }
     const std::shared_ptr<const TakedownSet> set = library.Find(settings.set);
     if (set == nullptr) {
-        return "the takedown \"" + settings.set + "\" is not in the project";
+        return "the interaction \"" + settings.set + "\" is not in the project";
     }
     if (set->library.empty()) {
-        return "the takedown \"" + settings.set + "\" has no animation library: choose one in its editor";
+        return "the interaction \"" + settings.set + "\" has no animation library: choose one in its editor";
     }
     for (const TakedownRow& row : set->rows) {
         for (const std::string* roleId : {&row.attacker, &row.victim}) {

@@ -63,7 +63,7 @@ using Material = Asset::MaterialAsset;
 } // namespace
 
 /// The separate Metallic and Roughness maps (and the Occlusion map) packed into the one ORM texture
-/// the lit shader samples, kept beside the material as <material>_ORM.aetex. An ORM the author
+/// the lit shader samples, kept beside the material as <material>_ORM.aorm. An ORM the author
 /// picked themselves supplies any channel a separate map does not. Picking a first map sets its
 /// value to 1, since the shader multiplies the map by it (a 0 Metallic would hide the map).
 void EditorDetails::PackSeparateMaps(Asset::MaterialAsset& material, const std::filesystem::path& materialPath,
@@ -79,7 +79,7 @@ void EditorDetails::PackSeparateMaps(Asset::MaterialAsset& material, const std::
     if (roughnessPicked && material.roughnessTexture != Asset::AssetGuid{}) {
         material.roughness = 1.0F;
     }
-    const std::filesystem::path ormPath = materialPath.parent_path() / (materialPath.stem().string() + "_ORM.aetex");
+    const std::filesystem::path ormPath = materialPath.parent_path() / (materialPath.stem().string() + "_ORM.aorm");
     const auto load = [&database](const Asset::AssetGuid guid, Asset::TextureAsset& out) {
         if (guid == Asset::AssetGuid{}) {
             return false;
@@ -217,7 +217,7 @@ void EditorDetails::AddMaterialSection(const std::filesystem::path& absolutePath
         add(label, c, tip);
     };
     // A texture slot: the map's own preview and name beside its picker (any image of the project, a
-    // published .aetex or a source image, which is published on use), a drop target for the Asset
+    // published .asset or a source image, which is published on use), a drop target for the Asset
     // Library, and under it how the map is read (MaterialMapSettings) once it holds one.
     constexpr Asset::MaterialMap kNoMap = Asset::MaterialMap::Count;
     const auto texture = [&](const char* label, Asset::AssetGuid Material::*field, const Asset::MaterialMap map,
@@ -279,7 +279,7 @@ void EditorDetails::AddMaterialSection(const std::filesystem::path& absolutePath
                 actions.extras.emplace_back("Texture Settings...", [this, current] { ShowTextureSettings(PathOfGuid(current)); });
             }
             if (auto button = weak.lock()) {
-                ShowPicker(PickerSpecFor({".aetex", ".png"}), std::move(actions), button->rect());
+                ShowPicker(PickerSpecFor({".texture", ".png"}), std::move(actions), button->rect());
             }
         };
         auto slot = prism::hbox(6.0F);
@@ -298,9 +298,10 @@ void EditorDetails::AddMaterialSection(const std::filesystem::path& absolutePath
         if (tip[0] != '\0') {
             b->setTooltip(tip);
         }
+        const PickerSpec pickerSpec = PickerSpecFor({".texture", ".png"});
         const prism::Ref<prism::Widget> dropTarget =
             WithAssetDrop([this] { return m_editor.m_services->GetProjectFileIndex().GetSnapshot().contentRoot; }, slot,
-                             PickerSpecFor({".aetex", ".png"}).loadable, useFile);
+                             pickerSpec.loadable, pickerSpec.assetKinds, useFile);
         m_grid->addRow(category, label, dropTarget, tip);
 
         // How the map is read, once the slot holds one.
@@ -441,8 +442,8 @@ void EditorDetails::AddMaterialSection(const std::filesystem::path& absolutePath
     slider("Height Scale", &Material::heightScale, 0.0F, 0.25F);
 
     {
-        // The material's graph is any .aematgraph of the project: picked here (like a texture slot), made new
-        // beside the material (<name>.aematgraph, only ever written by the Material Graph Editor's Save, so a
+        // The material's graph is any .ashd of the project: picked here (like a texture slot), made new
+        // beside the material (<name>.ashd, only ever written by the Material Graph Editor's Save, so a
         // material never ends up with a second one), cleared, or opened in its editor.
         const auto graphName = [this](const Asset::AssetGuid guid) {
             if (guid == Asset::AssetGuid{}) {
@@ -466,7 +467,7 @@ void EditorDetails::AddMaterialSection(const std::filesystem::path& absolutePath
             m_rebuildRequested = true;   // the row (and its Open button) is made again for the graph it now holds
         };
         const auto createBesideMaterial = [this, materialPath = absolutePath, useGraph] {
-            const std::filesystem::path graphPath = materialPath.parent_path() / (materialPath.stem().string() + ".aematgraph");
+            const std::filesystem::path graphPath = materialPath.parent_path() / (materialPath.stem().string() + ".ashd");
             std::error_code existsError;
             if (!std::filesystem::exists(graphPath, existsError)) {
                 Asset::MaterialGraphAsset fresh = Asset::CreateDefaultPbrMaterialGraph();
@@ -499,7 +500,7 @@ void EditorDetails::AddMaterialSection(const std::filesystem::path& absolutePath
             };
             actions.extras.emplace_back("New Graph", createBesideMaterial);
             if (auto button = weakPick.lock()) {
-                ShowPicker(PickerSpecFor({".aematgraph"}), std::move(actions), button->rect());
+                ShowPicker(PickerSpecFor({".shader"}), std::move(actions), button->rect());
             }
         };
         openBtn->onClick = [this, current = loaded.shaderGraph, createBesideMaterial] {
@@ -513,7 +514,7 @@ void EditorDetails::AddMaterialSection(const std::filesystem::path& absolutePath
         auto graphRow = prism::hbox(6.0F);
         graphRow->add(pickBtn, prism::Slot{1.0F, {}, prism::HAlign::Fill, prism::VAlign::Top});
         graphRow->add(openBtn, prism::Slot{0.0F, {}, prism::HAlign::Right, prism::VAlign::Top});
-        add("Shader Graph", graphRow, "The material's surface as a node graph: pick any .aematgraph of the project, make a new one beside the material, or open it in its editor.");
+        add("Shader Graph", graphRow, "The material's surface as a node graph: pick any .ashd of the project, make a new one beside the material, or open it in its editor.");
     }
 
     // The graph's own settings, like a shader's uniforms: every node with a parameter name is a value this material sets
@@ -575,7 +576,7 @@ void EditorDetails::AddMaterialSection(const std::filesystem::path& absolutePath
                             m_rebuildRequested = true;
                         };
                         if (auto button = weak.lock()) {
-                            ShowPicker(PickerSpecFor({".aetex", ".png"}), std::move(actions), button->rect());
+                            ShowPicker(PickerSpecFor({".texture", ".png"}), std::move(actions), button->rect());
                         }
                     };
                     const std::string tip = "The picture for the graph's \"" + slotName +

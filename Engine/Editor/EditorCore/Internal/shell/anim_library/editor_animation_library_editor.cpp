@@ -5,9 +5,11 @@
 #include "editor_chrome.h"
 #include "editor_asset_table.h"
 #include "editor_host.h"
+#include "editor_plugins_window.h"
 
 #include "animation_clip_asset.h"
 #include "animation_library_asset.h"
+#include "asset_type_registry.h"
 #include "i_asset_database.h"
 #include "i_project_file_index.h"
 
@@ -103,7 +105,7 @@ void AnimationLibraryGrid::paint(prism::Canvas& c) {
     c.fillRect(rect(), t.window);
     if (m_tiles.empty()) {
         c.textIn(*t.ui, prism::Rect{rect().x, rect().y + rect().h * 0.4F, rect().w, 22.0F},
-                 "No clips yet: + Add Animation, or drop .aeanim files here from the Asset Table.", t.textDim,
+                 "No clips yet: + Add Animation, or drop .acast files here from the Asset Table.", t.textDim,
                  prism::HAlign::Center, true);
     }
     for (std::size_t i = 0U; i < m_tiles.size(); ++i) {
@@ -237,7 +239,7 @@ bool AnimationLibraryGrid::onDragOver(const prism::DragDropEvent& e) {
     const std::string* path = e.operation && e.operation->tag() == EditorAssetTable::kDragTag
                                   ? e.operation->getPayload<std::string>()
                                   : nullptr;
-    const bool accepts = path != nullptr && std::filesystem::path{*path}.extension() == ".aeanim";
+    const bool accepts = path != nullptr && std::filesystem::path{*path}.extension() == ".acast";
     if (accepts != m_dropHot) {
         m_dropHot = accepts;
         invalidate();
@@ -373,6 +375,9 @@ prism::Ref<prism::Widget> EditorAnimationLibraryWindow::BuildTitleBar() {
         std::vector<prism::MenuItem> items;
         items.push_back(prism::MenuItem::Item("Add Animation...", [this] { ShowAddMenu(m_addButton ? m_addButton->rect() : prism::Rect{}); }, "",
                                               prism::Icon::Plus));
+        items.push_back(prism::MenuItem::Item("Manage Animation Extensions...", [this] {
+            ShowPluginsWindow(m_editor);
+        }, "", prism::Icon::Globe));
         items.push_back(prism::MenuItem::Item("Show in Asset Table", [this] {
             std::error_code error;
             const std::filesystem::path relative =
@@ -469,11 +474,36 @@ void EditorAnimationLibraryWindow::Refresh() {
         m_clipInfoCache.clear();
     }
 
-    const std::string filter = m_filter ? Lower(m_filter->text()) : std::string{};
+    const std::string filter = Lower(m_filter ? m_filter->text() : std::string{});
     std::vector<std::size_t> matchedIndices;
     matchedIndices.reserve(state.library.entries.size());
     for (std::size_t i = 0U; i < state.library.entries.size(); ++i) {
-        if (filter.empty() || Lower(state.library.entries[i].name).find(filter) != std::string::npos) {
+        const Asset::AnimationLibraryEntry& entry = state.library.entries[i];
+        auto cachedIt = m_clipInfoCache.find(entry.clip.value);
+        if (cachedIt == m_clipInfoCache.end()) {
+            CachedClipInfo info;
+            info.path = ClipPath(i);
+            std::error_code error;
+            info.missing = info.path.empty() || !std::filesystem::is_regular_file(info.path, error);
+            cachedIt = m_clipInfoCache.emplace(entry.clip.value, std::move(info)).first;
+        }
+
+        if (filter.empty()) {
+            matchedIndices.push_back(i);
+            continue;
+        }
+
+        // Search the library label and the source asset path, not just the editable display name.
+        // This lets users find clips by their original filename or folder without renaming entries.
+        const std::filesystem::path& path = cachedIt->second.path;
+        const std::u8string filenameU8 = path.filename().u8string();
+        const std::u8string parentU8 = path.parent_path().generic_u8string();
+        std::string searchable = Lower(entry.name);
+        searchable.push_back(' ');
+        searchable.append(Lower(std::string(reinterpret_cast<const char*>(filenameU8.data()), filenameU8.size())));
+        searchable.push_back(' ');
+        searchable.append(Lower(std::string(reinterpret_cast<const char*>(parentU8.data()), parentU8.size())));
+        if (searchable.find(filter) != std::string::npos) {
             matchedIndices.push_back(i);
         }
     }
@@ -548,7 +578,8 @@ void EditorAnimationLibraryWindow::Refresh() {
     }
     if (m_count) {
         const std::size_t count = state.library.entries.size();
-        m_count->setText(std::to_string(count) + (count == 1U ? " clip" : " clips"));
+        const std::string shown = std::to_string(matchedIndices.size()) + " of " + std::to_string(count);
+        m_count->setText(shown + (count == 1U ? " clip" : " clips"));
     }
     if (m_status) {
         m_status->setText(state.status);
@@ -622,14 +653,16 @@ void EditorAnimationLibraryWindow::ShowAddMenu(const prism::Rect anchor) {
         if (entry.kind == Asset::ProjectFileEntryKind::Directory) {
             continue;
         }
-        const std::u8string extU8 = entry.relativePath.extension().generic_u8string();
-        if (Lower(std::string(reinterpret_cast<const char*>(extU8.data()), extU8.size())) != ".aeanim") {
+        if (Asset::NormalizeAssetPathExtension(entry.relativePath) != "acast") {
             continue;
         }
         if (entry.registeredAssetGuid.has_value() && existingGuids.contains(entry.registeredAssetGuid->value)) {
             continue;
         }
         const std::filesystem::path absolute = (snapshot.contentRoot / entry.relativePath).lexically_normal();
+        if (Asset::ExpectedAssetKindForPath(absolute) != Asset::AssetKind::Animation) {
+            continue;
+        }
         const std::u8string absU8 = absolute.generic_u8string();
         if (existingPaths.contains(std::string(reinterpret_cast<const char*>(absU8.data()), absU8.size()))) {
             continue;
@@ -639,6 +672,13 @@ void EditorAnimationLibraryWindow::ShowAddMenu(const prism::Rect anchor) {
     std::sort(fresh.begin(), fresh.end());
 
     std::vector<prism::MenuItem> items;
+    items.push_back(prism::MenuItem::Item("Browse Animation Extensions...", [this] {
+        ShowPluginsWindow(m_editor);
+    }, "", prism::Icon::Globe));
+    if (!fresh.empty()) items.push_back(prism::MenuItem::Sep());
+    if (fresh.empty()) {
+        items.push_back(prism::MenuItem::Item("Every clip of the project is in the library", {}).disabled());
+    }
     if (fresh.size() > 1U) {
         items.push_back(prism::MenuItem::Item("Add All (" + std::to_string(fresh.size()) + ")", [this, fresh] { AddClips(fresh); }, "",
                                               prism::Icon::Plus));

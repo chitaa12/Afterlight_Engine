@@ -17,7 +17,7 @@ namespace AE::Asset::Tests {
 namespace {
 
 [[nodiscard]] std::filesystem::path TestPath(const std::string& suffix) {
-    return ::AE::Tests::ScratchRoot() / ("ae_data_table_asset_" + suffix + ".aetable");
+    return ::AE::Tests::ScratchRoot() / ("ae_data_table_asset_" + suffix + ".asset");
 }
 
 [[nodiscard]] DataTable MakeTable(const std::string& name, const std::string& rowId,

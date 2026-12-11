@@ -76,6 +76,22 @@ TEST(TakedownCommandsTest, StartStateAndInterruptWorkThroughJson) {
     EXPECT_TRUE(rig.Run("interrupt", "{\"id\":" + std::to_string(id) + ",\"reason\":\"alarm\"}")["ok"].get<bool>());
 }
 
+TEST(InteractionCommandsTest, CanonicalNamesUseTheExistingSessionWithoutDuplicatingIt) {
+    Rig rig;
+    const auto started = nlohmann::json::parse(rig.commands->RunInteraction("start",
+        R"({"set":"silent","variant":"back","initiator":10,"recipient":11})"));
+    ASSERT_TRUE(started["ok"].get<bool>()) << started.dump();
+    EXPECT_EQ(started["variant"], "back");
+    EXPECT_FALSE(started.contains("row"));
+    EXPECT_EQ(rig.Run("state", "{}")["active"], 1) << "legacy alias sees the same session";
+    const std::string query = "{\"id\":" + std::to_string(started["id"].get<std::uint64_t>()) + "}";
+    const auto state = nlohmann::json::parse(rig.commands->RunInteraction("state", query));
+    EXPECT_EQ(state["initiator"], "10");
+    EXPECT_EQ(state["recipient"], "11");
+    EXPECT_FALSE(state.contains("attacker"));
+    EXPECT_TRUE(rig.Run("interrupt", query)["ok"].get<bool>());
+}
+
 TEST(TakedownCommandsTest, BadArgumentsAreAnsweredNotThrown) {
     Rig rig;
     const auto error = [&](const std::string& command, const std::string& arguments) {

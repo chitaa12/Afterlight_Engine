@@ -710,13 +710,15 @@ TEST(ShaderCrossCompilerBuiltInTest, TranspilesComplexBuiltInShadersToVulkanGlsl
     ASSERT_TRUE(quadFrag.ok) << quadFrag.errorMessage;
     EXPECT_NE(quadFrag.source.find("AEStageUniformsFrag"), std::string::npos);
     EXPECT_NE(quadFrag.source.find("struct FogVolume"), std::string::npos);
+    EXPECT_NE(quadFrag.source.find("layout(set = 1, binding = 1) uniform highp sampler2D uSceneDepthTexture;"),
+              std::string::npos);
     EXPECT_LT(quadFrag.source.find("struct FogVolume"), quadFrag.source.find("AEStageUniformsFrag"));
 
     const ShaderCrossCompileResult rtComp =
         TranspileShaderSourceForDialect(BuiltIn::kRtTraceSource, ShaderStage::Compute,
                                         ShaderTargetDialect::VulkanGlsl450);
     ASSERT_TRUE(rtComp.ok) << rtComp.errorMessage;
-    EXPECT_NE(rtComp.source.find("layout(binding = 2) uniform sampler2D uDepthTexture;"),
+    EXPECT_NE(rtComp.source.find("layout(binding = 2) uniform highp sampler2D uDepthTexture;"),
               std::string::npos);
     EXPECT_NE(rtComp.source.find("layout(rgba16f, binding = 3) uniform writeonly image2D uRtOutputImage;"),
               std::string::npos);

@@ -6,6 +6,7 @@
 #include "posedrive_character_world.h"
 #include "posedrive_graph_node.h"
 #include "posedrive_library_clips.h"
+#include "posedrive_runtime_databases.h"
 #include "posedrive_takedown_commands.h"
 
 #include <map>
@@ -17,7 +18,8 @@ namespace AE::PoseDrive {
 
 namespace {
 
-constexpr const char* kCommandPrefix = "ae.posedrive.takedown.";
+constexpr const char* kInteractionCommandPrefix = "ae.posedrive.interaction.";
+constexpr const char* kLegacyCommandPrefix = "ae.posedrive.takedown.";
 
 struct Runtime final {
     std::shared_ptr<AeCharacterWorld> world = std::make_shared<AeCharacterWorld>();
@@ -60,14 +62,14 @@ bool ClipLength(Runtime& runtime, const std::string& clipId, double& seconds) {
 std::string Prepare(Runtime& runtime, const std::string& set, const std::string& given, const std::string& attacker, const std::string& victim) {
     std::string library = given;
     if (library.empty()) {
-        // The library the takedown itself names.
-        const std::shared_ptr<const TakedownSet> found = LoadedTakedowns()->Find(set);
+        // The shared animation library named by the Interaction asset.
+        const std::shared_ptr<const TakedownSet> found = FindProjectDirectedSet(set);
         if (found == nullptr) {
-            return "the takedown \"" + set + "\" is not in the project";
+            return "the interaction \"" + set + "\" is not in the project";
         }
         library = found->library;
         if (library.empty()) {
-            return "the takedown \"" + set + "\" has no animation library: choose one in its editor, or give \"library\"";
+            return "the interaction \"" + set + "\" has no animation library: choose one in its editor, or give \"library\"";
         }
     }
     std::string problem;
@@ -84,18 +86,18 @@ std::string Prepare(Runtime& runtime, const std::string& set, const std::string&
 
 } // namespace
 
-bool RegisterTakedownRuntime() {
+bool RegisterInteractionRuntime() {
     if (Instance() != nullptr) {
         return true;
     }
     if (ae::Plugin::Character() == nullptr || ae::Plugin::Update() == nullptr || ae::Plugin::Commands() == nullptr) {
-        ae::Plugin::Log(AE_LOG_INFO, "PoseDrive", "Takedowns need ae.character.v1, ae.update.v1 and ae.commands.v1; this host lacks one.");
+        ae::Plugin::Log(AE_LOG_INFO, "PoseDrive", "Interactions need ae.character.v1, ae.update.v1 and ae.commands.v1; this host lacks one.");
         return false;
     }
     auto runtime = std::make_unique<Runtime>();
     Runtime* raw = runtime.get();
     SessionDependencies deps;
-    deps.findSet = [](const std::string& id) { return LoadedTakedowns()->Find(id); };
+    deps.findSet = FindProjectDirectedSet;
     deps.clipDuration = [raw](const std::string& clipId, double& seconds) { return ClipLength(*raw, clipId, seconds); };
     deps.world = runtime->world;
     runtime->sessions = std::make_shared<TakedownSessions>(deps);
@@ -110,29 +112,34 @@ bool RegisterTakedownRuntime() {
         }
     });
     if (runtime->updateHandle == 0U) {
-        ae::Plugin::Log(AE_LOG_WARNING, "PoseDrive", "Takedowns could not register their update (the plugin lacks ae.runtime.update?).");
+        ae::Plugin::Log(AE_LOG_WARNING, "PoseDrive", "Interactions could not register their update (the plugin lacks ae.runtime.update?).");
         return false;
     }
     std::size_t count = 0U;
     const char* const* names = TakedownCommands::Names(count);
     for (std::size_t i = 0U; i < count; ++i) {
         const std::string command = names[i];
-        if (!ae::RegisterCommand(kCommandPrefix + command, [raw, command](const std::string& arguments) { return raw->commands->Run(command, arguments); })) {
-            ae::Plugin::Log(AE_LOG_WARNING, "PoseDrive", "The takedown command \"" + command + "\" could not be registered.");
-            for (const std::string& done : runtime->registered) {
-                static_cast<void>(ae::UnregisterCommand(done));
+        for (const bool legacy : {false, true}) {
+            const std::string qualified = (legacy ? kLegacyCommandPrefix : kInteractionCommandPrefix) + command;
+            if (!ae::RegisterCommand(qualified, [raw, command, legacy](const std::string& args) {
+                    return legacy ? raw->commands->Run(command, args) : raw->commands->RunInteraction(command, args);
+                })) {
+                ae::Plugin::Log(AE_LOG_WARNING, "PoseDrive", "The interaction command \"" + qualified + "\" could not be registered.");
+                for (const std::string& done : runtime->registered) {
+                    static_cast<void>(ae::UnregisterCommand(done));
+                }
+                static_cast<void>(ae::UnregisterUpdate(runtime->updateHandle));
+                return false;
             }
-            static_cast<void>(ae::UnregisterUpdate(runtime->updateHandle));
-            return false;
+            runtime->registered.push_back(qualified);
         }
-        runtime->registered.push_back(kCommandPrefix + command);
     }
     Instance() = std::move(runtime);
-    ae::Plugin::Log(AE_LOG_INFO, "PoseDrive", "Takedown commands are available.");
+    ae::Plugin::Log(AE_LOG_INFO, "PoseDrive", "Interaction commands are available.");
     return true;
 }
 
-void ShutdownTakedownRuntime() {
+void ShutdownInteractionRuntime() {
     if (Instance() == nullptr) {
         return;
     }

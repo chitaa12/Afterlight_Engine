@@ -275,6 +275,15 @@ AssetGuid AssetImporter::Import(const std::filesystem::path& sourcePath,
     ImportFunc importFunc;
     DatabaseAwareImportFunc databaseAwareImportFunc;
     const std::string key = NormalizeExtension(sourcePath.extension().string());
+    const std::string destinationExtension = NormalizeAssetPathExtension(destinationPath);
+    const bool prefabSource = ExpectedAssetKindForExtension(key) == AssetKind::Prefab;
+    const bool prefabDestination = ExpectedAssetKindForExtension(destinationExtension) == AssetKind::Prefab;
+    if ((prefabSource || prefabDestination) &&
+        (!IsEntityAssetPath(sourcePath) || (destinationExtension != "asset" && !prefabDestination))) {
+        AE_ERROR("AssetImporter: entity imports must copy a Prefab envelope into an entity path (source {})",
+                   sourcePath.string());
+        return kInvalidAssetGuid;
+    }
     {
         const std::lock_guard<std::mutex> lock(m_impl->mutex);
         const auto it = m_impl->importers.find(key);

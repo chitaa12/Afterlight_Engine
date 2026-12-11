@@ -5,6 +5,7 @@
 #include "posedrive_clip_markers.h"
 
 #include <algorithm>
+#include <utility>
 #include <cmath>
 #include <string_view>
 #include <unordered_map>
@@ -13,30 +14,81 @@ namespace AE::PoseDrive {
 
 namespace {
 constexpr float kMinimumForwardLength = 1.0e-4F;
+// Whole bone names only: "AEI_Foot_LE", "Root", twist bones, sockets, etc. are not aliases.
+// Custom schema joints still use exact authored names; this is not a heuristic humanoid retargeter.
+enum class Slot { None, Hips, LeftFoot, RightFoot, Head };
+
+constexpr bool EqualAsciiFold(const std::string_view a, const std::string_view b) noexcept {
+    const auto fold = [](const char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c; };
+    return std::ranges::equal(a, b, {}, fold, fold);
+}
+
+Slot StarterSlot(std::string_view name) noexcept {
+    if (const auto i = name.find_last_of(":|"); i != std::string_view::npos) name.remove_prefix(i + 1U);
+    constexpr std::string_view prefix = "mixamorig";
+    if (EqualAsciiFold(name.substr(0, prefix.size()), prefix)) {
+        name.remove_prefix(prefix.size());
+        if (name.starts_with('_')) name.remove_prefix(1);
+    }
+    static constexpr std::pair<std::string_view, Slot> names[] = {
+        {"Hips", Slot::Hips}, {"Hip", Slot::Hips}, {"Pelvis", Slot::Hips}, {"AE_Hips_CE", Slot::Hips},
+        {"LeftFoot", Slot::LeftFoot}, {"Foot_L", Slot::LeftFoot}, {"Foot.L", Slot::LeftFoot}, {"AE_Foot_LE", Slot::LeftFoot},
+        {"RightFoot", Slot::RightFoot}, {"Foot_R", Slot::RightFoot}, {"Foot.R", Slot::RightFoot}, {"AE_Foot_RE", Slot::RightFoot},
+        {"Head", Slot::Head}, {"AE_Head_CE", Slot::Head},
+    };
+    for (const auto& [spelling, slot] : names) if (EqualAsciiFold(name, spelling)) return slot;
+    return Slot::None;
+}
+
+std::optional<std::uint32_t> FindAlias(const std::span<const ClipBone> bones, const std::string_view name,
+                                       std::string* problem) {
+    const Slot slot = StarterSlot(name);
+    std::optional<std::uint32_t> match;
+    if (slot != Slot::None) {
+        for (std::uint32_t i = 0; i < bones.size(); ++i) {
+            if (StarterSlot(bones[i].name) != slot) continue;
+            if (match) {
+                if (problem) *problem = "Joint \"" + std::string(name) + "\" matches both \"" + bones[*match].name +
+                    "\" and \"" + bones[i].name + "\". Set the exact bone name in the schema.";
+                return std::nullopt;
+            }
+            match = i;
+        }
+    }
+    if (!match && problem) *problem = "The clip's skeleton has no joint matching \"" + std::string(name) +
+        "\". Check the clip's rest skeleton or set its exact bone name in the schema.";
+    return match;
+}
 } // namespace
 
+std::optional<std::uint32_t> FindSchemaJoint(const std::span<const ClipBone> bones, const std::string_view name,
+                                             std::string* problem) {
+    const auto exact = std::ranges::find(bones, name, &ClipBone::name);
+    if (exact != bones.end()) return static_cast<std::uint32_t>(exact - bones.begin());
+    return FindAlias(bones, name, problem);
+}
+
 bool ResolveRig(const PoseClip& clip, const PoseSchema& schema, const CompiledSchema& compiled,
-                              ClipRig& out, std::string& problem) {
-    std::unordered_map<std::string_view, std::uint32_t> boneByName;
-    const std::vector<ClipBone>& bones = clip.Bones();
-    for (std::uint32_t i = 0U; i < bones.size(); ++i) {
-        boneByName.emplace(bones[i].name, i);
+                ClipRig& out, std::string& problem) {
+    // Keep exact lookups inexpensive even for a large non-humanoid schema.
+    const auto& bones = clip.Bones();
+    std::unordered_map<std::string_view, std::uint32_t> byName;
+    for (std::uint32_t i = 0; i < bones.size(); ++i) byName.emplace(bones[i].name, i);
+    const auto find = [&](const std::string& name) -> std::optional<std::uint32_t> {
+        if (const auto it = byName.find(name); it != byName.end()) return it->second;
+        return FindAlias(bones, name, &problem);
+    };
+    const auto root = find(schema.rootJoint);
+    if (!root) return false;
+    ClipRig rig;
+    rig.rootBone = *root;
+    rig.jointBones.reserve(compiled.joints.size());
+    for (const auto& joint : compiled.joints) {
+        const auto bone = find(joint);
+        if (!bone) return false;
+        rig.jointBones.push_back(*bone);
     }
-    const auto root = boneByName.find(schema.rootJoint);
-    if (root == boneByName.end()) {
-        problem = "The clip's skeleton has no joint named \"" + schema.rootJoint + "\".";
-        return false;
-    }
-    out.rootBone = root->second;
-    out.jointBones.clear();
-    for (const std::string& joint : compiled.joints) {
-        const auto found = boneByName.find(joint);
-        if (found == boneByName.end()) {
-            problem = "The clip's skeleton has no joint named \"" + joint + "\".";
-            return false;
-        }
-        out.jointBones.push_back(found->second);
-    }
+    out = std::move(rig);
     return true;
 }
 

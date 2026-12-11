@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Westward Studio. All Rights Reserved.
+#include "asset_type_registry.h"
 // The Details panel's asset pickers: one menu for every slot that names a file - a mesh, a
 // material, a texture, an animation, a sound - in the same order everywhere:
 //
@@ -14,12 +15,14 @@
 
 #include "editor.h"
 #include "material_asset.h"
+#include "material_graph_asset.h"
 
 #include "prism/Application.h"
 #include "prism/Menu.h"
 
 #include <cstddef>
 #include <algorithm>
+#include <optional>
 #include <cctype>
 #include <cstdlib>
 #include <filesystem>
@@ -60,42 +63,67 @@ EditorDetails::PickerSpec EditorDetails::PickerSpecFor(const std::vector<std::st
     const auto has = [&](const char* kind) {
         return std::find(extensions.begin(), extensions.end(), std::string(kind)) != extensions.end();
     };
-    if (has(".aemodel") || has(".amdl")) {
+    if (has(".mesh")) {
         spec.title = "Mesh";
-        // Content holds the model sources (.fbx, ...); their .amdl is in DerivedData, so list both.
-        spec.listed = {".amdl", ".aemodel", ".glb", ".gltf", ".fbx", ".obj"};
-        spec.loadable = {".amdl", ".aemodel", ".glb", ".gltf", ".fbx", ".obj"};
-    } else if (has(".aemat") || has(".aematerial") || has(".amat")) {
+        spec.listed = {".asset", ".glb", ".gltf", ".fbx", ".obj"};
+        spec.loadable = spec.listed;
+        spec.assetKinds = {Asset::AssetKind::Mesh};
+    } else if (has(".material")) {
         spec.title = "Material";
-        // A shader graph is a surface too: picking one gives the slot the material made for it (PublishPicked).
-        spec.listed = {".amat", ".aemat", ".aematerial", ".aematgraph"};
-        spec.loadable = {".amat", ".aemat", ".aematerial", ".aematgraph"};
+        spec.listed = {".astd", ".ashd"};
+        spec.loadable = spec.listed;
+        spec.assetKinds = {Asset::AssetKind::Material, Asset::AssetKind::Shader};
         spec.newMaterial = true;
-    } else if (has(".aetex") || has(".atex") || has(".png")) {
+    } else if (has(".texture")) {
         spec.title = "Texture";
-        // The project's images whether published or not: a source image is published when picked.
-        spec.listed = {".atex", ".aetex", ".png", ".jpg", ".jpeg", ".bmp", ".tga"};
-        spec.loadable = {".atex", ".aetex", ".png", ".jpg", ".jpeg", ".bmp", ".tga"};
-    } else if (has(".aeanim") || has(".aanm")) {
+        spec.listed = {".asset", ".aorm", ".png", ".jpg", ".jpeg", ".bmp", ".tga"};
+        spec.loadable = spec.listed;
+        spec.assetKinds = {Asset::AssetKind::Texture};
+    } else if (has(".animation")) {
         spec.title = "Animation";
-        spec.listed = {".aanm", ".aeanim"};
-        spec.loadable = {".aanm", ".aeanim"};
-    } else if (has(".aeanimlib") || has(".aanl")) {
+        spec.listed = {".acast"};
+        spec.loadable = spec.listed;
+        spec.assetKinds = {Asset::AssetKind::Animation};
+    } else if (has(".animation-library")) {
         spec.title = "Animation Library";
-        spec.listed = {".aanl", ".aeanimlib"};
-        spec.loadable = {".aanl", ".aeanimlib"};
-    } else if (has(".aemontagelib")) {
+        spec.listed = {".asset", ".acast"};
+        spec.loadable = spec.listed;
+        spec.assetKinds = {Asset::AssetKind::AnimationLibrary};
+    } else if (has(".montage-library")) {
         spec.title = "Motion Montage Library";
-        spec.listed = {".aemontagelib"};
-        spec.loadable = {".aemontagelib"};
-    } else if (has(".aemontage") || has(".amnt")) {
+        spec.listed = {".acast"};
+        spec.loadable = spec.listed;
+        spec.assetKinds = {Asset::AssetKind::MontageLibrary};
+    } else if (has(".motion-montage")) {
         spec.title = "Motion Montage";
-        spec.listed = {".amnt", ".aemontage"};
-        spec.loadable = {".amnt", ".aemontage"};
-    } else if (has(".aeaudio") || has(".aaud") || has(".wav")) {
+        spec.listed = {".acast"};
+        spec.loadable = spec.listed;
+        spec.assetKinds = {Asset::AssetKind::MotionMontage};
+    } else if (has(".audio")) {
         spec.title = "Sound";
-        spec.listed = {".aaud", ".aeaudio", ".wav"};
-        spec.loadable = {".aaud", ".aeaudio", ".wav"};
+        spec.listed = {".asset", ".wav", ".ogg", ".mp3", ".flac"};
+        spec.loadable = spec.listed;
+        spec.assetKinds = {Asset::AssetKind::Audio};
+    } else if (has(".entity")) {
+        spec.title = "Entity";
+        spec.listed = {".aentity", ".asset", ".aent", ".apfb", ".aeprefab"};
+        spec.loadable = spec.listed;
+        spec.assetKinds = {Asset::AssetKind::Prefab};
+    } else if (has(".blueprint")) {
+        spec.title = "Blueprint";
+        spec.listed = {".acpp"};
+        spec.loadable = spec.listed;
+        spec.assetKinds = {Asset::AssetKind::Blueprint};
+    } else if (has(".rig")) {
+        spec.title = "Rig";
+        spec.listed = {".arig"};
+        spec.loadable = spec.listed;
+        spec.assetKinds = {Asset::AssetKind::Skeleton};
+    } else if (has(".shader")) {
+        spec.title = "Shader";
+        spec.listed = {".ashd"};
+        spec.loadable = spec.listed;
+        spec.assetKinds = {Asset::AssetKind::Shader};
     } else {
         spec.title = extensions.empty() ? std::string("File") : extensions.front().substr(1);
         spec.listed = extensions;
@@ -105,16 +133,18 @@ EditorDetails::PickerSpec EditorDetails::PickerSpecFor(const std::vector<std::st
 }
 
 Asset::AssetGuid EditorDetails::PublishPicked(const std::filesystem::path& absolute) {
-    // What a slot holds is always the asset the runtime reads: a model source becomes an .amdl,
-    // an image an .atex, anything else is registered as it is.
-    if (HasExtension(kModelSources, absolute) || Lower(absolute.extension().string()) == ".aemodel" ||
-        Lower(absolute.extension().string()) == ".amdl") {
+    // Raw sources are imported; already-published typed assets are registered as-is.
+    if (HasExtension(kModelSources, absolute)) {
         return m_editor.PublishModelSource(absolute);
     }
     if (HasExtension(kImageSources, absolute)) {
         return m_editor.PublishTextureSource(absolute);
     }
-    if (Lower(absolute.extension().string()) == ".aematgraph") {
+    if (Asset::ExpectedAssetKindForPath(absolute) == Asset::AssetKind::Shader) {
+        Asset::MaterialGraphAsset graph;
+        if (!Asset::LoadMaterialGraphAsset(absolute, graph)) {
+            return {};
+        }
         return MaterialForGraph(absolute);
     }
     const Asset::AssetGuid guid = m_editor.m_services->GetAssetDatabase().Register(absolute);
@@ -132,7 +162,7 @@ Asset::AssetGuid EditorDetails::MaterialForGraph(const std::filesystem::path& gr
     // shares one material (and its settings) instead of littering the folder.
     const std::filesystem::path folder = graphPath.parent_path();
     std::error_code error;
-    for (const char* const extension : {".amat", ".aemat"}) {
+    for (const char* const extension : {".astd"}) {
         const std::filesystem::path sameName = folder / (graphPath.stem().string() + extension);
         Asset::MaterialAsset existing{};
         error.clear();
@@ -143,7 +173,7 @@ Asset::AssetGuid EditorDetails::MaterialForGraph(const std::filesystem::path& gr
             return reused;
         }
     }
-    const std::filesystem::path path = Editor::MakeUniqueContentPath(folder, graphPath.stem().string(), ".amat");
+    const std::filesystem::path path = Editor::MakeUniqueContentPath(folder, graphPath.stem().string(), ".astd");
     Asset::MaterialAsset material{};
     material.shaderGraph = graphGuid;
     if (!Asset::SaveMaterialAsset(material, path)) {
@@ -201,7 +231,7 @@ void EditorDetails::ShowPicker(const PickerSpec& spec, PickerActions actions, co
                 const std::filesystem::path folder = now.contentRoot / m_editor.m_assetTableDirectory;
                 std::error_code error;
                 std::filesystem::create_directories(folder, error);
-                const std::filesystem::path path = Editor::MakeUniqueContentPath(folder, kind.stem, ".amat");
+                const std::filesystem::path path = Editor::MakeUniqueContentPath(folder, kind.stem, ".astd");
                 Asset::MaterialAsset material{};
                 material.kind = kind.kind;
                 if (kind.kind == Asset::MaterialKind::Orm) {
@@ -222,31 +252,49 @@ void EditorDetails::ShowPicker(const PickerSpec& spec, PickerActions actions, co
         }
     }
 
-    // The project's files of this kind. A source image already published beside itself is listed once,
-    // as its .aetex.
+    // Only pickers that list raw images need to find the published texture that replaces one.
+    // In particular, opening the Mesh picker must not open every file in Content to look for textures.
+    const bool listsImages = std::any_of(spec.listed.begin(), spec.listed.end(), [](const std::string& extension) {
+        return std::find(kImageSources.begin(), kImageSources.end(), Lower(extension)) != kImageSources.end();
+    });
     std::set<std::string> published;
-    for (const Asset::ProjectFileEntry& file : snapshot.entries) {
-        if (HasExtension({".aetex"}, file.relativePath)) {
-            published.insert((file.relativePath.parent_path() / file.relativePath.stem()).generic_string());
+    if (listsImages) {
+        for (const Asset::ProjectFileEntry& file : snapshot.entries) {
+            if (file.kind != Asset::ProjectFileEntryKind::File) {
+                continue;
+            }
+            const std::string extension = Asset::NormalizeAssetPathExtension(file.relativePath);
+            if ((extension == "asset" || Asset::ExpectedAssetKindForExtension(extension) == Asset::AssetKind::Texture) &&
+                Asset::ExpectedAssetKindForPath(snapshot.contentRoot / file.relativePath) == Asset::AssetKind::Texture) {
+                published.insert(Utf8Generic(file.relativePath.parent_path() / file.relativePath.stem()));
+            }
         }
     }
     std::vector<prism::MenuItem> project;
     for (const Asset::ProjectFileEntry& file : snapshot.entries) {
-        if (file.kind == Asset::ProjectFileEntryKind::Directory || !HasExtension(spec.listed, file.relativePath)) {
+        if (file.kind != Asset::ProjectFileEntryKind::File || !HasExtension(spec.listed, file.relativePath)) {
             continue;
         }
-        if (!HasExtension({".aetex"}, file.relativePath) && HasExtension({".png", ".jpg", ".jpeg", ".bmp", ".tga"}, file.relativePath) &&
-            published.contains(Utf8Generic(file.relativePath.parent_path() / file.relativePath.stem()))) {
+        const bool imageSource = listsImages && HasExtension(kImageSources, file.relativePath);
+        if (imageSource && published.contains(Utf8Generic(file.relativePath.parent_path() / file.relativePath.stem()))) {
             continue;
         }
+        const std::filesystem::path absolute = snapshot.contentRoot / file.relativePath;
         const bool modelSource = Editor::IsModelSourcePath(file.relativePath);
+        // Raw image and model extensions cannot carry a recognized Afterlight envelope.
+        // A remaining typed candidate needs at most one header probe to find its kind.
+        if (!imageSource && !modelSource && !spec.assetKinds.empty()) {
+            const std::optional<Asset::AssetKind> kind = Asset::ExpectedAssetKindForPath(absolute);
+            if (kind.has_value() && std::find(spec.assetKinds.begin(), spec.assetKinds.end(), *kind) == spec.assetKinds.end()) {
+                continue;
+            }
+        }
         if (modelSource && spec.title == "Mesh") {
             // An animation-only file has no mesh to show.
             if (const EditorModelSourceInfo* info = m_editor.FindModelSourceInfo(file.relativePath); info != nullptr && info->animationOnly) {
                 continue;
             }
         }
-        const std::filesystem::path absolute = snapshot.contentRoot / file.relativePath;
         const bool isCurrent = !shared->current.empty() &&
                                (shared->current == absolute ||
                                 (modelSource && shared->current == m_editor.GetImportedModelPath(file.relativePath)));
@@ -298,8 +346,17 @@ void EditorDetails::ShowPicker(const PickerSpec& spec, PickerActions actions, co
         request.mode = FilePickerMode::Open;
         request.title = "Load " + spec.title;
         request.extensions = spec.loadable;
+        if (spec.assetKinds.size() == 1U && spec.assetKinds.front() == Asset::AssetKind::AnimationLibrary) {
+            request.requiredAssetKind = Asset::AssetKind::AnimationLibrary;
+        }
         request.startDirectory = start;
-        request.onPick = [shared, onTarget](const std::filesystem::path& picked) {
+        request.onPick = [this, spec, shared, onTarget](const std::filesystem::path& picked) {
+            const std::optional<Asset::AssetKind> kind = Asset::ExpectedAssetKindForPath(picked);
+            if (kind.has_value() && !spec.assetKinds.empty() &&
+                std::find(spec.assetKinds.begin(), spec.assetKinds.end(), *kind) == spec.assetKinds.end()) {
+                m_editor.m_contentStatusMessage = "That file is not a " + spec.title + " asset.";
+                return;
+            }
             onTarget([shared, picked] {
                 if (shared->file) {
                     shared->file(picked);
@@ -313,6 +370,9 @@ void EditorDetails::ShowPicker(const PickerSpec& spec, PickerActions actions, co
         request.mode = FilePickerMode::Open;
         request.title = "Import " + spec.title;
         request.extensions = spec.loadable;
+        if (spec.assetKinds.size() == 1U && spec.assetKinds.front() == Asset::AssetKind::AnimationLibrary) {
+            request.requiredAssetKind = Asset::AssetKind::AnimationLibrary;
+        }
         request.quickImport = true;
         // Importing usually starts from outside the project: the person's own folders.
 #if defined(_WIN32)
@@ -321,7 +381,13 @@ void EditorDetails::ShowPicker(const PickerSpec& spec, PickerActions actions, co
         const char* home = std::getenv("HOME");
 #endif
         request.startDirectory = home != nullptr ? std::filesystem::path{home} : std::filesystem::path{};
-        request.onPick = [shared, onTarget](const std::filesystem::path& picked) {
+        request.onPick = [this, spec, shared, onTarget](const std::filesystem::path& picked) {
+            const std::optional<Asset::AssetKind> kind = Asset::ExpectedAssetKindForPath(picked);
+            if (kind.has_value() && !spec.assetKinds.empty() &&
+                std::find(spec.assetKinds.begin(), spec.assetKinds.end(), *kind) == spec.assetKinds.end()) {
+                m_editor.m_contentStatusMessage = "That file is not a " + spec.title + " asset.";
+                return;
+            }
             onTarget([shared, picked] {
                 if (shared->file) {
                     shared->file(picked);

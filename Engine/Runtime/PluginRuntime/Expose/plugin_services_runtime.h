@@ -29,8 +29,9 @@ namespace AE::PluginRuntime {
 void UnregisterRuntimePluginServices(Plugins::PluginServiceRegistry& registry);
 
 /// Says which project `ae.project.v1` answers for (the engine's file index and asset database; both must outlive every
-/// plugin). Without one, its queries find nothing.
-void BindProject(const Asset::IProjectFileIndex* index, const Asset::IAssetDatabase* database);
+/// plugin). File enumeration primes an uninitialized index when no editor has refreshed it yet.
+/// Without a bound project, queries find nothing.
+void BindProject(Asset::IProjectFileIndex* index, const Asset::IAssetDatabase* database);
 /// Lets go of the project if `index` is the one bound.
 void UnbindProject(const Asset::IProjectFileIndex* index);
 

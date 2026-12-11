@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Westward Studio. All Rights Reserved.
+#include "asset_type_registry.h"
 
 // The metadata-driven half of the Inspector: one drawer per declared component type, built from
 // what the type says about itself rather than from a hand-written form per type.
@@ -123,21 +124,13 @@ Asset::AssetGuid Editor::PublishTextureSource(const std::filesystem::path& absol
     std::string extension = absolutePath.extension().string();
     std::transform(extension.begin(), extension.end(), extension.begin(),
                    [](const unsigned char character) { return static_cast<char>(std::tolower(character)); });
-    if (extension == ".aetex" || extension == ".atex") {
+    if (extension == ".asset" && Asset::ExpectedAssetKindForPath(absolutePath) == Asset::AssetKind::Texture) {
         return database.Register(absolutePath);
     }
     // The published form of this source, beside it - where the model importers publish a model's
     // textures too, and where the picker already looks for it when deciding which row to offer.
     const std::filesystem::path publishedPath =
-        absolutePath.parent_path() / (absolutePath.stem().string() + ".atex");
-    if (!std::filesystem::is_regular_file(publishedPath, error)) {
-        error.clear();
-        const std::filesystem::path legacyPublishedPath =
-            absolutePath.parent_path() / (absolutePath.stem().string() + ".aetex");
-        if (std::filesystem::is_regular_file(legacyPublishedPath, error)) {
-            return database.Register(legacyPublishedPath);
-        }
-    }
+        absolutePath.parent_path() / (absolutePath.stem().string() + ".asset");
     if (std::filesystem::is_regular_file(publishedPath, error)) {
         return database.Register(publishedPath);
     }
@@ -419,8 +412,8 @@ bool Editor::AutoPopulateSkinFromModel(const Scene::Entity entity, Scene::SkinCo
         // mesh's joint 3 - is only right when the two lists came from one export in one order, and
         // silently wrong in every other case: the Inspector would show a configured Skin that
         // poses the model into a knot.
-        const std::optional<Asset::MeshAsset> meshAsset = LoadEntityMeshAsset(entity);
-        if (meshAsset.has_value() &&
+        const auto meshAsset = LoadEntityMeshAsset(entity);
+        if (meshAsset &&
             Scene::TryBuildSkinFromMeshJoints(*meshAsset, *skelComp, skin)) {
             return true;
         }
@@ -440,8 +433,8 @@ bool Editor::AutoPopulateSkinFromModel(const Scene::Entity entity, Scene::SkinCo
     }
 
     // 2. Read skeleton from assigned model in MeshComponent (using cached LoadEntityMeshAsset)
-    if (const std::optional<Asset::MeshAsset> meshAsset = LoadEntityMeshAsset(entity);
-        meshAsset.has_value() && !meshAsset->joints.empty()) {
+    if (const auto meshAsset = LoadEntityMeshAsset(entity);
+        meshAsset && !meshAsset->joints.empty()) {
         skin.boneBinds.clear();
         skin.boneBinds.reserve(meshAsset->joints.size());
         for (std::size_t i = 0; i < meshAsset->joints.size(); ++i) {
@@ -459,45 +452,50 @@ bool Editor::AutoPopulateSkinFromModel(const Scene::Entity entity, Scene::SkinCo
     return false;
 }
 
-std::optional<Asset::MeshAsset> Editor::LoadEntityMeshAsset(const Scene::Entity entity) {
+std::shared_ptr<const Asset::MeshAsset> Editor::LoadEntityMeshAsset(const Scene::Entity entity) {
     Scene::IEntityManager& entityManager = m_services->GetEntityManager();
     if (!entityManager.HasComponent<Scene::MeshComponent>(entity)) {
-        return std::nullopt;
+        return {};
     }
     const Scene::MeshComponent meshComponent = entityManager.GetComponent<Scene::MeshComponent>(entity);
     if (meshComponent.meshGuid == Asset::kInvalidAssetGuid) {
-        return std::nullopt;
+        return {};
     }
     std::filesystem::path resolved = m_services->GetAssetDatabase().Resolve(meshComponent.meshGuid);
-    std::error_code ec;
-    if (resolved.extension() != ".aemodel" || !std::filesystem::is_regular_file(resolved, ec)) {
-        // A model source (.glb/.fbx/...) draws through the .aemodel the importer wrote; resolve
-        // that the same way the skin and material paths do.
+    if (IsModelSourcePath(resolved)) {
+        // Raw sources draw using the typed mesh published in the import cache. Native .asset
+        // assignments already name that mesh directly; no project snapshot or probe is needed.
         const Asset::ProjectFileSnapshot project = m_services->GetProjectFileIndex().GetSnapshot();
         const std::filesystem::path relative = resolved.lexically_relative(project.contentRoot);
+        std::error_code error;
         if (!relative.empty() && *relative.begin() != "..") {
             const std::filesystem::path imported = GetImportedModelPath(relative);
-            if (std::filesystem::is_regular_file(imported, ec)) {
+            if (std::filesystem::is_regular_file(imported, error)) {
                 resolved = imported;
             }
         }
     }
-    if (resolved.empty() || !std::filesystem::is_regular_file(resolved, ec)) {
-        return std::nullopt;
+    return LoadCachedInspectorMesh(resolved);
+}
+
+std::shared_ptr<const Asset::MeshAsset> Editor::LoadCachedInspectorMesh(const std::filesystem::path& path) const {
+    std::error_code error;
+    if (path.empty() || !std::filesystem::is_regular_file(path, error)) {
+        return {};
     }
-    const std::filesystem::file_time_type writeTime = std::filesystem::last_write_time(resolved, ec);
-    if (!ec && m_inspectorMeshAssetCache.has_value() && m_inspectorMeshAssetCache->resolvedPath == resolved &&
+    const auto writeTime = std::filesystem::last_write_time(path, error);
+    if (!error && m_inspectorMeshAssetCache && m_inspectorMeshAssetCache->resolvedPath == path &&
         m_inspectorMeshAssetCache->lastWriteTime == writeTime) {
         return m_inspectorMeshAssetCache->meshAsset;
     }
-    Asset::MeshAsset meshAsset;
-    if (!Asset::LoadMeshAsset(resolved, meshAsset)) {
-        return std::nullopt;
+    auto mesh = std::make_shared<Asset::MeshAsset>();
+    if (!Asset::LoadMeshAsset(path, *mesh)) {
+        return {};
     }
-    if (!ec) {
-        m_inspectorMeshAssetCache = EntityEditorMeshCacheEntry{resolved, writeTime, meshAsset};
+    if (!error) {
+        m_inspectorMeshAssetCache = EntityEditorMeshCacheEntry{path, writeTime, mesh};
     }
-    return meshAsset;
+    return mesh;
 }
 
 bool Editor::IsPropertyAtDefault(const TypeMetadataEntry& entry, const TypeMetadataProperty& property,

@@ -42,6 +42,12 @@ typedef struct AeGraphStep {
     uint64_t playingClip;
     double playingTimeSeconds;
     int32_t playing;
+    /* Optional suffix, covered by structSize. A node ID is local to its actual owner, not a display name.
+     * Edit/preview evaluation has isLive=0 and no owner, even when it uses a copy of the same graph. */
+    uint32_t graphNodeId;
+    uint32_t ownerIndex;
+    uint32_t ownerGeneration;
+    int32_t isLive;
 } AeGraphStep;
 
 /* What a type asks the node to play. */
@@ -53,6 +59,9 @@ typedef struct AeGraphPlayback {
     int32_t loop;
     float fadeSeconds; /* from what was playing (0 cuts) */
 } AeGraphPlayback;
+
+/* A saved node of this type still loads, edits and steps, but cannot be added from the new-node palette. */
+#define AE_GRAPH_NODE_HIDE_FROM_PALETTE 1u
 
 typedef struct AeGraphNodeType {
     uint32_t structSize;
@@ -78,6 +87,8 @@ typedef struct AeGraphNodeType {
      * kind is "number", "bool", "text" or "choice". The numbers are plain decimals (empty: the default). A text holds
      * no tab and no line break. May be NULL; read only when `structSize` covers it. */
     uint32_t (*describe)(void* user, const AeGraphNodeView* node, char* buffer, uint32_t capacity);
+    /* Optional: flags are read only when covered by structSize. */
+    uint64_t flags;
 } AeGraphNodeType;
 
 typedef struct AeGraphService {

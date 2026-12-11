@@ -29,7 +29,7 @@ protected:
                     const std::string& libraryName = "plugin.bin") {
         const std::filesystem::path dir = root / "engine" / folder;
         std::filesystem::create_directories(dir);
-        std::ofstream(dir / "plugin.json") << manifest;
+        std::ofstream(dir / "plugin.plugin") << manifest;
         if (!library.empty()) {
             std::filesystem::copy_file(library, dir / libraryName, std::filesystem::copy_options::overwrite_existing);
         }
@@ -150,7 +150,7 @@ TEST_F(PluginManagerTest, TheSameIdTwiceKeepsTheFirstAndFailsTheSecond) {
     MakePlugin("test", Manifest("ae.test-plugin"), kValidPlugin);
     const std::filesystem::path other = root / "project" / "copy";
     std::filesystem::create_directories(other);
-    std::ofstream(other / "plugin.json") << Manifest("ae.test-plugin");
+    std::ofstream(other / "plugin.plugin") << Manifest("ae.test-plugin");
     PluginManager manager;
     manager.Discover(root / "engine", "engine", PluginManager::CurrentPlatform());
     manager.Discover(root / "project", "project", PluginManager::CurrentPlatform());
@@ -176,10 +176,10 @@ TEST_F(PluginManagerTest, DiscoversPluginsNestedUnderCategoryFoldersIncludingAnd
     EXPECT_EQ(info->state, PluginState::Found);
 }
 
-TEST_F(PluginManagerTest, DiscoversUPluginDescriptorAndKeepsPoseDriveDisabledByDefault) {
+TEST_F(PluginManagerTest, DiscoversPluginDescriptorAndKeepsPoseDriveDisabledByDefault) {
     const std::filesystem::path folder = root / "engine" / "Animation" / "PoseDrive";
     std::filesystem::create_directories(folder);
-    std::ofstream(folder / "PoseDrive.uplugin")
+    std::ofstream(folder / "PoseDrive.plugin")
         << R"({"id":"ae.posedrive","displayName":"PoseDrive","version":"0.1.0","enabledByDefault":false,"libraries":{"android":"libPoseDriveLibrary.so"}})";
     PluginManager manager;
     manager.Discover(root / "engine", "engine", "android");
@@ -328,6 +328,38 @@ TEST_F(PluginManagerTest, APluginThatNeedsAnotherSaysWhyItCannotLoad) {
     EXPECT_NE(manager.Find("ae.d")->reason.find("ae.e, which is switched off"), std::string::npos);
 }
 
+TEST_F(PluginManagerTest, InvalidManifestCannotReserveAnIdAndShadowAValidDependency) {
+    const std::string library = R"(,"libraries":{")" + std::string(PluginManager::CurrentPlatform()) + R"(":"plugin.bin"}})";
+    // The first folder declares the ID but fails later manifest validation. A later valid
+    // provider must not be accepted under the same ID, because dependency lookup is ID-based.
+    MakePlugin("aaa-invalid", R"({"id":"ae.shared-provider","version":"1.0.0","dependencies":[42]})");
+    MakePlugin("base-valid", Manifest("ae.shared-provider"), kValidPlugin);
+    MakePlugin("dependent", R"({"id":"ae.dependent","version":"1.0.0","dependencies":["ae.shared-provider"]})" + library,
+               kValidPlugin);
+
+    PluginManager manager;
+    manager.Discover(root / "engine", "engine", PluginManager::CurrentPlatform());
+    ASSERT_EQ(manager.Plugins().size(), 3U);
+    manager.LoadAll();
+
+    const PluginInfo* invalid = nullptr;
+    const PluginInfo* duplicate = nullptr;
+    const PluginInfo* dependent = manager.Find("ae.dependent");
+    for (const PluginInfo& info : manager.Plugins()) {
+        if (info.directory.filename() == "aaa-invalid") invalid = &info;
+        if (info.directory.filename() == "base-valid") duplicate = &info;
+    }
+    ASSERT_NE(invalid, nullptr);
+    ASSERT_NE(duplicate, nullptr);
+    ASSERT_NE(dependent, nullptr);
+    EXPECT_EQ(invalid->state, PluginState::Failed);
+    EXPECT_NE(invalid->reason.find("dependencies"), std::string::npos);
+    EXPECT_EQ(duplicate->state, PluginState::Failed);
+    EXPECT_NE(duplicate->reason.find("already declares the id ae.shared-provider"), std::string::npos);
+    EXPECT_EQ(dependent->state, PluginState::Failed);
+    EXPECT_NE(dependent->reason.find("ae.shared-provider"), std::string::npos);
+    EXPECT_EQ(manager.LoadedCount(), 0U);
+}
 TEST_F(PluginManagerTest, DependenciesLoadFirstAndACycleIsCaught) {
     // The valid fixture is "ae.test-plugin": the second plugin needs it and uses a library that refuses to
     // load, so its own reason (not a dependency one) shows that the dependency was loaded first.
@@ -383,7 +415,7 @@ TEST_F(PluginManagerTest, ANewPluginStartsAsAFolderWithAManifestThatDiscoveryRea
     const PluginManager::CreateResult made = PluginManager::CreateSkeleton(root / "project", "My Tool", "Input", "Does a thing.");
     ASSERT_TRUE(made.created) << made.message;
     EXPECT_EQ(made.id, "local.my-tool");
-    EXPECT_TRUE(std::filesystem::is_regular_file(made.directory / "my-tool.uplugin"));
+    EXPECT_TRUE(std::filesystem::is_regular_file(made.directory / "my-tool.plugin"));
     PluginManager manager;
     manager.Discover(root / "project", "project", PluginManager::CurrentPlatform());
     const PluginInfo* info = manager.Find("local.my-tool");

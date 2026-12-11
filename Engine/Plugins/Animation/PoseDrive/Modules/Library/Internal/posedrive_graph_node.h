@@ -27,8 +27,8 @@ namespace AE::PoseDrive {
 /// The interaction sets the project holds, by id (`.aeinteraction`).
 [[nodiscard]] std::shared_ptr<InteractionLibrary> LoadedInteractions();
 
-/// The takedown sets the project holds, by id (`.aetakedown`).
-[[nodiscard]] std::shared_ptr<TakedownLibrary> LoadedTakedowns();
+/// Legacy Interaction sets discovered in the project, by ID.
+[[nodiscard]] std::shared_ptr<TakedownLibrary> LoadedLegacyInteractions();
 
 /// Registers the "posedrive.pose_search" node type with the engine's graph service. False when the service is not
 /// there or the type could not be registered.

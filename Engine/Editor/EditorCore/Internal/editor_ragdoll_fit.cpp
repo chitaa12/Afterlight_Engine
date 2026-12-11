@@ -49,13 +49,13 @@ std::string Editor::FitRagdollToModel(const Scene::Entity ragdollEntity) {
         if (isUnderModel(entity)) candidates.push_back(entity);
     });
     Asset::MeshJointRegions regions;
-    Asset::MeshAsset mesh;
+    std::shared_ptr<const Asset::MeshAsset> mesh;
     Scene::Entity meshEntity = Scene::kInvalidEntity;
     for (const Scene::Entity candidate : candidates) {
-        std::optional<Asset::MeshAsset> loaded = LoadEntityMeshAsset(candidate);
-        if (loaded.has_value() && Asset::TryCollectJointRegions(*loaded, 0.5F, 2048U, regions)) {
+        auto loaded = LoadEntityMeshAsset(candidate);
+        if (loaded && Asset::TryCollectJointRegions(*loaded, 0.5F, 2048U, regions)) {
             meshEntity = candidate;
-            mesh = std::move(*loaded);
+            mesh = std::move(loaded);
             break;
         }
     }
@@ -68,8 +68,8 @@ std::string Editor::FitRagdollToModel(const Scene::Entity ragdollEntity) {
         scale = (std::fabs(world.worldScale.x) + std::fabs(world.worldScale.y) + std::fabs(world.worldScale.z)) / 3.0F;
     }
     std::vector<std::string> jointNames;
-    jointNames.reserve(mesh.joints.size());
-    for (const Asset::MeshJoint& joint : mesh.joints) jointNames.push_back(joint.name);
+    jointNames.reserve(mesh->joints.size());
+    for (const Asset::MeshJoint& joint : mesh->joints) jointNames.push_back(joint.name);
     std::size_t fitted = 0U;
     if (!Scene::FitRagdollBonesToJointRegions(ragdoll.bones, skeleton.bones, jointNames, regions.points,
                                               regions.bindPositions, scale, 0.9F, fitted)) {

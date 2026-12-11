@@ -4,12 +4,15 @@
 
 #include "posedrive_document.h"
 #include "posedrive_interaction_search.h"
+#include "posedrive_interaction_variants.h"
 #include "posedrive_pair_group.h"
 
 #include <cstddef>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace AE::PoseDrive {
@@ -25,6 +28,12 @@ inline constexpr std::uint32_t kPoseInteractionKind = 24U;
 /// A new, valid `.aeinteraction` at `path`: the id taken from the file name, a leader and a partner role (clips named
 /// `interaction_leader` and `interaction_partner`, to be replaced by the author's own) and the partner within two metres.
 [[nodiscard]] bool CreateStarterInteractionSet(const DocumentIo& io, const std::filesystem::path& path);
+
+/// Explicitly export a saved legacy set as a sibling typed Interaction asset. Never writes the source or replaces a
+/// destination. The caller supplies the current project Interaction ID lookup to prevent hiding an existing asset.
+[[nodiscard]] DocumentResult ExportLegacyInteractionCopy(
+    const DocumentIo& io, const std::filesystem::path& source,
+    const std::function<bool(const std::string&)>& interactionIdInUse, std::filesystem::path* createdPath = nullptr);
 
 /// One thing wrong or worth knowing about the set.
 struct InteractionProblem final {
@@ -52,6 +61,13 @@ struct InteractionTestResult final {
     std::vector<float> residuals;
 };
 
+/// The two test pins are independent of the authored match anchors and contact correction.
+[[nodiscard]] std::optional<PlanarPose> InteractionTestPreviewPose(const InteractionSet& set, std::string_view role,
+                                                                  const PlanarPose& leader, const PlanarPose& partner);
+
+enum class DirectedExitPhase : std::uint8_t { Completed, Interrupted };
+enum class DirectedParticipant : std::uint8_t { Initiator, Recipient };
+
 class InteractionDocument final {
 public:
     explicit InteractionDocument(DocumentIo io);
@@ -62,7 +78,7 @@ public:
         return m_open;
     }
     [[nodiscard]] bool IsDirty() const noexcept {
-        return m_open && m_set != m_saved;
+        return m_open && (m_asset != m_saved || m_versionTwo != m_savedVersionTwo);
     }
     [[nodiscard]] const std::filesystem::path& Path() const noexcept {
         return m_path;
@@ -70,6 +86,23 @@ public:
     [[nodiscard]] const InteractionSet& Set() const noexcept {
         return m_set;
     }
+
+    [[nodiscard]] const InteractionVariants& Variants() const noexcept { return m_asset; }
+    [[nodiscard]] std::size_t SelectedVariant() const noexcept { return m_selected; }
+    /// Changes what is edited, not the asset or its undo history.
+    [[nodiscard]] bool SelectVariant(std::size_t index);
+
+    /// Creates a directed copy of the selected two-role variant, retaining the source variant. This explicitly upgrades
+    /// v1 on save; undo preserves the old format until the creation is redone.
+    [[nodiscard]] std::string AddDirectedVariant(const std::string& id);
+
+    /// Changes the selected directed variant's roles and approach settings without changing either exit profile.
+    [[nodiscard]] std::string SetDirectedApproach(const std::string& initiator, const std::string& recipient,
+                                                   InteractionAnchor anchor, float distanceTolerance, float angleTolerance);
+
+    /// Changes one participant's exit in the selected directed variant.
+    [[nodiscard]] std::string SetDirectedExit(DirectedExitPhase phase, DirectedParticipant participant,
+                                               const InteractionExit& value);
 
     // Edits. Each is one undo step and returns the reason it was refused (the set is then unchanged), or empty.
     [[nodiscard]] std::string SetId(const std::string& id);
@@ -117,14 +150,28 @@ public:
 
 private:
     [[nodiscard]] std::string Apply(const std::function<std::string(InteractionSet&)>& edit);
+    [[nodiscard]] std::string ApplyVariant(const std::function<std::string(InteractionVariant&)>& edit);
 
     DocumentIo m_io;
     bool m_open = false;
     std::filesystem::path m_path;
+    struct Snapshot final {
+        InteractionVariants asset;
+        std::size_t selected = 0U;
+        bool versionTwo = false;
+    };
+    [[nodiscard]] std::string CommitVariantEdit(InteractionVariants copy, std::size_t selected, bool versionTwo);
+    void RefreshSelected();
+
+    // The existing editor works on one complete pair at a time. Its library path is projected from the shared asset.
     InteractionSet m_set;
-    InteractionSet m_saved;
-    std::vector<InteractionSet> m_undo;
-    std::vector<InteractionSet> m_redo;
+    InteractionVariants m_asset;
+    InteractionVariants m_saved;
+    std::vector<Snapshot> m_undo;
+    std::vector<Snapshot> m_redo;
+    std::size_t m_selected = 0U;
+    bool m_versionTwo = false;
+    bool m_savedVersionTwo = false;
 };
 
 } // namespace AE::PoseDrive

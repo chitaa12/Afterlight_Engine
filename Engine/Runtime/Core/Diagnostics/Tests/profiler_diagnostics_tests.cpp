@@ -147,6 +147,42 @@ TEST(ProfilerCaptureTest, Snapshot_SeesInProgressWithoutEnding) {
     EXPECT_TRUE(capture.Snapshot().spans.empty());
 }
 
+TEST(ProfilerCaptureTest, LatestFrameSpansIgnoresOlderLateSpansAndKeepsFullCapture) {
+    ProfilerCapture capture;
+    EXPECT_TRUE(capture.SnapshotLatestFrameSpans().empty());
+    ASSERT_TRUE(capture.Begin("timeline", 1U).IsAccepted());
+    ASSERT_TRUE(capture.RecordSpan(DiagnosticCategory::Render, "frame zero", 2U, 3U, 1U, 0U).IsAccepted());
+    ASSERT_EQ(capture.SnapshotLatestFrameSpans().size(), 1U);
+
+    capture.EmitSpanFast(DiagnosticCategory::Gpu, "gpu", 4U, 5U, 2U, 3U);
+    ASSERT_TRUE(capture.RecordSpan(DiagnosticCategory::Cpu, "late", 2U, 3U, 1U, 2U).IsAccepted());
+    auto spans = capture.SnapshotLatestFrameSpans();
+    ASSERT_EQ(spans.size(), 1U);
+    EXPECT_EQ(spans[0].name, "gpu");
+
+    capture.EmitSpanFast(DiagnosticCategory::Cpu, "cpu", 3U, 6U, 1U, 3U);
+    spans = capture.SnapshotLatestFrameSpans();
+    ASSERT_EQ(spans.size(), 2U);
+    EXPECT_EQ(spans[0].name, "gpu");
+    EXPECT_EQ(spans[1].name, "cpu");
+
+    capture.EmitSpanFast(DiagnosticCategory::Render, "new frame", 7U, 8U, 1U, 4U);
+    spans = capture.SnapshotLatestFrameSpans();
+    ASSERT_EQ(spans.size(), 1U);
+    EXPECT_EQ(spans[0].name, "new frame");
+
+    const auto result = capture.End(10U);
+    ASSERT_TRUE(result.IsAccepted());
+    EXPECT_EQ(result.bundle.spans.size(), 5U);
+    EXPECT_TRUE(capture.SnapshotLatestFrameSpans().empty());
+    ASSERT_TRUE(capture.Begin("restart", 11U).IsAccepted());
+    EXPECT_TRUE(capture.SnapshotLatestFrameSpans().empty());
+    ASSERT_TRUE(capture.RecordSpan(DiagnosticCategory::Render, "restart zero", 12U, 13U, 1U, 0U).IsAccepted());
+    spans = capture.SnapshotLatestFrameSpans();
+    ASSERT_EQ(spans.size(), 1U);
+    EXPECT_EQ(spans[0].name, "restart zero");
+}
+
 TEST(ProfilerCaptureTest, Snapshot_InactiveIsEmpty) {
     ProfilerCapture capture;
     const DiagnosticCaptureBundle empty = capture.Snapshot();

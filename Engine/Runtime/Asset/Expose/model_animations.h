@@ -23,10 +23,13 @@ struct ModelAnimationEntry final {
 /// The takes kept in `model` (names and lengths only; their keys are not read). Empty when it has none.
 [[nodiscard]] std::vector<ModelAnimationEntry> ListModelAnimations(const std::filesystem::path& model);
 
+/// Inspects one take without reading the geometry or other clips.
+[[nodiscard]] AnimationClipSummary InspectModelAnimationSummary(const std::filesystem::path& model, const std::string& name);
+
 /// Reads take `name` of `model`.
 [[nodiscard]] bool LoadModelAnimation(const std::filesystem::path& model, const std::string& name, AnimationClipAsset& outClip);
 
-/// Reads every take kept in `model` in a single file read (optionally returning its source stamp).
+/// Reads every take kept in `model` from one open stream (optionally returning its source stamp).
 [[nodiscard]] bool LoadAllModelAnimations(const std::filesystem::path& model,
                                              std::vector<AnimationClipAsset>& outClips,
                                              std::uint64_t* outStamp = nullptr);

@@ -20,7 +20,7 @@ struct DataTableImportSettings final : AssetImportSettings {
 };
 
 /// Registers schema-driven CSV, TSV, and JSON source importers. Each importer writes one validated
-/// `.aetable` destination and lets the generic importer register that destination in the database.
+/// `.asset` destination and lets the generic importer register that destination in the database.
 void RegisterDataTableImporters(IAssetImporter& importer);
 
 } // namespace AE::Asset

@@ -721,6 +721,15 @@ void BlueprintGraph::zoomAt(Vec2 p, float factor) {
   invalidate();
 }
 
+Widget* BlueprintGraph::hitTest(Vec2 p) {
+  if (!visible() || !m_rect.contains(p)) return nullptr;
+  // Node bodies are clipped to the canvas and painted under the minimap.
+  // Do not let the unpainted portion of a live body intercept either area.
+  if (!m_graphRect.contains(p) ||
+      (m_features.minimap && m_showMinimap && m_minimapRect.w > 0 && m_minimapRect.contains(p))) return this;
+  return Widget::hitTest(p);
+}
+
 bool BlueprintGraph::onMouseDown(const MouseEvent& e) {
   Application::get().setFocus(this);
   m_dragStartScreen = m_dragCurrent = e.pos;

@@ -281,7 +281,7 @@ TEST_F(AssetImportQueueTest, Cache_HitsForMatchingBytesAndInvalidatesOutOfBandDe
 
 TEST_F(AssetImportQueueTest, DataTableSettingsFingerprintForcesCacheMissWhenSchemaChanges) {
     const std::filesystem::path source = root / "weapons.csv";
-    const std::filesystem::path destination = contentRoot / "weapons.aetable";
+    const std::filesystem::path destination = contentRoot / "weapons.asset";
     WriteFixtureFile(source, "id,damage\npistol,25\n");
     std::filesystem::create_directories(contentRoot);
 

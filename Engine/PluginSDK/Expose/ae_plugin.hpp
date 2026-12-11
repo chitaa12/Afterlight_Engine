@@ -25,6 +25,7 @@
 #include "ae_windows.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -243,7 +244,7 @@ class Widget {
 public:
     Widget() = default;
     explicit Widget(const AeWidgetKind kind) {
-        if (Plugin::Ui() != nullptr) {
+        if (kind != 0 && Plugin::Ui() != nullptr) {
             Adopt(Plugin::Ui()->create(Plugin::Host(), kind));
         }
     }
@@ -530,6 +531,36 @@ inline Widget Slider(const double lo, const double hi, const double value) {
     widget.Range(lo, hi).Value(value);
     return widget;
 }
+class Timeline final : public Widget {
+public:
+    Timeline() : Widget(Supported() ? AE_WIDGET_TIMELINE : 0) {}
+    [[nodiscard]] static bool Supported() noexcept {
+        const auto* ui = Plugin::Ui();
+        return ui && ui->header.version >= 2U &&
+               ui->header.structSize >= offsetof(AeUiService, timelineSetHierarchy) && ui->timelineSetTracks != nullptr;
+    }
+    void Tracks(const double start, const double end, const std::vector<const char*>& names,
+                const std::vector<AeUiTimelineSpan>& spans) const {
+        if (*this && Supported()) {
+            Plugin::Ui()->timelineSetTracks(Plugin::Host(), Id(), start, end, names.data(),
+                                          static_cast<std::uint32_t>(names.size()), spans.data(),
+                                          static_cast<std::uint32_t>(spans.size()));
+        }
+    }
+    [[nodiscard]] static bool SupportsHierarchy() noexcept {
+        const auto* ui = Plugin::Ui();
+        return ui && ui->header.version >= 3U && ui->header.structSize >= sizeof(AeUiService) && ui->timelineSetHierarchy;
+    }
+    void Hierarchy(const double start, const double end, const std::vector<AeUiTimelineTrack>& tracks,
+                   const std::vector<AeUiTimelineSpan>& spans) const {
+        if (*this && SupportsHierarchy()) {
+            Plugin::Ui()->timelineSetHierarchy(Plugin::Host(), Id(), start, end, tracks.data(),
+                                              static_cast<std::uint32_t>(tracks.size()), spans.data(),
+                                              static_cast<std::uint32_t>(spans.size()));
+        }
+    }
+};
+
 inline Widget Progress() {
     return Widget(AE_WIDGET_PROGRESS);
 }
@@ -991,8 +1022,10 @@ struct AssetType final {
     std::string extension; // with its dot, lower case
     std::string label;
     std::string group;
+    std::uint32_t assetKind = 0U;
     std::function<bool(const std::string& path)> create;
     std::function<bool(const std::string& path)> open;
+    bool hideFromAdd = false;
 };
 
 inline bool RegisterAssetType(AssetType type) {
@@ -1008,6 +1041,8 @@ inline bool RegisterAssetType(AssetType type) {
     desc.extension = hooks->type.extension.c_str();
     desc.label = hooks->type.label.c_str();
     desc.addGroup = hooks->type.group.c_str();
+    desc.assetKind = hooks->type.assetKind;
+    desc.flags = hooks->type.hideFromAdd ? AE_ASSET_TYPE_HIDE_FROM_ADD : 0U;
     desc.create = [](void* user, const char* path) -> AeResult {
         return static_cast<Hooks*>(user)->type.create(path) ? AE_OK : AE_ERR_FAILED;
     };
@@ -1053,6 +1088,21 @@ struct ProjectFile final {
     return files;
 }
 
+[[nodiscard]] inline std::vector<ProjectFile> ListAssets(const std::uint32_t kind) {
+    std::vector<ProjectFile> files;
+    const AeProjectService* const project = Plugin::Project();
+    if (project != nullptr && project->header.version >= 2U &&
+        project->header.structSize >= sizeof(AeProjectService) && project->listAssets != nullptr) {
+        project->listAssets(
+            Plugin::Host(), kind,
+            [](void* user, const char* path, const std::uint64_t guid) {
+                static_cast<std::vector<ProjectFile>*>(user)->push_back(ProjectFile{path, guid});
+            },
+            &files);
+    }
+    return files;
+}
+
 [[nodiscard]] inline std::string ResolveGuid(const std::uint64_t guid) {
     if (Plugin::Project() == nullptr) {
         return {};
@@ -1088,6 +1138,14 @@ struct ProjectFile final {
     return payload;
 }
 
+/// Indexes an already-written native asset and assigns it a project GUID. Not available on v1 service hosts.
+[[nodiscard]] inline bool RegisterWrittenProjectAsset(const std::string& absolutePath, const std::uint32_t kind) {
+    const AeAssetsService* const assets = Plugin::Assets();
+    return assets != nullptr && assets->header.version >= 2U && assets->header.structSize >= sizeof(AeAssetsService) &&
+           assets->registerProjectAsset != nullptr &&
+           assets->registerProjectAsset(Plugin::Host(), absolutePath.c_str(), kind) == AE_OK;
+}
+
 /// Writes `payload` as an asset file of `kind`. Only the extensions the plugin registered as its own asset types.
 inline bool WriteAssetFile(const std::string& absolutePath, const std::uint32_t kind, const std::string& payload) {
     return Plugin::Assets() != nullptr && Plugin::Assets()->writeAssetFile != nullptr &&
@@ -1117,6 +1175,46 @@ public:
             Plugin::Viewport()->setBones(Plugin::Host(), m_widget.Id(), bones.data(), static_cast<std::uint32_t>(bones.size()));
         }
     }
+    [[nodiscard]] bool SupportsLines() const noexcept {
+        const auto* service = Plugin::Viewport();
+        return m_widget && service != nullptr && service->header.version >= 2U &&
+               service->header.structSize >= offsetof(AeViewportService, startReplay) && service->setLines != nullptr;
+    }
+    void SetLines(const std::vector<AeViewLine>& lines) {
+        if (SupportsLines()) {
+            Plugin::Viewport()->setLines(Plugin::Host(), m_widget.Id(), lines.data(), static_cast<std::uint32_t>(lines.size()));
+        }
+    }
+    [[nodiscard]] bool SupportsReplay() const noexcept {
+        const auto* service = Plugin::Viewport();
+        return m_widget && service != nullptr && service->header.version >= 3U &&
+               service->header.structSize >= offsetof(AeViewportService, setReplayTrajectories) &&
+               service->startReplay && service->stopReplay && service->showReplay;
+    }
+    [[nodiscard]] bool SupportsReplayTrajectories() const noexcept {
+        const auto* service = Plugin::Viewport();
+        return SupportsReplay() && service->header.version >= 4U &&
+               service->header.structSize >= sizeof(AeViewportService) && service->setReplayTrajectories;
+    }
+    void SetReplayTrajectories(const std::vector<AeViewLine>& prediction, bool showRecordedTravel) {
+        if (SupportsReplayTrajectories()) {
+            Plugin::Viewport()->setReplayTrajectories(Plugin::Host(), m_widget.Id(), prediction.data(),
+                static_cast<std::uint32_t>(prediction.size()), showRecordedTravel ? 1 : 0);
+        }
+    }
+    [[nodiscard]] bool StartReplay(std::uint32_t index, std::uint32_t generation,
+                                   AeViewportReplayRecorded callback, void* user) {
+        return SupportsReplay() &&
+               Plugin::Viewport()->startReplay(Plugin::Host(), m_widget.Id(), index, generation, callback, user) == AE_OK;
+    }
+    void StopReplay() {
+        if (SupportsReplay()) Plugin::Viewport()->stopReplay(Plugin::Host(), m_widget.Id());
+    }
+    [[nodiscard]] AeViewportReplayInfo ShowReplay(std::uint64_t ordinal) {
+        AeViewportReplayInfo info{};
+        if (SupportsReplay()) Plugin::Viewport()->showReplay(Plugin::Host(), m_widget.Id(), ordinal, &info);
+        return info;
+    }
     void Frame(const float x, const float y, const float z, const float radius) {
         if (m_widget) {
             const float focus[3] = {x, y, z};
@@ -1129,6 +1227,24 @@ private:
 };
 
 // ------------------------------------------------------------------------------------------------ animation clips
+
+[[nodiscard]] inline bool AnimationServiceHasEvents(const AeAnimationService* service) noexcept {
+    return service != nullptr && service->header.version >= 2U &&
+           service->header.structSize >= offsetof(AeAnimationService, inspectClipFile) &&
+           service->eventCount != nullptr && service->clipEvent != nullptr;
+}
+
+[[nodiscard]] inline bool AnimationServiceHasClipInspector(const AeAnimationService* service) noexcept {
+    return service != nullptr && service->header.version >= 3U &&
+           service->header.structSize >= sizeof(AeAnimationService) && service->inspectClipFile != nullptr;
+}
+
+[[nodiscard]] inline AeResult InspectClipFile(const std::string& path, AeClipFileSummary& summary) {
+    const AeAnimationService* service = Plugin::Animation();
+    return AnimationServiceHasClipInspector(service)
+               ? service->inspectClipFile(Plugin::Host(), path.c_str(), &summary)
+               : AE_ERR_UNSUPPORTED;
+}
 
 /// A clip file, read only. Released with the last copy.
 class Clip final {
@@ -1181,8 +1297,7 @@ public:
         }
         // Events came with version 2 of the service; an older host has none to give.
         const AeAnimationService* service = Plugin::Animation();
-        if (service->header.version >= 2U && service->header.structSize >= sizeof(AeAnimationService) &&
-            service->eventCount != nullptr && service->clipEvent != nullptr) {
+        if (AnimationServiceHasEvents(service)) {
             const std::uint32_t count = service->eventCount(Plugin::Host(), handle);
             for (std::uint32_t i = 0U; i < count; ++i) {
                 AeClipEvent raw{};
@@ -1535,6 +1650,20 @@ inline AeResult ReleaseCharacterClip(const std::uint64_t entity, const float fad
     return CharacterClipState{state.active != 0, state.atEnd != 0, state.clip, state.timeSeconds, state.weight};
 }
 
+struct LiveGraphOwner final {
+    std::uint32_t index = 0U;
+    std::uint32_t generation = 0U;
+    std::uint32_t nodeId = 0U;
+    bool operator==(const LiveGraphOwner&) const = default;
+};
+
+[[nodiscard]] inline std::optional<LiveGraphOwner> GraphLiveOwner(const AeGraphStep& step) noexcept {
+    if (step.structSize < offsetof(AeGraphStep, isLive) + sizeof(step.isLive) || step.isLive == 0) {
+        return std::nullopt;
+    }
+    return LiveGraphOwner{step.ownerIndex, step.ownerGeneration, step.graphNodeId};
+}
+
 class GraphContext final {
 public:
     explicit GraphContext(const AeGraphStepContext* context) : m_context(context) {}
@@ -1585,6 +1714,7 @@ class GraphNodeType {
 public:
     virtual ~GraphNodeType() = default;
     [[nodiscard]] virtual std::string Name() const = 0;
+    [[nodiscard]] virtual bool OfferedInPalette() const noexcept { return true; }
     /// The settings an author can set on `node`, for the editor; they may depend on the node's own settings. Empty
     /// when the type does not describe them.
     [[nodiscard]] virtual std::vector<GraphField> Fields(const GraphNode& node) const {
@@ -1622,6 +1752,7 @@ inline bool RegisterGraphNodeType(std::shared_ptr<GraphNodeType> type) {
     desc.structSize = sizeof(desc);
     desc.typeName = held->name.c_str();
     desc.user = held;
+    desc.flags = held->type->OfferedInPalette() ? 0U : AE_GRAPH_NODE_HIDE_FROM_PALETTE;
     desc.validate = [](void* user, const AeGraphNodeView* node, char* buffer, const std::uint32_t capacity) -> std::uint32_t {
         return copyOut(static_cast<Held*>(user)->type->Validate(GraphNode(node)), buffer, capacity);
     };

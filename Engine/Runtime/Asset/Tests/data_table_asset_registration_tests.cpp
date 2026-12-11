@@ -28,7 +28,7 @@ namespace {
 class TemporaryRegistrationFiles final {
 public:
     TemporaryRegistrationFiles() {
-        for (const std::string name : {"valid.aetable", "wrong_kind.aetable", "wrong_extension.txt"}) {
+        for (const std::string name : {"valid.asset", "wrong_kind.asset", "wrong_extension.txt"}) {
             m_paths.emplace_back(::AE::Tests::ScratchRoot() / ("ae_data_table_registration_" + name));
             static_cast<void>(std::filesystem::remove(m_paths.back()));
         }
@@ -78,7 +78,7 @@ TEST(DataTableAssetRegistration, RejectsInvalidFilesBeforeChangingDatabase) {
     EXPECT_FALSE(RegisterDataTableAsset(database, files.WrongExtension()).has_value());
     EXPECT_FALSE(RegisterDataTableAsset(database,
                                            ::AE::Tests::ScratchRoot() /
-                                               "ae_data_table_registration_missing.aetable").has_value());
+                                               "ae_data_table_registration_missing.asset").has_value());
     EXPECT_TRUE(database.GetRegisteredAssets().empty());
 }
 

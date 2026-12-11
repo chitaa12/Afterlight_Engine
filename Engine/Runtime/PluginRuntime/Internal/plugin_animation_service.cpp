@@ -4,6 +4,7 @@
 
 #include "animation_clip_asset.h"
 #include "animation_sequencer.h"
+#include "model_animations.h"
 #include "plugin_host_context.h"
 
 #include <algorithm>
@@ -14,6 +15,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <system_error>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -36,9 +38,17 @@ std::mutex g_mutex;
 std::unordered_map<Plugins::PluginHostContext*, std::shared_ptr<PluginClips>> g_plugins;
 AeClip g_nextClip = 1U;
 
-std::shared_ptr<PluginClips> PluginOf(const AeHost* host) {
+Plugins::PluginHostContext* AnimationContext(const AeHost* host) {
     Plugins::PluginHostContext* const context = Plugins::PluginHostContext::From(host);
     if (context == nullptr || context->IsShuttingDown() || !context->HasCapability(AE_CAPABILITY_RUNTIME_ANIMATION)) {
+        return nullptr;
+    }
+    return context;
+}
+
+std::shared_ptr<PluginClips> PluginOf(const AeHost* host) {
+    auto* const context = AnimationContext(host);
+    if (context == nullptr) {
         return nullptr;
     }
     std::scoped_lock lock(g_mutex);
@@ -240,8 +250,40 @@ AeResult ClipEvent(const AeHost* host, const AeClip clip, const std::uint32_t in
     return AE_OK;
 }
 
+AeResult InspectClipFile(const AeHost* host, const char* path, AeClipFileSummary* out) {
+    if (AnimationContext(host) == nullptr) {
+        return AE_ERR_DENIED;
+    }
+    if (path == nullptr || *path == '\0' || out == nullptr || out->structSize < sizeof(AeClipFileSummary)) {
+        return AE_ERR_INVALID_ARGUMENT;
+    }
+    const std::filesystem::path native(std::u8string(reinterpret_cast<const char8_t*>(path)));
+    std::filesystem::path model;
+    std::string take;
+    const bool embedded = Asset::SplitEmbeddedClipPath(native, model, take);
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(embedded ? model : native, error)) {
+        return AE_ERR_NOT_FOUND;
+    }
+    const Asset::AnimationClipSummary summary = Asset::InspectAnimationClipFileSummary(native);
+    if (!summary.valid) {
+        return AE_ERR_FAILED;
+    }
+    out->durationSeconds = summary.durationSeconds;
+    out->conformed = summary.conformed ? 1 : 0;
+    out->hasRest = summary.hasRest ? 1 : 0;
+    out->hasBoneTracks = summary.hasBones ? 1 : 0;
+    out->objectSampleCount = static_cast<std::uint32_t>(summary.objectSampleCount);
+    out->eventCount = static_cast<std::uint32_t>(summary.eventCount);
+    out->boneTrackCount = static_cast<std::uint32_t>(summary.boneTrackCount);
+    out->objectTrackCount = static_cast<std::uint32_t>(summary.objectTrackCount);
+    out->restBoneCount = static_cast<std::uint32_t>(summary.restBoneCount);
+    out->morphTrackCount = static_cast<std::uint32_t>(summary.morphTrackCount);
+    return AE_OK;
+}
+
 const AeAnimationService kTable{
-    {static_cast<std::uint32_t>(sizeof(AeAnimationService)), 2U},
+    {static_cast<std::uint32_t>(sizeof(AeAnimationService)), 3U},
     &LoadClip,
     &ReleaseClip,
     &ClipInfo,
@@ -250,6 +292,7 @@ const AeAnimationService kTable{
     &SampleLocal,
     &EventCount,
     &ClipEvent,
+    &InspectClipFile,
 };
 
 } // namespace

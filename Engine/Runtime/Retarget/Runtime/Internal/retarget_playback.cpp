@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "retarget_humanoid.h"
+#include "retarget_names.h"
 
 namespace AE::Retarget {
 namespace {
@@ -81,7 +82,13 @@ float ConformedHipsHeight(const std::span<const RestBoneView> skeleton) {
 }
 
 bool ConformedPlayback::DrivesTranslation(const std::string_view boneName) {
-    return DrivingBones().contains(std::string{boneName});
+    if (DrivingBones().contains(std::string{boneName})) {
+        return true;
+    }
+    // Older conformed clips and callers may still use the pre-AE humanoid labels.
+    const std::string key = MakeBoneKey(boneName);
+    const std::string words = key.size() > 2U ? key.substr(2U) : std::string{};
+    return key == "C|root" || key == "C|hips" || words.starts_with("ik ");
 }
 
 Math::Vector3 ConformedPlayback::Position(const std::string_view boneName, const Math::Vector3& sampled,

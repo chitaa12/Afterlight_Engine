@@ -1628,16 +1628,16 @@ TEST(EngineCoreTest, BlueprintEntity_CompilesOnceRaisesReadyThenTicksEveryFrame)
         EXPECT_EQ(files, 1U);
     }
 
-    // An object with a transform moves itself through `position`.
+    // The canonical class .acpp runs its graph and moves its owning object through `position`.
     TestGraph mover;
     {
         const std::uint32_t tick = mover.Node("event_tick");
         mover.Exec(tick, mover.Node("add_position", {"", "2,0,0"}));
     }
-    write("mover.aebp", mover);
+    write("mover.acpp", mover);
     const Scene::Entity moving = entityManager.CreateEntity();
     entityManager.AddComponent<Scene::TransformComponent>(moving, Scene::TransformComponent{});
-    entityManager.AddComponent<Scene::ScriptComponent>(moving, Scene::ScriptComponent{"mover.aebp"});
+    entityManager.AddComponent<Scene::ScriptComponent>(moving, Scene::ScriptComponent{"mover.acpp"});
     engine.TickFrame();
     engine.TickFrame();
     ASSERT_NE(engine.FindBlueprintInstance(moving), nullptr);
@@ -1667,13 +1667,13 @@ TEST(EngineCoreTest, ScriptComponentEntity_FindsAProjectBlueprintOnceItIsWritten
     EXPECT_EQ(engine.GetActiveScriptInstanceCount(), 0U);
 
     // A Blueprint that does not exist yet fails, and runs once the file is written.
-    entityManager.GetComponent<Scene::ScriptComponent>(entity).scriptAssetPath = "scripts/main.aebp";
+    entityManager.GetComponent<Scene::ScriptComponent>(entity).scriptAssetPath = "scripts/main.acpp";
     engine.TickFrame();
     EXPECT_EQ(engine.GetActiveScriptInstanceCount(), 0U);
     TestGraph main;
     main.Var("ticks", PinType::Int, "0");
     const std::vector<std::byte> bytes = main.Bytes();
-    std::ofstream(projectRoot / "scripts" / "main.aebp", std::ios::binary)
+    std::ofstream(projectRoot / "scripts" / "main.acpp", std::ios::binary)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     std::this_thread::sleep_for(std::chrono::milliseconds(600));
     engine.TickFrame();

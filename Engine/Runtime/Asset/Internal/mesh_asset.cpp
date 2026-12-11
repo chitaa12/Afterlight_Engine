@@ -3,6 +3,7 @@
 
 #include "mesh_asset.h"
 #include "model_animations.h"
+#include "model_payload_reader.h"
 #include "ae_file_envelope.h"
 #include <cstring>
 
@@ -454,17 +455,10 @@ bool AccumulateMorphTargets(const std::span<const MeshVertex> bindVertices,
 }
 
 bool LoadMeshAsset(const std::filesystem::path& path, MeshAsset& outMesh) {
-    const std::optional<std::pair<AeFileHeader, std::vector<std::byte>>> file = ReadAeFile(path);
-    if (!file.has_value()) {
-        return false; // ReadAeFile already logged the specific reason.
-    }
-    if (file->first.assetType != AssetKind::Mesh) {
-        AE_ERROR("MeshAsset: \"{}\" is not a mesh file (asset type {})", path.string(),
-                   static_cast<std::uint32_t>(file->first.assetType));
+    std::vector<std::byte> payload;
+    if (!ReadModelGeometryPayload(path, payload)) {
         return false;
     }
-
-    const std::vector<std::byte>& payload = file->second;
     std::size_t offset = 0;
 
     std::uint32_t vertexCount = 0;

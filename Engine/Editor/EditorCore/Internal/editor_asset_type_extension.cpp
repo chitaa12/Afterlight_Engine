@@ -15,22 +15,22 @@ bool EditorAssetTypeRegistry::Register(EditorAssetTypeExtension extension) {
     }
     std::lock_guard lock(m_mutex);
     if (std::any_of(m_entries.begin(), m_entries.end(),
-                    [&](const EditorAssetTypeExtension& e) { return e.extension == extension.extension; })) {
+                    [&](const EditorAssetTypeExtension& e) { return e.extension == extension.extension && e.assetKind == extension.assetKind; })) {
         return false;
     }
     m_entries.push_back(std::move(extension));
     return true;
 }
 
-bool EditorAssetTypeRegistry::Unregister(const std::string& extension) {
+bool EditorAssetTypeRegistry::Unregister(const std::string& extension, const std::uint32_t assetKind) {
     std::lock_guard lock(m_mutex);
-    return std::erase_if(m_entries, [&](const EditorAssetTypeExtension& e) { return e.extension == extension; }) > 0U;
+    return std::erase_if(m_entries, [&](const EditorAssetTypeExtension& e) { return e.extension == extension && e.assetKind == assetKind; }) > 0U;
 }
 
-EditorAssetTypeExtension EditorAssetTypeRegistry::Find(const std::string& extension) const {
+EditorAssetTypeExtension EditorAssetTypeRegistry::Find(const std::string& extension, const std::uint32_t assetKind) const {
     std::lock_guard lock(m_mutex);
     for (const EditorAssetTypeExtension& entry : m_entries) {
-        if (entry.extension == extension) {
+        if (entry.extension == extension && entry.assetKind == assetKind) {
             return entry;
         }
     }
@@ -40,6 +40,12 @@ EditorAssetTypeExtension EditorAssetTypeRegistry::Find(const std::string& extens
 std::vector<EditorAssetTypeExtension> EditorAssetTypeRegistry::List() const {
     std::lock_guard lock(m_mutex);
     return m_entries;
+}
+
+std::vector<EditorAssetTypeExtension> EditorAssetTypeRegistry::ListCreatable() const {
+    auto entries = List();
+    std::erase_if(entries, [](const auto& entry) { return entry.hideFromAdd; });
+    return entries;
 }
 
 bool EditorAssetTypeRegistry::RegisterWindowHost(std::shared_ptr<IEditorAssetWindowHost> host) {

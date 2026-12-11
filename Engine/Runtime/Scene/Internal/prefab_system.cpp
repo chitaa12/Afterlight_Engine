@@ -5,8 +5,11 @@
 
 #include <exception>
 #include <optional>
+#include <system_error>
 #include <vector>
 
+#include "ae_file_envelope.h"
+#include "asset_type_registry.h"
 #include "asset_content_fingerprint.h"
 
 #include "logging_macros.h"
@@ -48,13 +51,28 @@ std::optional<std::uint64_t> ComputePrefabSourceRevision(const std::filesystem::
 Asset::AssetGuid PrefabSystem::SavePrefab(IEntityManager& entityManager,
                                                     Asset::IAssetDatabase& assetDatabase,
                                                     Entity rootEntity, const std::filesystem::path& path) {
-    // A `.aentity` is the same envelope; the extension only tells the editor it is an entity asset.
-    // A `.aewbp` (Widget Blueprint) is one too, its graph kept beside the widgets in the payload.
+    // New authoring uses .aentity; existing prefab paths can still be saved without breaking references.
+    const auto extension = Asset::NormalizeAssetPathExtension(path);
     if (path.empty() ||
-        (path.extension() != ".aeprefab" && path.extension() != ".aentity" && path.extension() != ".aewbp" &&
-         path.extension() != ".apfb" && path.extension() != ".aent" && path.extension() != ".awbp")) {
-        AE_ERROR("PrefabSystem: prefab path must use a supported legacy or short Afterlight prefab/entity extension");
+        (extension != "asset" && extension != "aewbp" && extension != "awbp" &&
+         Asset::ExpectedAssetKindForExtension(extension) != Asset::AssetKind::Prefab)) {
+        AE_ERROR("PrefabSystem: prefab path must use a supported Afterlight prefab/entity extension");
         return Asset::kInvalidAssetGuid;
+    }
+    {
+        std::error_code error;
+        const auto status = std::filesystem::symlink_status(path, error);
+        if (error && error != std::errc::no_such_file_or_directory) {
+            AE_ERROR("PrefabSystem: could not check existing asset {}: {}", path.string(), error.message());
+            return Asset::kInvalidAssetGuid;
+        }
+        if (std::filesystem::exists(status)) {
+            const auto header = std::filesystem::is_regular_file(status) ? Asset::ReadAeFileHeader(path) : std::nullopt;
+            if (!header || header->assetType != Asset::AssetKind::Prefab) {
+                AE_ERROR("PrefabSystem: refusing to replace a non-prefab file at {}", path.string());
+                return Asset::kInvalidAssetGuid;
+            }
+        }
     }
     const bool saved =
         m_sceneSerializer.Save(entityManager, {rootEntity}, path, SceneAssetType::Prefab);

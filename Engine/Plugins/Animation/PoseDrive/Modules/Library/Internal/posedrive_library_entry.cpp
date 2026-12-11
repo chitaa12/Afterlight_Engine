@@ -20,8 +20,8 @@ int Initialize() {
     }
     // The databases the project has built; later ones are found when a node asks for them.
     static_cast<void>(AE::PoseDrive::LoadProjectDatabases());
-    // The takedown commands and their per-frame update: only where the host offers the services they stand on.
-    static_cast<void>(AE::PoseDrive::RegisterTakedownRuntime());
+    // The Interaction commands and their per-frame update: only where the host offers the services they stand on.
+    static_cast<void>(AE::PoseDrive::RegisterInteractionRuntime());
     // The editor's part: only where there is an editor (a game has no asset service to register with).
     if (ae::Plugin::Assets() != nullptr && !AE::PoseDrive::RegisterEditor()) {
         ae::Plugin::Log(AE_LOG_WARNING, "PoseDrive", "The Pose Database editor could not be registered.");
@@ -31,7 +31,7 @@ int Initialize() {
 }
 
 void Shutdown() {
-    AE::PoseDrive::ShutdownTakedownRuntime();
+    AE::PoseDrive::ShutdownInteractionRuntime();
     AE::PoseDrive::ShutdownEditor();
     AE::PoseDrive::UnloadProjectDatabases();
     // A build's thread runs this library's code: none may be left when it unmaps.

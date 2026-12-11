@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Westward Studio. All Rights Reserved.
 #include "motion_montage_asset.h"
+#include "asset_type_registry.h"
 
 #include "logging_macros.h"
 #include "ae_file_envelope.h"
@@ -155,7 +156,7 @@ bool IsMontageNotifyActionValid(const MontageNotifyAction& action) noexcept {
             return true;
         case MontageNotifyKind::Vfx:
             return !action.asset.empty() && action.asset.size() <= kMaximumMontageAssetPathBytes &&
-                   HasExtension(action.asset, ".aefx") && action.bone.size() <= kMaximumMontageNameBytes &&
+                   ExpectedAssetKindForPath(action.asset) == AssetKind::ParticleSystem && action.bone.size() <= kMaximumMontageNameBytes &&
                    VectorOk(action.offset) && VectorOk(action.rotationDegrees);
         case MontageNotifyKind::Sound:
             return !action.asset.empty() && action.asset.size() <= kMaximumMontageAssetPathBytes &&

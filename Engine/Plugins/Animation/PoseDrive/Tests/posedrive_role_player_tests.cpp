@@ -247,7 +247,7 @@ TEST(RolePlayerTest, TheGraphsRoleNumberPicksTheClip) {
 
 TEST(RolePlayerTest, AnInteractionNodeNamesWhatCannotWork) {
     InteractionSet set = *MakeLibrary()->Find("greeting");
-    set.library = "Animations/moves.aeanimlib";
+    set.library = "Animations/moves.acast";
     InteractionLibrary library;
     ASSERT_EQ(library.Set(set), "");
     RoleSettings settings;
@@ -292,6 +292,34 @@ TEST(TakedownRoleTest, TheGraphsNumbersPickTheClip) {
     EXPECT_NE(note.find("takedown.side"), std::string::npos) << note;
 }
 
+TEST(TakedownRoleTest, ASelectedDirectedVariantKeepsSessionIndicesAndUsesTheSameRolePlayer) {
+    TakedownSet set = *MakeTakedowns()->Find("silent");
+    TakedownRow other = set.rows.front();
+    other.id = other.pair.id = "alternate";
+    set.rows.push_back(other);
+    RoleSettings settings;
+    settings.set = set.id;
+    settings.parameters = "session";
+    RolePlayer player(settings, [&](const NumberByName& number, std::string& note) {
+        return PickTakedownClip(set, settings.parameters, ClipOf, number, note, "alternate");
+    });
+    Numbers numbers;
+    numbers.values = {{"session.active", 1.0}, {"session.row", 0.0}, {"session.side", 1.0}, {"session.time", 0.4}};
+    EXPECT_FALSE(player.Step(numbers.Input()).has_value());
+    EXPECT_NE(player.Explain().find("another Interaction variant"), std::string::npos);
+    numbers.values["session.row"] = 1.0;
+    const auto recipient = player.Step(numbers.Input());
+    ASSERT_TRUE(recipient.has_value());
+    EXPECT_EQ(recipient->clip, kTakeClip);
+    EXPECT_DOUBLE_EQ(recipient->timeSeconds, 0.4);
+    numbers.values["session.side"] = 0.0;
+    const auto initiator = player.Step(numbers.Input());
+    ASSERT_TRUE(initiator.has_value());
+    EXPECT_EQ(initiator->clip, 41U);
+    numbers.values.erase("session.row");
+    EXPECT_FALSE(player.Step(numbers.Input()).has_value());
+}
+
 TEST(TakedownRoleTest, ANodeNamesWhatCannotWork) {
     const std::unique_ptr<TakedownLibrary> library = MakeTakedowns();
     const auto problem = [&](const std::string& set, const ClipByName& clips) {
@@ -299,14 +327,14 @@ TEST(TakedownRoleTest, ANodeNamesWhatCannotWork) {
         settings.set = set;
         return ValidateTakedownNode(settings, *library, clips);
     };
-    EXPECT_NE(problem("", ClipOf).find("no takedown is chosen"), std::string::npos);
+    EXPECT_NE(problem("", ClipOf).find("no interaction is chosen"), std::string::npos);
     EXPECT_NE(problem("other", ClipOf).find("not in the project"), std::string::npos);
     EXPECT_NE(problem("silent", ClipOf).find("no animation library"), std::string::npos) << "the set names none";
 }
 
 TEST(TakedownRoleTest, ANodeWithALibraryChecksEveryClip) {
     TakedownSet set = *MakeTakedowns()->Find("silent");
-    set.library = "Animations/moves.aeanimlib";
+    set.library = "Animations/moves.acast";
     TakedownLibrary library;
     ASSERT_EQ(library.Set(set), "");
     TakedownRoleSettings settings;

@@ -34,7 +34,7 @@ TEST(PoseRouterAssetTest, ARegisteredExtensionMapsToItsKind) {
 }
 
 TEST(PoseRouterAssetTest, SaveThenLoadRoundTripsTheText) {
-    const std::filesystem::path path = TestPath("ae_pose_router_round_trip.aeposerouter");
+    const std::filesystem::path path = TestPath("ae_pose_router_round_trip.asset");
     std::filesystem::remove(path);
     const PoseRouterAsset original = MakeAsset();
     ASSERT_TRUE(SavePoseRouterAsset(original, path));
@@ -62,7 +62,7 @@ TEST(PoseRouterAssetTest, ValidationRefusesWhatCannotBeStored) {
 }
 
 TEST(PoseRouterAssetTest, AnInvalidAssetIsNotWritten) {
-    const std::filesystem::path path = TestPath("ae_pose_router_invalid.aeposerouter");
+    const std::filesystem::path path = TestPath("ae_pose_router_invalid.asset");
     std::filesystem::remove(path);
     PoseRouterAsset bad = MakeAsset();
     bad.json = "nope";
@@ -71,7 +71,7 @@ TEST(PoseRouterAssetTest, AnInvalidAssetIsNotWritten) {
 }
 
 TEST(PoseRouterAssetTest, ALoadRefusesAnotherKindAndLeavesTheOutputAlone) {
-    const std::filesystem::path path = TestPath("ae_pose_router_wrong_kind.aeanimlib");
+    const std::filesystem::path path = TestPath("ae_pose_router_wrong_kind.acast");
     std::filesystem::remove(path);
     AnimationLibraryAsset library;
     library.libraryId = "lib";
@@ -80,7 +80,7 @@ TEST(PoseRouterAssetTest, ALoadRefusesAnotherKindAndLeavesTheOutputAlone) {
     const PoseRouterAsset before = out;
     EXPECT_FALSE(LoadPoseRouterAsset(path, out));
     EXPECT_EQ(out, before);
-    EXPECT_FALSE(LoadPoseRouterAsset(TestPath("ae_pose_router_missing.aeposerouter"), out));
+    EXPECT_FALSE(LoadPoseRouterAsset(TestPath("ae_pose_router_missing.asset"), out));
     std::filesystem::remove(path);
 }
 

@@ -14,7 +14,8 @@ namespace AE::Editor {
 
 std::uint64_t Editor::RenderStudioPreview(StudioPreviewSession& session, const Math::Vector2& size,
                                           Math::Vector2& outUsed, const EditorViewportInput& input,
-                                          std::vector<ViewportBone> bones) {
+                                          std::vector<ViewportBone> bones, std::vector<ViewportPreviewLine> lines,
+                                          const std::function<void(Core::EngineServices&)>& prepare) {
     outUsed = Math::Vector2{0.0F, 0.0F};
     if (!m_viewports.studio || !m_documentSceneFactory) {
         return 0U;
@@ -49,6 +50,7 @@ std::uint64_t Editor::RenderStudioPreview(StudioPreviewSession& session, const M
     };
     std::uint64_t texture = 0U;
     try {
+        if (prepare) prepare(*m_services);
         state.studioView = true;
         state.entityAuthoringView = false;
         state.gameWorkspaceActive = false;
@@ -56,8 +58,12 @@ std::uint64_t Editor::RenderStudioPreview(StudioPreviewSession& session, const M
         state.pointerOverOverlay = false;
         state.colliderLines.clear();
         state.bones = std::move(bones);
+        state.previewLines = std::move(lines);
         state.input = input;
         texture = m_viewports.studio(size, outUsed, state);
+        if (state.input.cursorRequested) {
+            input.RequestCursor(state.input.requestedCursor);
+        }
     } catch (...) {
         restore();
         throw;
@@ -72,6 +78,7 @@ void Editor::EndStudioPreview(StudioPreviewSession& session) {
     }
     session.scene.reset();
     session.overlay.bones.clear();
+    session.overlay.previewLines.clear();
     session.frameRequested = true;
 }
 

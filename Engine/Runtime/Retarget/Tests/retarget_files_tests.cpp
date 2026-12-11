@@ -109,7 +109,7 @@ TEST(RetargetFilesTest, RetargetFiles_ConformsTheMeshNodesPublishedBesideTheChar
         ASSERT_TRUE(Asset::LoadMeshAsset(path, part));
         ASSERT_TRUE(Asset::IsMeshSkinningDataValid(part));
         ASSERT_EQ(part.joints.size(), model.joints.size()) << "a mesh node binds to the same conformed skeleton";
-        EXPECT_EQ(part.joints[1].name, "Hips");
+        EXPECT_EQ(part.joints[1].name, "AE_Hips_CE");
     }
 }
 

@@ -34,7 +34,7 @@ TEST(PoseTakedownAssetTest, ARegisteredExtensionMapsToItsKind) {
 }
 
 TEST(PoseTakedownAssetTest, SaveThenLoadRoundTripsTheText) {
-    const std::filesystem::path path = TestPath("ae_pose_takedown_round_trip.aetakedown");
+    const std::filesystem::path path = TestPath("ae_pose_takedown_round_trip.asset");
     std::filesystem::remove(path);
     const PoseTakedownAsset original = MakeAsset();
     ASSERT_TRUE(SavePoseTakedownAsset(original, path));
@@ -62,7 +62,7 @@ TEST(PoseTakedownAssetTest, ValidationRefusesWhatCannotBeStored) {
 }
 
 TEST(PoseTakedownAssetTest, AnInvalidAssetIsNotWritten) {
-    const std::filesystem::path path = TestPath("ae_pose_takedown_invalid.aetakedown");
+    const std::filesystem::path path = TestPath("ae_pose_takedown_invalid.asset");
     std::filesystem::remove(path);
     PoseTakedownAsset bad = MakeAsset();
     bad.json = "nope";
@@ -71,7 +71,7 @@ TEST(PoseTakedownAssetTest, AnInvalidAssetIsNotWritten) {
 }
 
 TEST(PoseTakedownAssetTest, ALoadRefusesAnotherKindAndLeavesTheOutputAlone) {
-    const std::filesystem::path path = TestPath("ae_pose_takedown_wrong_kind.aeanimlib");
+    const std::filesystem::path path = TestPath("ae_pose_takedown_wrong_kind.acast");
     std::filesystem::remove(path);
     AnimationLibraryAsset library;
     library.libraryId = "lib";
@@ -80,7 +80,7 @@ TEST(PoseTakedownAssetTest, ALoadRefusesAnotherKindAndLeavesTheOutputAlone) {
     const PoseTakedownAsset before = out;
     EXPECT_FALSE(LoadPoseTakedownAsset(path, out));
     EXPECT_EQ(out, before);
-    EXPECT_FALSE(LoadPoseTakedownAsset(TestPath("ae_pose_takedown_missing.aetakedown"), out));
+    EXPECT_FALSE(LoadPoseTakedownAsset(TestPath("ae_pose_takedown_missing.asset"), out));
     std::filesystem::remove(path);
 }
 

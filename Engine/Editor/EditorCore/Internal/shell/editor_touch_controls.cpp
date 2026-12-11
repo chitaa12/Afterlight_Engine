@@ -23,10 +23,6 @@ namespace AE::Editor {
 #if defined(__ANDROID__)
 namespace {
 
-[[nodiscard]] bool TouchOnly() {
-    return !Window::AndroidGlfwHasHardwareInput();
-}
-
 /// Sends a key as a keyboard would - modifiers down, key down and up, modifiers up - so the shortcut
 /// reaches whatever had focus (a Blueprint's own undo, the editor's Save, ...). The latched
 /// Ctrl/Shift/Alt are left out: Undo is Ctrl+Z even with Shift latched.
@@ -62,19 +58,6 @@ class PanelButton final : public prism::Button {
 public:
     using prism::Button::Button;
     bool focusable() const override { return false; }
-};
-
-/// The toolbar's Controls button: hidden (not drawn, not hit) while a mouse or keyboard is attached.
-class ControlsToolButton final : public prism::Button {
-public:
-    using prism::Button::Button;
-    bool focusable() const override { return false; }
-    void paint(prism::Canvas& c) override {
-        if (TouchOnly()) {
-            prism::Button::paint(c);
-        }
-    }
-    prism::Widget* hitTest(const prism::Vec2 p) override { return TouchOnly() ? prism::Button::hitTest(p) : nullptr; }
 };
 
 std::weak_ptr<prism::Widget> g_panel;
@@ -203,7 +186,9 @@ void OpenPanel(const prism::Rect anchor) {
 } // namespace
 
 prism::Ref<prism::Widget> MakeTouchControlsButton() {
-    auto button = prism::make<ControlsToolButton>("", prism::Icon::Dots, prism::ButtonStyle::Toolbar);
+    // A connected device can coexist with touch and does not guarantee that the user
+    // has a keyboard handy. Keep these actions reachable on every Android editor.
+    auto button = prism::make<PanelButton>("", prism::Icon::Dots, prism::ButtonStyle::Toolbar);
     button->setTooltip("Controls: Undo, Redo, Ctrl/Shift/Alt, Delete, Duplicate, Save, Copy, Paste");
     prism::Button* const self = button.get();
     button->onClick = [self] {

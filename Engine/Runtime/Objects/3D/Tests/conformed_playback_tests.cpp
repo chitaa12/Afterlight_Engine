@@ -46,7 +46,7 @@ using Math::Vector3;
         clip.rest.push_back(Asset::AnimationAssetRestBone{bone.name, bone.parent, bone.position, bone.rotation,
                                                              Vector3{1.0F, 1.0F, 1.0F}});
     }
-    for (const char* name : {"Hips", "UpperArm_L", "ForeArm_L", "IKFoot_L", "Root"}) {
+    for (const char* name : {"AE_Hips_CE", "AE_UpperArm_LE", "AE_ForeArm_LE", "AEI_IKFoot_LE", "AE_Root_CE"}) {
         const std::int32_t index = Retarget::FindBone(reference.skeleton, name);
         const Retarget::RetargetBone& bone = reference.skeleton.bones[static_cast<std::size_t>(index)];
         Asset::AnimationAssetBoneTrack track;
@@ -56,10 +56,10 @@ using Math::Vector3;
             sample.timeSeconds = static_cast<double>(frame);
             sample.pose.position = bone.position;
             sample.pose.rotation = bone.rotation;
-            if (std::string{name} == "Hips") {
+            if (std::string{name} == "AE_Hips_CE") {
                 sample.pose.position = sample.pose.position + Vector3{0.0F, 0.0F, 0.5F * static_cast<float>(frame)};
             }
-            if (std::string{name} == "UpperArm_L") {
+            if (std::string{name} == "AE_UpperArm_LE") {
                 Math::Quaternion turn{};
                 EXPECT_TRUE(Math::TryMakeAxisAngle({0.0F, 0.0F, 1.0F}, 0.5F * static_cast<float>(frame), turn));
                 sample.pose.rotation = Math::Multiply(bone.rotation, turn);
@@ -99,20 +99,20 @@ TEST(ConformedPlaybackTest, ABiggerCharacterKeepsItsOwnLimbsAndScalesOnlyWhatPla
     };
 
     // The hips travelled 0.5 forward in the clip; on a 1.2 times taller character, 0.6.
-    const SkeletonBonePose& hips = PoseOf(played, "Hips");
-    EXPECT_NEAR(hips.position.z, (restOf("Hips").z + 0.5F) * 1.2F, 1e-3F);
-    EXPECT_NEAR(hips.position.y, restOf("Hips").y * 1.2F, 1e-3F);
+    const SkeletonBonePose& hips = PoseOf(played, "AE_Hips_CE");
+    EXPECT_NEAR(hips.position.z, (restOf("AE_Hips_CE").z + 0.5F) * 1.2F, 1e-3F);
+    EXPECT_NEAR(hips.position.y, restOf("AE_Hips_CE").y * 1.2F, 1e-3F);
     // The IK target follows the body's scale.
-    EXPECT_NEAR(PoseOf(played, "IKFoot_L").position.x, restOf("IKFoot_L").x * 1.2F, 1e-3F);
+    EXPECT_NEAR(PoseOf(played, "AEI_IKFoot_LE").position.x, restOf("AEI_IKFoot_LE").x * 1.2F, 1e-3F);
     // A limb keeps the character's own length: the clip's translation for it is ignored.
-    const Vector3 ownForeArm = restOf("ForeArm_L") * 1.2F;
-    const Vector3 foreArm = PoseOf(played, "ForeArm_L").position;
+    const Vector3 ownForeArm = restOf("AE_ForeArm_LE") * 1.2F;
+    const Vector3 foreArm = PoseOf(played, "AE_ForeArm_LE").position;
     EXPECT_NEAR(foreArm.x, ownForeArm.x, 1e-5F);
     EXPECT_NEAR(foreArm.y, ownForeArm.y, 1e-5F);
     EXPECT_NEAR(foreArm.z, ownForeArm.z, 1e-5F);
     // Rotation still comes from the clip.
-    const Math::Quaternion& turned = PoseOf(played, "UpperArm_L").rotation;
-    const Math::Quaternion& rest = reference.skeleton.bones[static_cast<std::size_t>(Retarget::FindBone(reference.skeleton, "UpperArm_L"))].rotation;
+    const Math::Quaternion& turned = PoseOf(played, "AE_UpperArm_LE").rotation;
+    const Math::Quaternion& rest = reference.skeleton.bones[static_cast<std::size_t>(Retarget::FindBone(reference.skeleton, "AE_UpperArm_LE"))].rotation;
     EXPECT_GT(std::abs(turned.x - rest.x) + std::abs(turned.y - rest.y) + std::abs(turned.z - rest.z) + std::abs(turned.w - rest.w), 0.1F);
 }
 
@@ -120,18 +120,18 @@ TEST(ConformedPlaybackTest, ACharacterTheSizeOfTheClipsRigIsPlayedAsAuthored) {
     const Asset::AnimationClipAsset clip = MakeConformedClip(true);
     const Skeleton3DComponent played = Play(MakeCharacter(1.0F), clip);
     const Retarget::HumanoidReference& reference = Retarget::GetHumanoidReference();
-    const Vector3 hipsRest = reference.skeleton.bones[static_cast<std::size_t>(Retarget::FindBone(reference.skeleton, "Hips"))].position;
-    EXPECT_NEAR(PoseOf(played, "Hips").position.z, hipsRest.z + 0.5F, 1e-3F);
+    const Vector3 hipsRest = reference.skeleton.bones[static_cast<std::size_t>(Retarget::FindBone(reference.skeleton, "AE_Hips_CE"))].position;
+    EXPECT_NEAR(PoseOf(played, "AE_Hips_CE").position.z, hipsRest.z + 0.5F, 1e-3F);
 }
 
 TEST(ConformedPlaybackTest, AClipThatIsNotConformedIsPlayedExactlyAsBefore) {
     const Asset::AnimationClipAsset clip = MakeConformedClip(false);
     const Skeleton3DComponent played = Play(MakeCharacter(1.2F), clip);
     const Retarget::HumanoidReference& reference = Retarget::GetHumanoidReference();
-    const Vector3 foreArmRest = reference.skeleton.bones[static_cast<std::size_t>(Retarget::FindBone(reference.skeleton, "ForeArm_L"))].position;
+    const Vector3 foreArmRest = reference.skeleton.bones[static_cast<std::size_t>(Retarget::FindBone(reference.skeleton, "AE_ForeArm_LE"))].position;
     // The clip's own translation, unscaled, as it always was.
-    EXPECT_NEAR(PoseOf(played, "ForeArm_L").position.x, foreArmRest.x, 1e-5F);
-    EXPECT_NEAR(PoseOf(played, "Hips").position.z, reference.skeleton.bones[static_cast<std::size_t>(Retarget::FindBone(reference.skeleton, "Hips"))].position.z + 0.5F, 1e-3F);
+    EXPECT_NEAR(PoseOf(played, "AE_ForeArm_LE").position.x, foreArmRest.x, 1e-5F);
+    EXPECT_NEAR(PoseOf(played, "AE_Hips_CE").position.z, reference.skeleton.bones[static_cast<std::size_t>(Retarget::FindBone(reference.skeleton, "AE_Hips_CE"))].position.z + 0.5F, 1e-3F);
 }
 
 TEST(ConformedPlaybackTest, ScrubbingUsesTheSameRuleAsPlaying) {
@@ -139,7 +139,7 @@ TEST(ConformedPlaybackTest, ScrubbingUsesTheSameRuleAsPlaying) {
     Skeleton3DComponent scrubbed = MakeCharacter(1.2F);
     ASSERT_TRUE(PoseSkeletonAtTime(clip, 1.0, scrubbed));
     const Skeleton3DComponent played = Play(MakeCharacter(1.2F), clip);
-    for (const char* name : {"Hips", "ForeArm_L", "IKFoot_L", "UpperArm_L"}) {
+    for (const char* name : {"AE_Hips_CE", "AE_ForeArm_LE", "AEI_IKFoot_LE", "AE_UpperArm_LE"}) {
         const Vector3 a = PoseOf(scrubbed, name).position;
         const Vector3 b = PoseOf(played, name).position;
         EXPECT_NEAR(a.x, b.x, 1e-4F) << name;
@@ -156,10 +156,10 @@ TEST(ConformedPlaybackTest, HipsHeightIsMeasuredAboveTheLowestFoot) {
     }
     EXPECT_NEAR(Retarget::ConformedHipsHeight(view), Retarget::GetHumanoidReference().hipsHeight, 1e-3F);
     EXPECT_FLOAT_EQ(Retarget::ConformedHipsHeight({}), 0.0F);
-    EXPECT_TRUE(Retarget::ConformedPlayback::DrivesTranslation("Hips"));
+    EXPECT_TRUE(Retarget::ConformedPlayback::DrivesTranslation("AE_Hips_CE"));
     EXPECT_TRUE(Retarget::ConformedPlayback::DrivesTranslation("IKHand_R"));
-    EXPECT_TRUE(Retarget::ConformedPlayback::DrivesTranslation("Root"));
-    EXPECT_FALSE(Retarget::ConformedPlayback::DrivesTranslation("ForeArm_L"));
+    EXPECT_TRUE(Retarget::ConformedPlayback::DrivesTranslation("AE_Root_CE"));
+    EXPECT_FALSE(Retarget::ConformedPlayback::DrivesTranslation("AE_ForeArm_LE"));
     EXPECT_FALSE(Retarget::ConformedPlayback::DrivesTranslation("Prop_R"));
 }
 

@@ -81,5 +81,5 @@
   "revision": 1,
   "schemaVersion": 1,
   "settingsPath": "project.aesettings",
-  "startupScenePath": "main.aescene"
+  "startupScenePath": "main.asset"
 }

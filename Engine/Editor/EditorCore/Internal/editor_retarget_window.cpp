@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "editor.h"
+#include "asset_type_registry.h"
 #include "engine_services.h"
 #include "fbx_mesh_converter.h"
 #include "i_asset_database.h"
@@ -107,7 +108,7 @@ void Editor::OpenRetargetWindow(std::vector<std::filesystem::path> animations, s
                     continue;
                 }
                 const std::filesystem::path candidate = entry.path();
-                if ((Lower(candidate.extension().string()) != ".aeanim" && Lower(candidate.extension().string()) != ".aanm")) {
+                if (Asset::ExpectedAssetKindForPath(candidate) != Asset::AssetKind::Animation) {
                     continue;
                 }
                 const std::string candidateStem = candidate.stem().string();
@@ -240,14 +241,14 @@ void Editor::OpenRetargetWindowForPaths(const std::vector<std::filesystem::path>
     }
     const Asset::ProjectFileSnapshot project = m_services->GetProjectFileIndex().GetSnapshot();
 
-    // Index existing .aeanim files by directory once (O(N)) so checking whether an animation-only
-    // FBX already has extracted .aeanim clips never rescans the filesystem per file.
+    // Index existing .acast files by directory once (O(N)) so checking whether an animation-only
+    // FBX already has extracted .acast clips never rescans the filesystem per file.
     std::unordered_map<std::string, std::vector<std::filesystem::path>> dirUvanims;
     std::unordered_set<std::string> directoryEntries;
     for (const Asset::ProjectFileEntry& entry : project.entries) {
         if (entry.kind == Asset::ProjectFileEntryKind::Directory) {
             directoryEntries.insert(entry.relativePath.generic_string());
-        } else if ((Lower(entry.relativePath.extension().string()) == ".aeanim" || Lower(entry.relativePath.extension().string()) == ".aanm")) {
+        } else if (Asset::ExpectedAssetKindForPath(project.contentRoot / entry.relativePath) == Asset::AssetKind::Animation) {
             dirUvanims[entry.relativePath.parent_path().generic_string()].push_back(project.contentRoot / entry.relativePath);
         }
     }
@@ -294,13 +295,13 @@ void Editor::OpenRetargetWindowForPaths(const std::vector<std::filesystem::path>
     };
 
     const auto processFile = [&](const std::filesystem::path& relPath) {
-        const std::string ext = Lower(relPath.extension().string());
-        const std::filesystem::path absPath = project.contentRoot / relPath;
-        if (ext == ".aeanim" || ext == ".aanm") {
+        const std::filesystem::path absPath = relPath.is_absolute() ? relPath : project.contentRoot / relPath;
+        const auto assetKind = Asset::ExpectedAssetKindForPath(absPath);
+        if (assetKind == Asset::AssetKind::Animation) {
             addAnimation(absPath);
             return;
         }
-        if (ext == ".aemodel") {
+        if (assetKind == Asset::AssetKind::Mesh) {
             addCharacter(relPath);
             embeddedSources.push_back(RetargetEmbeddedAnimationSource{absPath, {}, false});
             return;
@@ -319,7 +320,7 @@ void Editor::OpenRetargetWindowForPaths(const std::vector<std::filesystem::path>
             static_cast<void>(collectLooseForSource(relPath));
             return;
         }
-        // Animation-only model source (or unknown/not-yet-indexed .fbx/.glb): collect its .aeanim clips,
+        // Animation-only model source (or unknown/not-yet-indexed .fbx/.glb): collect its .acast clips,
         // or queue it for frame-budgeted extraction if none exist on disk yet.
         const std::size_t existingLoose = collectLooseForSource(relPath);
         if (existingLoose == 0U && (info == nullptr || info->animationCount > 0U || info->animationOnly || info->hasSkeleton)) {
@@ -536,7 +537,7 @@ std::filesystem::path Editor::ResolveRetargetModelFile(const std::filesystem::pa
         return {};
     }
     const Asset::ProjectFileSnapshot project = m_services->GetProjectFileIndex().GetSnapshot();
-    if (Lower(target.extension().string()) == ".aemodel") {
+    if (Asset::ExpectedAssetKindForPath(target.is_absolute() ? target : (project.contentRoot / target)) == Asset::AssetKind::Mesh) {
         return target.is_absolute() ? target.lexically_normal() : (project.contentRoot / target).lexically_normal();
     }
     if (const EditorModelSourceInfo* const info = FindModelSourceInfo(target);
@@ -563,7 +564,7 @@ std::size_t Editor::RefreshSkeletonsForRetargetedModel(const std::filesystem::pa
         std::filesystem::path resolved;
         if (IsModelSourcePath(source)) {
             resolved = GetImportedModelPath(source);
-        } else if (Lower(source.extension().string()) == ".aemodel") {
+        } else if (Asset::ExpectedAssetKindForPath(source.is_absolute() ? source : (project.contentRoot / source)) == Asset::AssetKind::Mesh) {
             resolved = source.is_absolute() ? source.lexically_normal() : (project.contentRoot / source).lexically_normal();
         } else {
             return false;
@@ -654,8 +655,8 @@ void Editor::ReloadRetargetedFiles(const std::vector<std::filesystem::path>& fil
             continue;
         }
         wanted.insert(identity(file));
-        const std::string ext = Lower(file.extension().string());
-        if (ext == ".aemodel" || ext == ".amdl" || ext == ".aeskel" || ext == ".askl") {
+        const auto kind = Asset::ExpectedAssetKindForPath(file);
+        if (kind == Asset::AssetKind::Mesh || kind == Asset::AssetKind::Skeleton) {
             static_cast<void>(database.Register(file));
         }
     }
@@ -898,7 +899,7 @@ std::vector<std::filesystem::path> Editor::RetargetCandidates() const {
     }
     const Asset::ProjectFileSnapshot project = m_services->GetProjectFileIndex().GetSnapshot();
     for (const Asset::ProjectFileEntry& entry : project.entries) {
-        if (entry.kind != Asset::ProjectFileEntryKind::Directory && Lower(entry.relativePath.extension().string()) == ".aemodel") {
+        if (entry.kind == Asset::ProjectFileEntryKind::File && Asset::ExpectedAssetKindForPath(project.contentRoot / entry.relativePath) == Asset::AssetKind::Mesh) {
             candidates.push_back(entry.relativePath);
         }
     }
@@ -982,8 +983,9 @@ bool Editor::UndoLastRetarget() {
         const std::string prefix = modelFile.stem().string() + ".";
         for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(modelFile.parent_path(), dirErr)) {
             const std::string name = entry.path().filename().string();
-            const std::string extension = Lower(entry.path().extension().string());
-            if (entry.path() != modelFile && name.starts_with(prefix) && (extension == ".aemodel" || extension == ".amdl" || extension == ".aeskel" || extension == ".askl")) {
+            const auto kind = Asset::ExpectedAssetKindForPath(entry.path());
+            if (entry.path() != modelFile && name.starts_with(prefix) &&
+                (kind == Asset::AssetKind::Mesh || kind == Asset::AssetKind::Skeleton)) {
                 files.push_back(entry.path());
             }
         }

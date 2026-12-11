@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Westward Studio. All Rights Reserved.
 
-// The Entity Editor: one entity asset (.aent / .apfb; legacy .aentity / .aeprefab remain readable) opened on its own, in its own OS
+// The Entity Editor: one .aentity (or older prefab) opened on its own, in its own OS
 // window, in a scene of its own (Core::DocumentScene) beside the level. Inside an
 // EntityDocumentScope the entity is the document - its scene, selection, undo and dirty state
 // stand in for the level's - so the Scene tree, the Inspector, gizmos and undo all work on the
@@ -775,6 +775,9 @@ bool Editor::CloseEntityEditor(const bool save) {
 void Editor::FinishEntityEditorClose() {
     if (!m_entityEditSession.has_value() || m_entityDocumentActive) {
         return;
+    }
+    if (m_heavyMeshRequest != 0U && m_heavyMeshEntityDocument) {
+        CancelHeavyMeshOperation();
     }
     if (m_entityLoadSession != 0U) {
         GetLoadingManager().CancelSession(m_entityLoadSession);

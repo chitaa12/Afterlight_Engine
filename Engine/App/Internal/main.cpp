@@ -36,6 +36,7 @@
 #include "vector2.h"
 #include "vector3.h"
 #include "project_launcher.h"
+#include "process_launcher.h"
 #include "camera_component.h"
 #include "transform_component.h"
 #include "ui_button_component.h"
@@ -407,6 +408,13 @@ int main(int argc, char** argv) {
     AE::Core::EngineConfig config{};
     config.logFilePath = "ae_engine.log";
     config.commandLineArgs = std::vector<std::string>(argv + 1, argv + argc);
+
+    // The runtime ships beside the same Plugins directory as the editor. Resolve the actual
+    // executable rather than argv[0], which may be only a PATH lookup name.
+    const std::filesystem::path executablePath = AE::Platform::CurrentExecutablePath();
+    if (!executablePath.empty()) {
+        config.enginePluginsDirectory = executablePath.parent_path() / "Plugins";
+    }
 
     // Roadmap item #7: configure all project/application paths before EngineCore startup, then
     // load the manifest's launch scene and run the game. The setup snapshot is reused afterward so

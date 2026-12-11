@@ -38,8 +38,9 @@
 # Every build compiles through ccache (AEBT_COMPILER_LAUNCHER) with the cache kept between runs, so a
 # run recompiles only what changed since the last one instead of the whole tree.
 #
-# CI hands out no builds of its own: the only uploads are the release hand-over between jobs (deleted
-# once published) and, when the DIAGNOSTIC_ARTIFACTS variable is 'true', the test log of a failed run.
+# Successful PR runs publish a combined, downloadable Actions artifact only after the full CI gate is green.
+# It is retained on the PR workflow run for testing and is never sent to the Dev releases repository.
+# Master and version-tag runs hand packages to the protected publish job; failed runs expose no PR package.
 name: CI
 
 # Nothing in the checks needs more than reading the repository; a job that needs more asks for it.
@@ -355,8 +356,8 @@ jobs:
             --runtime "${extract}/ae_runtime" --output "${RUNNER_TEMP}/cooked"
           rm -rf "${RUNNER_TEMP}/cook-src"
           "${RUNNER_TEMP}/cooked/ae_runtime" --headless --project "${RUNNER_TEMP}/cooked/sample.aeproject" --frames 3
-      - name: Hand the release files to the publish job
-        if: env.IS_RELEASE == 'true'
+      - name: Hand the release files to the publish job or PR package job
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: release-linux
@@ -474,7 +475,6 @@ jobs:
           mv ../cook-source ../source-unavailable
           ../cooked/ae_runtime.exe --headless --project ../cooked/sample.aeproject --frames 3
       - name: Package the engine
-        if: env.IS_RELEASE == 'true'
         shell: msys2 {0}
         run: |
           set -euo pipefail
@@ -482,8 +482,8 @@ jobs:
           tag="${GITHUB_REF_NAME}"
           [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="v$("$bin/ae_editor.exe" --version | tr -d '\r')-beta"
           python Engine/Tools/package_engine.py --bin "$bin" --target windows --tag "${tag}" --output dist
-      - name: Hand the release files to the publish job
-        if: env.IS_RELEASE == 'true'
+      - name: Hand the release files to the publish job or PR package job
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: release-windows
@@ -590,8 +590,8 @@ jobs:
             python3 Engine/Tools/package_engine.py --bin "${stage}" --target "android-${abi}" \
               --tag "${engine_tag}" --skip-version-check --require-runtime --output "${RUNNER_TEMP}/android-verify"
           done
-      - name: Hand the Android builds to the publish job
-        if: env.IS_RELEASE == 'true'
+      - name: Hand the Android builds to the publish job or PR package job
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: android-editor-build
@@ -632,6 +632,53 @@ jobs:
             fi
           done
           exit "${failed}"
+
+  # ---------------------------------------------------------------------------------------------
+  # Pull-request package: only expose a combined test package after every required CI job is green.
+  # These artifacts stay on this workflow run and are never published to the Dev releases repository.
+  # ---------------------------------------------------------------------------------------------
+  branch-package-artifacts:
+    name: PR test packages (download from Actions)
+    if: github.event_name == 'pull_request'
+    needs: [ci-gate, release-linux, release-windows, release-android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            Engine/Tools
+            Engine/Runtime/RHI/Shader/built_in
+            Engine/Runtime/Engine/Internal/engine_core.cpp
+          sparse-checkout-cone-mode: false
+      - name: Collect verified Linux and Windows packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: "release-*"
+          path: dist
+          merge-multiple: true
+      - name: Collect Android editor builds
+        uses: actions/download-artifact@v4
+        with:
+          name: android-editor-build
+          path: build/android-editor
+      - name: Package Android arm64-v8a and x86_64
+        run: |
+          set -euo pipefail
+          for abi in arm64-v8a x86_64; do
+            python3 Engine/Tools/package_engine.py --bin "build/android-editor/${abi}" --target "android-${abi}" \
+              --tag "v$(python3 -c "import sys; sys.path.insert(0, 'Engine/Tools/android'); import build_apk; M,m,p,b = build_apk.read_source_version('runtime'); print(f'{M}.{m}.{p}+build.{b}-beta')")" \
+              --skip-version-check --require-runtime --output dist
+          done
+      - name: Upload green-checked PR packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: afterlight-engine-pr-${{ github.event.pull_request.number }}-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
 
   # ---------------------------------------------------------------------------------------------
   # Release only: one GitHub Release with engine .aepackage archives + .sha256 checksums.

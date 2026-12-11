@@ -147,8 +147,8 @@ class Evaluator final {
 public:
     /// `skeleton` null: the graph animates one object, its clips' own object track.
     Evaluator(AnimationGraphComponent& tree, const AnimationClipResolver& clips,
-                 const Skeleton3DComponent* const skeleton, const AnimationDriverComponent& mixer)
-        : m_tree(tree), m_clips(clips), m_skeleton(skeleton), m_mixer(mixer),
+                 const Skeleton3DComponent* const skeleton, const AnimationDriverComponent& mixer, const Entity liveOwner)
+        : m_tree(tree), m_clips(clips), m_skeleton(skeleton), m_mixer(mixer), m_liveOwner(liveOwner),
           m_visiting(tree.nodes.size(), 0U), m_resetVisited(tree.nodes.size(), 0U), m_poseCache(tree.nodes.size()) {
         for (std::size_t index = 0U; index < tree.nodes.size(); ++index) {
             m_indexById.emplace(tree.nodes[index].id, index);
@@ -243,7 +243,7 @@ public:
             return {};
         }
         const AnimationExternalContext context{node, m_tree.parameters, deltaSeconds, state.externalClip,
-                                               state.externalTimeSeconds, state.externalStarted};
+                                               state.externalTimeSeconds, state.externalStarted, m_liveOwner};
         if (const std::optional<AnimationExternalPlayback> next = instance->Step(context)) {
             const bool hadAnimation = state.externalStarted || state.externalClip.value != 0U;
             if (hadAnimation && next->fadeSeconds > 0.0F && state.externalClip.value != 0U) {
@@ -1441,6 +1441,7 @@ private:
     const AnimationClipResolver& m_clips;
     const Skeleton3DComponent* m_skeleton = nullptr;
     const AnimationDriverComponent& m_mixer;
+    const Entity m_liveOwner;
     std::unordered_map<std::uint32_t, std::size_t> m_indexById;
     std::unordered_map<const Asset::AnimationClipAsset*,
                        std::unordered_map<std::string_view, const Asset::AnimationAssetBoneTrack*>>
@@ -1475,7 +1476,7 @@ private:
 /// Runs one step: shape check, evaluation, and the tree's per-step outputs. The pose, or nothing.
 [[nodiscard]] std::optional<Channels> RunTree(AnimationGraphComponent& tree, const AnimationClipResolver& clips,
                                                     const float deltaSeconds, const Skeleton3DComponent* skeleton,
-                                                    const AnimationDriverComponent& mixer) {
+                                                    const AnimationDriverComponent& mixer, const Entity liveOwner) {
     tree.rootMotionDelta = Math::Vector3{};
     tree.firedEvents.clear();
     tree.slotUsed = false;
@@ -1494,7 +1495,7 @@ private:
     for (AnimationGraphNodeState& state : tree.nodeStates) {
         state.weight = 0.0F;
     }
-    Evaluator evaluator(tree, clips, skeleton, mixer);
+    Evaluator evaluator(tree, clips, skeleton, mixer, liveOwner);
     const std::optional<std::size_t> output = evaluator.OutputIndex();
     if (!output.has_value()) {
         return std::nullopt;
@@ -1587,8 +1588,8 @@ bool SetAnimationGraphParameter(AnimationGraphComponent& tree, const std::string
 
 bool StepAnimationGraph(AnimationGraphComponent& tree, const AnimationClipResolver& clips,
                           const float deltaSeconds, TransformComponent& target,
-                          const AnimationDriverComponent& mixer) {
-    const std::optional<Channels> pose = RunTree(tree, clips, deltaSeconds, nullptr, mixer);
+                          const AnimationDriverComponent& mixer, const Entity liveOwner) {
+    const std::optional<Channels> pose = RunTree(tree, clips, deltaSeconds, nullptr, mixer, liveOwner);
     if (!pose.has_value() || pose->empty()) {
         return false;
     }
@@ -1598,11 +1599,11 @@ bool StepAnimationGraph(AnimationGraphComponent& tree, const AnimationClipResolv
 
 bool StepSkeletalAnimationGraph(AnimationGraphComponent& tree, const AnimationClipResolver& clips,
                                   const float deltaSeconds, Skeleton3DComponent& skeleton,
-                                  const AnimationDriverComponent& mixer) {
+                                  const AnimationDriverComponent& mixer, const Entity liveOwner) {
     if (skeleton.bones.empty()) {
         return false;
     }
-    const std::optional<Channels> pose = RunTree(tree, clips, deltaSeconds, &skeleton, mixer);
+    const std::optional<Channels> pose = RunTree(tree, clips, deltaSeconds, &skeleton, mixer, liveOwner);
     if (!pose.has_value() || pose->size() != skeleton.bones.size()) {
         return false;
     }

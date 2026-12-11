@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Westward Studio. All Rights Reserved.
 
 #include "retarget_skeleton.h"
+#include "retarget_names.h"
 
 #include <cmath>
 #include <unordered_set>
@@ -84,6 +85,14 @@ RetargetSkeleton FoldScale(const RetargetSkeleton& skeleton) {
 std::int32_t FindBone(const RetargetSkeleton& skeleton, const std::string& name) {
     for (std::size_t index = 0U; index < skeleton.bones.size(); ++index) {
         if (skeleton.bones[index].name == name) {
+            return static_cast<std::int32_t>(index);
+        }
+    }
+    // Keep callers using the previous PascalCase/_L/_R humanoid labels working after the
+    // canonical reference moves to AE_/AES_/AEI_/AEH_ names.
+    const std::string requestedKey = MakeBoneKey(name);
+    for (std::size_t index = 0U; index < skeleton.bones.size(); ++index) {
+        if (MakeBoneKey(skeleton.bones[index].name) == requestedKey) {
             return static_cast<std::int32_t>(index);
         }
     }

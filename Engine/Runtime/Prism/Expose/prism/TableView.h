@@ -84,7 +84,9 @@ private:
   void resort();
   Rect body() const { return {m_rect.x, m_rect.y + m_headerH, m_rect.w, std::max(0.f, m_rect.h - m_headerH)}; }
   bool vBarNeeded() const { return VScrollbar::needed(contentHeight(), body().h); }
+  float maxScrollX() const;
   void clampScroll();
+  bool pressBody(const MouseEvent& e);
   void fire();
 
   std::vector<TableColumn> m_cols;
@@ -101,7 +103,10 @@ private:
   // header interaction
   enum class Drag { None, Resize, Reorder, VBar, TouchScroll } m_drag = Drag::None;
   int m_dragCol = -1; float m_dragStartX = 0, m_dragStartW = 0, m_dragMouseX = 0; bool m_dragMoved = false;
-  float m_touchStartY = 0, m_touchLastY = 0;
+  enum class TouchAxis { Pending, Horizontal, Vertical, Blocked };
+  TouchAxis m_touchAxis = TouchAxis::Pending;
+  MouseEvent m_touchPress;
+  Vec2 m_touchLast;
   VScrollbar m_bar;
 };
 

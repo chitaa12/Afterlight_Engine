@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <atomic>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -12,6 +14,7 @@
 
 #include "animation_graph_component.h"
 #include "asset_guid.h"
+#include "entity.h"
 
 namespace AE::Scene {
 
@@ -31,6 +34,8 @@ struct AnimationExternalContext final {
     Asset::AssetGuid playingClip{};
     double playingTimeSeconds = 0.0;
     bool playing = false;
+    /// The actual AnimationGraph component's entity while the game runs; never supplied by preview playback.
+    Entity liveOwner = kInvalidEntity;
 };
 
 /// What a type asks the node to play. Returned only when it wants a change; no answer means "keep going".
@@ -96,11 +101,12 @@ public:
     /// A new instance for `node`, or null when it cannot be made (the node then shows no pose).
     [[nodiscard]] virtual std::unique_ptr<IAnimationExternalNodeInstance> Create(const AnimationGraphNode& node) const = 0;
     /// The settings an author can set on `node`, for the editor. They may depend on the node's own settings (the rows
-    /// of a takedown depend on which takedown is chosen). Empty when the type does not describe them.
+    /// of an interaction depend on which set is chosen). Empty when the type does not describe them.
     [[nodiscard]] virtual std::vector<AnimationExternalField> Fields(const AnimationGraphNode& node) const {
         static_cast<void>(node);
         return {};
     }
+    [[nodiscard]] virtual bool OfferedInPalette() const noexcept { return true; }
 };
 
 /// The types plugins have registered. Thread-safe.
@@ -114,9 +120,12 @@ public:
     [[nodiscard]] std::size_t Count() const;
     /// The names of the registered types, in order.
     [[nodiscard]] std::vector<std::string> Names() const;
+    /// Changes when a type is added or removed, including reloads under the same name.
+    [[nodiscard]] std::uint64_t Revision() const noexcept { return m_revision.load(); }
 
 private:
     mutable std::mutex m_mutex;
+    std::atomic<std::uint64_t> m_revision{0U};
     std::unordered_map<std::string, std::shared_ptr<const IAnimationExternalNodeType>> m_types;
 };
 
@@ -137,7 +146,7 @@ private:
 [[nodiscard]] std::vector<AnimationExternalField> ParseAnimationExternalFields(std::string_view text);
 
 /// What an author reads for a type: its name without the plugin's prefix (everything up to the last '.'), with the
-/// underscores as spaces and each word capitalised ("posedrive.takedown_role" is "Takedown Role"). The type's own name
+/// underscores as spaces and each word capitalised, with an explicit alias for legacy display naming. The type's own name
 /// is still what a graph file holds.
 [[nodiscard]] std::string AnimationExternalDisplayName(std::string_view typeName);
 

@@ -99,7 +99,7 @@ DocumentResult TakedownDocument::Open(const std::filesystem::path& path) {
     const std::optional<std::string> payload = m_io.read ? m_io.read(PathToUtf8(path), kPoseTakedownKind) : std::nullopt;
     TakedownSet set;
     if (!payload.has_value()) {
-        return Fail(DocumentCode::CannotRead, PathToUtf8(path.filename()) + " is not a readable takedown set.");
+        return Fail(DocumentCode::CannotRead, PathToUtf8(path.filename()) + " is not a readable Interaction set.");
     }
     if (const InteractionResult parsed = ParseTakedownSet(*payload, set); !parsed.IsValid()) {
         return Fail(DocumentCode::CannotRead, PathToUtf8(path.filename()) + ": " + (parsed.field.empty() ? parsed.message : parsed.field + ": " + parsed.message));
@@ -115,7 +115,7 @@ DocumentResult TakedownDocument::Open(const std::filesystem::path& path) {
 
 DocumentResult TakedownDocument::Save() {
     if (!m_open) {
-        return Fail(DocumentCode::CannotWrite, "There is no takedown set open.");
+        return Fail(DocumentCode::CannotWrite, "There is no Interaction set open.");
     }
     if (const std::string problem = ValidateTakedownSet(m_set); !problem.empty()) {
         return Fail(DocumentCode::InvalidSchema, "The set is not valid, so it is not saved: " + problem);
@@ -129,7 +129,7 @@ DocumentResult TakedownDocument::Save() {
 
 std::string TakedownDocument::Apply(const std::function<std::string(TakedownSet&)>& edit) {
     if (!m_open) {
-        return "There is no takedown set open.";
+        return "There is no Interaction set open.";
     }
     TakedownSet copy = m_set;
     if (std::string problem = edit(copy); !problem.empty()) {
@@ -219,7 +219,7 @@ std::string TakedownDocument::RemoveRow(const std::size_t row) {
             return OutOfRange(row, set.rows.size(), "row");
         }
         if (set.rows.size() == 1U) {
-            return "a takedown set needs at least one row";
+            return "an interaction set needs at least one row";
         }
         set.rows.erase(set.rows.begin() + static_cast<std::ptrdiff_t>(row));
         return {};

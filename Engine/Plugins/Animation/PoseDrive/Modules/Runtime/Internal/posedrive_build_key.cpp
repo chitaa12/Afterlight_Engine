@@ -78,6 +78,7 @@ BuildKeyResult ComputeBuildKey(const PoseSchema& schema, const BuildOptions& opt
     }
     BuildKeyHasher hasher(schema, options);
     std::vector<WorldBone> world;
+    std::uint64_t samples = 0U;
     for (const BuildClip& entry : clips) {
         if (entry.clip == nullptr || !entry.clip->Skeletal() || entry.clip->Bones().empty()) {
             return {false, 0U, "A clip is missing or has no skeleton."};
@@ -88,7 +89,14 @@ BuildKeyResult ComputeBuildKey(const PoseSchema& schema, const BuildOptions& opt
             return {false, 0U, problem};
         }
         for (const ClipVariant& variant : variants) {
+            if (options.control != nullptr && options.control->cancel.load(std::memory_order_relaxed)) {
+                return {false, 0U, "The build was cancelled."};
+            }
             const std::uint32_t count = VariantSampleCount(*entry.clip, schema, entry.looping, variant);
+            samples += count;
+            if (samples > options.maxSamples) {
+                return {false, 0U, "The database would hold too many samples."};
+            }
             SampledClip sampled;
             if (const VariantOutcome outcome = SampleVariant(*entry.clip, schema, compiled, options.mirror, variant, entry.looping, count, world, sampled);
                 !outcome.ok) {

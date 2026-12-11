@@ -5,6 +5,7 @@
 #include "posedrive_build_key.h"
 #include "posedrive_test_clip.h"
 
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <string>
@@ -101,6 +102,34 @@ TEST(PoseDriveMirrorTableTest, TheTableRoundTripsThroughJsonAndRefusesBadJson) {
     EXPECT_FALSE(ParseMirrorTable("{\"axis\":\"x\",\"pairs\":[],\"extra\":1}", back, problem));
     EXPECT_FALSE(ParseMirrorTable("{\"axis\":\"x\",\"pairs\":[{\"left\":\"A\"}]}", back, problem));
     EXPECT_FALSE(ParseMirrorTable("not json", back, problem));
+}
+
+TEST(PoseDriveMirrorTableTest, PreviewSwapsPairedBonesThenReflectsTheMirrorPlane) {
+    const std::vector<ClipBone> bones{
+        ClipBone{"Hips", -1, {}}, ClipBone{"LeftFoot", 0, {}}, ClipBone{"RightFoot", 0, {}}};
+    std::vector<Api::PosedJoint> pose{{1.0F, 0.0F, 2.0F, -1}, {2.0F, 1.0F, 3.0F, 0}, {-4.0F, 1.0F, 5.0F, 0}};
+    const std::array<std::pair<std::string, std::string>, 1> pairs{{{"LeftFoot", "RightFoot"}}};
+    Api::MirrorPreviewPose(pose, bones, pairs, true);
+    EXPECT_FLOAT_EQ(pose[0].x, -1.0F);
+    EXPECT_FLOAT_EQ(pose[1].x, 4.0F);
+    EXPECT_FLOAT_EQ(pose[1].z, 5.0F);
+    EXPECT_FLOAT_EQ(pose[2].x, -2.0F);
+    EXPECT_FLOAT_EQ(pose[2].z, 3.0F);
+    pose = {{1.0F, 0.0F, 2.0F, -1}, {2.0F, 1.0F, 3.0F, 0}, {-4.0F, 1.0F, 5.0F, 0}};
+    Api::MirrorPreviewPose(pose, bones, pairs, false);
+    EXPECT_FLOAT_EQ(pose[1].x, -4.0F);
+    EXPECT_FLOAT_EQ(pose[1].z, -5.0F);
+    EXPECT_FLOAT_EQ(pose[2].x, 2.0F);
+    EXPECT_FLOAT_EQ(pose[2].z, -3.0F);
+
+    const std::array<std::pair<std::string, std::string>, 1> absent{{{"LeftFoot", "Tail"}}};
+    Api::MirrorPreviewPose(pose, bones, absent, false);
+    EXPECT_FLOAT_EQ(pose[0].x, 1.0F);
+    EXPECT_FLOAT_EQ(pose[1].x, -4.0F);
+    EXPECT_FLOAT_EQ(pose[2].x, 2.0F);
+    std::vector<Api::PosedJoint> incomplete(1U);
+    Api::MirrorPreviewPose(incomplete, bones, pairs, true);
+    EXPECT_EQ(incomplete[0].x, 0.0F);
 }
 
 TEST(PoseDriveMirrorTableTest, ReflectingASampledClipFlipsPositionsFacingAndRotation) {

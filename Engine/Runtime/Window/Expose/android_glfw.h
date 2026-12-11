@@ -46,6 +46,8 @@ void DispatchAndroidGlfwCursor(float x, float y);
 void DispatchAndroidGlfwMouseButton(int button, bool down, float x, float y);
 /// Releases a held button in place, without moving the cursor (used to cancel a gesture without scrolling).
 void DispatchAndroidGlfwMouseButtonRelease(int button);
+/// True inside a mouse callback that releases a cancelled Android gesture.
+[[nodiscard]] bool AndroidGlfwMouseReleaseCancelled();
 /// A scroll of the mouse wheel by `dy` notches (a pinch), and `dx` sideways (a mouse's horizontal wheel).
 void DispatchAndroidGlfwScroll(float dy, float dx = 0.0F);
 /// Text the soft keyboard typed (UTF-32 code point).

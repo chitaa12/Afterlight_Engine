@@ -87,12 +87,12 @@ TEST_F(FileSystemTest, HasFile_PrefixMatchesOnSegmentBoundaryOnly) {
     const std::filesystem::path dir = "ae_file_system_tests_tex";
     std::filesystem::remove_all(dir);
     std::filesystem::create_directories(dir);
-    WriteFixtureFile(dir / "rock.aetex", "data");
+    WriteFixtureFile(dir / "rock.asset", "data");
 
     fileSystem.MountDirectory("tex", dir, 0);
 
-    EXPECT_FALSE(fileSystem.HasFile("textures/rock.aetex")); // "tex" must not match "textures/..."
-    EXPECT_TRUE(fileSystem.HasFile("tex/rock.aetex"));
+    EXPECT_FALSE(fileSystem.HasFile("textures/rock.asset")); // "tex" must not match "textures/..."
+    EXPECT_TRUE(fileSystem.HasFile("tex/rock.asset"));
 
     std::filesystem::remove_all(dir);
 }
@@ -106,12 +106,12 @@ TEST_F(FileSystemTest, ReadFile_BundleMount_ReturnsBundledBytes) {
     AssetBundleEntry entry;
     entry.guid = AssetGuid{4001};
     entry.sourcePath = source;
-    entry.virtualName = "meshes/cube.aemodel";
+    entry.virtualName = "meshes/cube.asset";
     ASSERT_TRUE(assetBundle.Pack({entry}, bundlePath));
 
     fileSystem.MountBundle("", bundlePath, 0);
 
-    const std::optional<std::vector<std::byte>> data = fileSystem.ReadFile("meshes/cube.aemodel");
+    const std::optional<std::vector<std::byte>> data = fileSystem.ReadFile("meshes/cube.asset");
     ASSERT_TRUE(data.has_value());
     EXPECT_EQ(ToString(*data), "bundled content");
 

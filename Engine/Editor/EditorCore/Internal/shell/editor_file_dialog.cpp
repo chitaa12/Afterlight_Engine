@@ -487,12 +487,13 @@ prism::Ref<prism::Widget> EditorFileDialog::Build() {
 // ------------------------------------------------------------------------------------ navigation
 
 bool EditorFileDialog::MatchesKind(const std::filesystem::path& file) const {
-    if (m_allKinds || m_request.extensions.empty()) {
-        return true;
+    if (!m_allKinds && !m_request.extensions.empty()) {
+        const std::string extension = Lower(Utf8(file.extension()));
+        if (std::ranges::none_of(m_request.extensions, [&](const std::string& kind) { return Lower(kind) == extension; })) {
+            return false;
+        }
     }
-    const std::string extension = Lower(Utf8(file.extension()));
-    return std::any_of(m_request.extensions.begin(), m_request.extensions.end(),
-                       [&](const std::string& kind) { return Lower(kind) == extension; });
+    return m_request.MatchesRequiredAssetKind(file);
 }
 
 void EditorFileDialog::GoTo(const std::filesystem::path& directory) {
@@ -650,6 +651,12 @@ void EditorFileDialog::Confirm() {
             }
         }
         if (!chosenFiles.empty()) {
+            if (std::ranges::any_of(chosenFiles, [&](const auto& path) { return !m_request.MatchesRequiredAssetKind(path); })) {
+                if (m_status) {
+                    m_status->setText("One of the selected files is not the required asset type.");
+                }
+                return;
+            }
             auto pickMany = std::move(m_request.onPickMany);
             m_request.onPickMany = {};
             m_request.onPick = {};
@@ -678,6 +685,11 @@ void EditorFileDialog::Confirm() {
     } else if (!std::filesystem::is_regular_file(chosen, error)) {
         if (m_status) {
             m_status->setText("There is no file " + name + " here.");
+        }
+        return;
+    } else if (!m_request.MatchesRequiredAssetKind(chosen)) {
+        if (m_status) {
+            m_status->setText("That file is not the required asset type.");
         }
         return;
     }

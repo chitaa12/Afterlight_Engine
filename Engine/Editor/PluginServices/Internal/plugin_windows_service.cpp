@@ -189,11 +189,13 @@ public:
     }
 
     void Render(Editor::Editor& editor, Editor::EditorHost& host) override {
+        // Retire orphaned preview worlds even with no presentable plugin window.
+        PrunePluginViews(editor);
         for (const auto& window : Windows()) {
             if (window->os != 0 && window->Live()) {
-                std::vector<Editor::EditorHost::ViewImage> views;
-                CollectPluginViews(editor, host, window->os, window->body.get(), views);
-                host.RenderWindow(window->os, views);
+                host.RenderWindowWithViews(window->os, [&](auto& views) {
+                    CollectPluginViews(editor, host, window->os, window->body.get(), views);
+                });
             }
         }
     }

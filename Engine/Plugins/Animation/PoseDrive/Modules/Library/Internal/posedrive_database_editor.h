@@ -4,9 +4,9 @@
 
 #include "ae_plugin.hpp"
 #include "posedrive_api.h"
+#include "posedrive_clip_checks.h"
 #include "posedrive_database.h"
 #include "posedrive_document.h"
-#include "posedrive_movement_pane.h"
 
 #include <chrono>
 #include <cstdint>
@@ -74,9 +74,11 @@ private:
     [[nodiscard]] ae::Widget BuildLeft();
     [[nodiscard]] ae::Widget BuildRight();
     [[nodiscard]] ae::Widget BuildCenter();
+    [[nodiscard]] ae::Widget BuildAnalysisPane();
     [[nodiscard]] ae::Widget BuildChannelsPane();
     [[nodiscard]] ae::Widget BuildStatisticsPane();
     [[nodiscard]] ae::Widget BuildSearchPane();
+    void ShowWorkspacePage(int page);
     [[nodiscard]] ae::Widget Field(const std::string& placeholder, std::function<bool(const std::string&)> apply);
 
     void Refresh();
@@ -92,7 +94,9 @@ private:
     void CancelBuild();
     void FollowBuild();
     void ShowLibraryMenu();
-    void ShowClipMenu(float x, float y);
+    void ShowClipMenu(float x, float y, bool anchored = false);
+    void RefreshSelection();
+    void RecreateClipTable();
     void ToggleSelected(bool loop);
     void EditTags(std::vector<std::size_t> clips);
     void EditSpeeds(std::vector<std::size_t> clips);
@@ -108,7 +112,7 @@ private:
     void LoadPreviewClip();
     [[nodiscard]] std::vector<AeViewBone> PreviewBones() const;
     /// The root's path at the offsets of the schema's trajectory channels around the previewed pose: what the search reads.
-    [[nodiscard]] std::vector<AeViewBone> TrajectoryViewBones() const;
+    [[nodiscard]] std::vector<AeViewLine> PreviewLines() const;
     /// `clip` posed at `time` as view bones, standing at `offsetX` with its root's ground position taken out. `look`:
     /// 0 the preview (joints the schema reads in the accent colour), 1 a ghost, 2 the picked ghost.
     [[nodiscard]] std::vector<AeViewBone> PoseBones(const PoseClip& clip, double time, bool looping, float offsetX, int look) const;
@@ -127,7 +131,6 @@ private:
     [[nodiscard]] std::shared_ptr<const PoseDatabase> BuiltDatabase(std::string& problem);
     [[nodiscard]] std::shared_ptr<const PoseClip> ClipOfAsset(AssetId clip);
     [[nodiscard]] std::vector<AeViewBone> GhostBones() const;
-    [[nodiscard]] std::vector<AeViewBone> TrajectoryBones(const PoseClip& clip, const Match& match, float offsetX, bool picked) const;
 
     std::string m_path;
     PoseDatabaseDocument m_document;
@@ -142,6 +145,8 @@ private:
     std::string m_filter;
     std::string m_shownFilter;
     std::vector<int> m_visible;
+    std::vector<AssetId> m_visibleIds;
+    ClipChecks m_clipChecks;
 
     // The preview: the picked clip's skeleton, played in a view of its own.
     ae::View m_view;
@@ -163,12 +168,15 @@ private:
     ae::Widget m_progress;
     ae::Widget m_progressText;
     ae::Widget m_libraryButton;
-    ae::Widget m_clipSummary;
+    ae::Widget m_clipTableHost;
+    ae::Widget m_clipSummary, m_clipActions, m_editTags, m_selectionLabel, m_selectAll;
+    ae::Widget m_workspaceTabs, m_workspacePages;
+    int m_workspacePage = 0;
     ae::Table m_clips;
     ae::Widget m_playButton;
     ae::Widget m_scrubber;
     ae::Widget m_clock;
-    ae::Widget m_trajectoryBox;
+    ae::Widget m_trajectoryBox, m_bonesBox;
     ae::Widget m_idField;
     ae::Widget m_rateField;
     ae::Widget m_rootField;
@@ -191,7 +199,6 @@ private:
     std::map<AssetId, std::shared_ptr<const PoseClip>> m_ghostClips;
     ae::Widget m_bottomTabs;
     ae::Widget m_bottomStack;
-    std::shared_ptr<MovementPane> m_movementPane;
     std::vector<ae::Widget> m_statRows;
 };
 

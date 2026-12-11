@@ -9,7 +9,7 @@
 namespace AE::Asset {
 
 TEST(MontageLibraryAssetTest, SaveThenLoadRoundTrips) {
-    const std::filesystem::path path = "ae_montage_library_round_trip.aemontagelib";
+    const std::filesystem::path path = "ae_montage_library_round_trip.acast";
     std::filesystem::remove(path);
     MontageLibraryAsset library;
     library.libraryId = "Combat";

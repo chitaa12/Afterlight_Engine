@@ -56,6 +56,7 @@ std::string g_clipboard;
 bool g_hardwareInputActive = false;
 int g_heldMods = 0;
 int g_stickyMods = 0;
+bool g_mouseReleaseCancelled = false;
 std::vector<AE::Window::AndroidTouchContact> g_touchContacts;
 std::function<bool(float, float)> g_touchClaimHook;
 const auto g_start = std::chrono::steady_clock::now();
@@ -103,6 +104,10 @@ void SetAndroidGlfwContentScale(const float scale) {
 }
 
 void DispatchAndroidGlfwPointer(const AndroidPointerPhase phase, const float x, const float y) {
+    if (phase == AndroidPointerPhase::Cancel) {
+        DispatchAndroidGlfwMouseButtonRelease(GLFW_MOUSE_BUTTON_LEFT);
+        return;
+    }
     GLFWwindow& w = g_window;
     w.cursorX = x;
     w.cursorY = y;
@@ -161,8 +166,14 @@ void DispatchAndroidGlfwMouseButtonRelease(const int button) {
         w.pressed = false;
     }
     if (w.mouseButton != nullptr) {
+        const bool previous = std::exchange(g_mouseReleaseCancelled, true);
         w.mouseButton(&w, button, GLFW_RELEASE, g_heldMods | g_stickyMods);
+        g_mouseReleaseCancelled = previous;
     }
+}
+
+bool AndroidGlfwMouseReleaseCancelled() {
+    return g_mouseReleaseCancelled;
 }
 
 void DispatchAndroidGlfwScroll(const float dy, const float dx) {

@@ -67,6 +67,7 @@ private:
     void RebuildRoutesTable();
     void RebuildTestStrip();
     void RunTest();
+    void OpenWinningDatabase();
     void SetStatus(const std::string& text, bool problem = false);
     void Changed() {
         ++m_revision;

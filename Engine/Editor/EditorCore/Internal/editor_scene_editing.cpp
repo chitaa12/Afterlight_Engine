@@ -268,6 +268,9 @@ bool Editor::SetSelectedMeshMaterial(const Asset::AssetGuid material) {
 
 bool Editor::SetSelectedMeshSource(const Asset::AssetGuid model,
                                          const std::optional<Scene::PrimitiveMeshKind> shape) {
+    if (m_heavyMeshRequest != 0U && m_heavyMeshAssign && m_heavyMeshEntityDocument == m_entityDocumentActive) {
+        CancelHeavyMeshOperation();
+    }
     if (!IsAuthoringCommandAllowed() || !HasSingleDocumentSelection()) {
         return false;
     }
@@ -322,8 +325,8 @@ bool Editor::SetSelectedMeshSource(const Asset::AssetGuid model,
     // loaded from its sibling .askl (legacy .aeskel remains readable) stands beside it so the renderer
     // skins into the skeleton's rest pose instead of falling back to raw unskinned T-pose vertices.
     if (!shape.has_value() && model != Asset::kInvalidAssetGuid) {
-        if (const std::optional<Asset::MeshAsset> meshAsset = LoadEntityMeshAsset(m_selectedEntity);
-            meshAsset.has_value() && !meshAsset->joints.empty()) {
+        const auto meshAsset = LoadEntityMeshAsset(m_selectedEntity);
+        if (meshAsset && !meshAsset->joints.empty()) {
             const Asset::ProjectFileSnapshot project = m_services->GetProjectFileIndex().GetSnapshot();
             std::filesystem::path resolvedModel = m_services->GetAssetDatabase().Resolve(model);
             std::error_code ec;
@@ -443,8 +446,7 @@ bool Editor::SetSelectedMeshSource(const Asset::AssetGuid model,
             auto skin = entityManager.GetComponent<Scene::SkinComponent>(m_selectedEntity);
             AutoPopulateSkinFromModel(m_selectedEntity, skin);
             entityManager.AddComponent<Scene::SkinComponent>(m_selectedEntity, skin);
-        } else if (const std::optional<Asset::MeshAsset> meshAsset = LoadEntityMeshAsset(m_selectedEntity);
-                   meshAsset.has_value() && !meshAsset->joints.empty()) {
+        } else if (meshAsset && !meshAsset->joints.empty()) {
             Scene::SkinComponent skin;
             if (AutoPopulateSkinFromModel(m_selectedEntity, skin)) {
                 entityManager.AddComponent<Scene::SkinComponent>(m_selectedEntity, skin);
@@ -753,10 +755,10 @@ bool Editor::ApplySceneComponentState(
     return false;
 }
 
-std::optional<Asset::MeshAsset> Editor::LoadColliderSourceMesh(const Scene::Entity entity) {
+std::shared_ptr<const Asset::MeshAsset> Editor::LoadColliderSourceMesh(const Scene::Entity entity) {
     Scene::IEntityManager& entityManager = m_services->GetEntityManager();
     if (!entityManager.IsAlive(entity)) {
-        return std::nullopt;
+        return {};
     }
     Scene::Entity source = entity;
     if (!entityManager.HasComponent<Scene::MeshComponent>(source) &&
@@ -764,7 +766,7 @@ std::optional<Asset::MeshAsset> Editor::LoadColliderSourceMesh(const Scene::Enti
         source = entityManager.GetComponent<Scene::HierarchyComponent>(entity).parent;
     }
     if (source == Scene::kInvalidEntity || !entityManager.IsAlive(source)) {
-        return std::nullopt;
+        return {};
     }
     return LoadEntityMeshAsset(source);
 }
@@ -786,8 +788,8 @@ bool Editor::SetSelectedSceneComponent(const EditorSceneComponentKind kind,
         !entityManager.HasComponent<Scene::ColliderComponent>(m_selectedEntity) &&
         !entityManager.HasComponent<Scene::PrimitiveMeshComponent>(m_selectedEntity)) {
         if (const auto* const collider = std::get_if<Scene::ColliderComponent>(&value)) {
-            if (const std::optional<Asset::MeshAsset> mesh = LoadColliderSourceMesh(m_selectedEntity);
-                mesh.has_value()) {
+            if (const auto mesh = LoadColliderSourceMesh(m_selectedEntity);
+                mesh) {
                 Scene::ColliderComponent fitted = *collider;
                 if (Scene::FitColliderToMesh(*mesh, Scene::ColliderFitMode::Auto, fitted).fitted &&
                     Scene::IsColliderComponentValid(fitted)) {
@@ -927,8 +929,8 @@ std::string Editor::FitSelectedColliderToMesh(const Scene::ColliderFitMode mode)
     if (!entityManager.HasComponent<Scene::ColliderComponent>(m_selectedEntity)) {
         return "This object has no Collider to fit.";
     }
-    const std::optional<Asset::MeshAsset> mesh = LoadColliderSourceMesh(m_selectedEntity);
-    if (!mesh.has_value()) {
+    const auto mesh = LoadColliderSourceMesh(m_selectedEntity);
+    if (!mesh) {
         return "No model mesh to fit to: put the Collider on a MeshInstance3D that has a mesh, or on a child of one.";
     }
     Scene::ColliderComponent fitted = entityManager.GetComponent<Scene::ColliderComponent>(m_selectedEntity);

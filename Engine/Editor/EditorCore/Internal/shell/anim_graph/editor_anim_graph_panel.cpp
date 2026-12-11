@@ -51,6 +51,10 @@ constexpr std::array<Kind, 18> kAddableKinds{Kind::Clip,       Kind::Blend2,    
 [[nodiscard]] std::vector<std::string> ExternalNodeTypesWithFields() {
     std::vector<std::string> types;
     for (const std::string& name : Scene::AnimationExternalNodes().Names()) {
+        const auto type = Scene::AnimationExternalNodes().Find(name);
+        if (!type || !type->OfferedInPalette()) {
+            continue;
+        }
         Scene::AnimationGraphNode probe;
         probe.kind = Kind::External;
         probe.externalType = name;
@@ -160,6 +164,7 @@ prism::Ref<prism::Widget> EditorAnimGraphPanel::Build() {
     features.comments = true;            // C: a comment box around the selection
     m_graph->setFeatures(features);
     m_graph->clear();
+    m_nodeLibraryRevision = Scene::AnimationExternalNodes().Revision();
     m_graph->setNodeLibrary(NodeLibrary());
     m_graph->onSpawn = [this](const prism::BlueprintNodeSpec& spec, const prism::Vec2 world) { return Spawn(spec, world); };
     m_graph->onCommit = [this](const std::string&) { ApplyGraphEdit(); };
@@ -396,7 +401,7 @@ std::vector<prism::BlueprintNodeSpec> EditorAnimGraphPanel::NodeLibrary() const 
         prism::BlueprintNodeSpec spec;
         spec.category = "Plugins";
         spec.name = ExternalNodeLabel(type);
-        spec.keywords = AnimationGraphKindHelp(Kind::External);
+        spec.keywords = type + " " + AnimationGraphKindHelp(Kind::External);
         spec.make = [this, type] {
             Node node;
             node.id = 1U;
@@ -599,7 +604,12 @@ int EditorAnimGraphPanel::Spawn(const prism::BlueprintNodeSpec& spec, const pris
             added = AddAnimationGraphNode(g.nodes, *kind, Math::Vector2{world.x, world.y});
             if (added != 0U && !externalType.empty()) {
                 if (const auto made = std::ranges::find(g.nodes, added, &Node::id); made != g.nodes.end()) {
-                    Scene::InitializeAnimationExternalNode(*made, externalType);
+                    if (!Scene::InitializeAnimationExternalNode(*made, externalType)) {
+                        // A plugin can unload while a palette created from its types is still open.
+                        g.nodes.erase(made);
+                        added = 0U;
+                        return;
+                    }
                     made->name = ExternalNodeLabel(externalType);
                 }
             }
@@ -655,27 +665,36 @@ bool EditorAnimGraphPanel::EditNode(const std::uint32_t id, const std::function<
     });
 }
 
-void EditorAnimGraphPanel::LiveNode(const std::uint32_t id, const std::function<void(Node&)>& change) {
+void EditorAnimGraphPanel::BeginLiveEdit(const Graph& graph, const LivePlayback playback) {
+    if (!m_liveBefore.has_value() || m_liveTree != m_view.tree) {
+        m_liveBefore = graph;
+        m_liveTree = m_view.tree;
+        m_livePlayback = playback;
+    } else if (playback == LivePlayback::Hold) {
+        // Mixing a blend-position change with any generic live edit uses the safe default.
+        m_livePlayback = LivePlayback::Hold;
+    }
+}
+
+void EditorAnimGraphPanel::LiveNode(const std::uint32_t id, const std::function<void(Node&)>& change,
+                                    const LivePlayback playback) {
     Graph* graph = LiveGraph();
     if (graph == nullptr) {
         return;
     }
-    if (!m_liveBefore.has_value()) {
-        m_liveBefore = *graph;
-    }
     if (auto node = std::ranges::find(graph->nodes, id, &Node::id); node != graph->nodes.end()) {
+        BeginLiveEdit(*graph, playback);
         change(*node);
     }
 }
 
-void EditorAnimGraphPanel::LiveParameter(const std::size_t index, const float value, const int axis) {
+void EditorAnimGraphPanel::LiveParameter(const std::size_t index, const float value, const int axis,
+                                         const LivePlayback playback) {
     Graph* graph = LiveGraph();
     if (graph == nullptr || index >= graph->parameters.size()) {
         return;
     }
-    if (!m_liveBefore.has_value()) {
-        m_liveBefore = *graph;
-    }
+    BeginLiveEdit(*graph, playback);
     Scene::AnimationParameter& parameter = graph->parameters[index];
     if (axis == 0) {
         parameter.vector.x = value;
@@ -690,19 +709,21 @@ void EditorAnimGraphPanel::LiveParameter(const std::size_t index, const float va
 
 void EditorAnimGraphPanel::CommitLive() {
     Graph* graph = LiveGraph();
-    if (graph == nullptr || !m_liveBefore.has_value()) {
-        m_liveBefore.reset();
+    auto before = std::exchange(m_liveBefore, std::nullopt);
+    const Scene::Entity tree = std::exchange(m_liveTree, Scene::kInvalidEntity);
+    const auto playback = std::exchange(m_livePlayback, LivePlayback::Hold);
+    if (graph == nullptr || !before.has_value() || tree != m_view.tree) {
         return;
     }
-    // Back to where the gesture started, then the gesture's result as one undo step.
+    // Restore only authoring settings for the single undo entry; the running clip clocks stay live.
     const Graph after = *graph;
-    graph->parameters = m_liveBefore->parameters;
-    graph->nodes = m_liveBefore->nodes;
-    m_liveBefore.reset();
-    static_cast<void>(Edit([&after](Graph& g) {
+    graph->parameters = std::move(before->parameters);
+    graph->nodes = std::move(before->nodes);
+    m_sideDirty = true;
+    static_cast<void>(m_editor.EditAnimationGraph(tree, [&after](Graph& g) {
         g.parameters = after.parameters;
         g.nodes = after.nodes;
-    }));
+    }, playback == LivePlayback::KeepPlaying ? Editor::GraphEditPlayback::Preserve : Editor::GraphEditPlayback::Reset));
 }
 
 // -------------------------------------------------------------------------------------- refresh
@@ -710,11 +731,22 @@ void EditorAnimGraphPanel::CommitLive() {
 void EditorAnimGraphPanel::Refresh(const double deltaSeconds, const bool shown) {
     // The preview is the entity's animation, not a part of the panel: it keeps running with the dock closed.
     // (Started by looking at the page once; an entity whose graph page was never opened keeps its pose.)
-    if (m_graph && !m_liveBefore.has_value() && (shown || m_editor.m_animGraph.previewSkeleton != Scene::kInvalidEntity)) {
+    // The red cross only edits Blend Space coordinates: keep evaluating those values while held,
+    // but do not relax the structural-refresh guard below. Explicit Pause/Step are handled by the preview.
+    const bool mayStep = !m_liveBefore.has_value() || m_livePlayback == LivePlayback::KeepPlaying;
+    if (m_graph && mayStep && (shown || m_editor.m_animGraph.previewSkeleton != Scene::kInvalidEntity)) {
         m_editor.StepAnimationGraphPreview(deltaSeconds);
     }
     if (!shown || !m_graph) {
         return;
+    }
+    const std::uint64_t revision = Scene::AnimationExternalNodes().Revision();
+    if (revision != m_nodeLibraryRevision) {
+        m_graph->setNodeLibrary(NodeLibrary());
+        m_nodeLibraryRevision = revision;
+        // Existing External nodes may have gained or lost their setting fields too.
+        m_shown.reset();
+        m_sideDirty = true;
     }
     m_view = m_editor.SyncAnimationGraphView();
     const Graph* graph = GraphPtr();

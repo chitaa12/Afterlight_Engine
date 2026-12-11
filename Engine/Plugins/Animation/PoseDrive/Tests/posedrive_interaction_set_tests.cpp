@@ -42,17 +42,19 @@ TEST(InteractionSetTest, AGoodSetIsValidAndRoundTripsThroughJson) {
 
 TEST(InteractionSetTest, TheLibraryIsSavedWithTheSetAndCheckedForASafePath) {
     InteractionSet set = MakeSet();
-    set.library = "Animations/moves.aeanimlib";
+    set.library = "Animations/moves.asset";
     ASSERT_EQ(ValidateInteractionSet(set), "");
     InteractionSet back;
     ASSERT_TRUE(ParseInteractionSet(WriteInteractionSetJson(set), back).IsValid());
     EXPECT_EQ(back.library, set.library);
     EXPECT_EQ(WriteInteractionSetJson(MakeSet()).find("library"), std::string::npos) << "none is not written";
     EXPECT_EQ(LibraryPathProblem(""), "");
-    EXPECT_NE(LibraryPathProblem("/abs/moves.aeanimlib"), "");
-    EXPECT_NE(LibraryPathProblem("a/../moves.aeanimlib"), "");
+    EXPECT_EQ(LibraryPathProblem("Animations/moves.acast"), "");  // existing projects retain their file paths
+    EXPECT_NE(LibraryPathProblem("Animations/moves.aeanimlib"), "");
+    EXPECT_NE(LibraryPathProblem("/abs/moves.asset"), "");
+    EXPECT_NE(LibraryPathProblem("a/../moves.asset"), "");
     EXPECT_NE(LibraryPathProblem("Animations/moves.json"), "");
-    set.library = "../x.aeanimlib";
+    set.library = "../x.asset";
     EXPECT_NE(ValidateInteractionSet(set), "");
 }
 

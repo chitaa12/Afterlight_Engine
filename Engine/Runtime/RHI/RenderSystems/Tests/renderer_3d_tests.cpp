@@ -4419,6 +4419,30 @@ TEST_F(Renderer3DTest, ResizeTargets_ManyDistinctSizes_DoesNotGrowWithoutBound) 
     EXPECT_LT(renderDevice.GetLiveResourceCount(), 24U * 9U);
 }
 
+TEST_F(Renderer3DTest, ResizeTargets_WhenFullAndAllocationFails_KeepsTheCurrentFrame) {
+    // The initial target and seven more sizes fill the cache.
+    for (std::uint32_t size = 100U; size < 107U; ++size) {
+        ASSERT_TRUE(renderer3D->ResizeTargets(size, size));
+    }
+
+    // NullRenderDevice rejects overflowing texture byte counts before attempting an allocation.
+    constexpr auto tooLarge = std::numeric_limits<std::uint32_t>::max();
+    ASSERT_FALSE(renderer3D->ResizeTargets(tooLarge, tooLarge));
+    // Render immediately from the existing set, without a resize retry.
+    const Scene::Entity camera = MakeCameraEntity();
+    renderer3D->RenderFrame(entityManager, camera);
+    const auto diagnostics = renderer3D->GetLastFrameDiagnostics();
+    EXPECT_TRUE(diagnostics.mainPassRecorded);
+    EXPECT_EQ(diagnostics.renderTargetWidth, 106U);
+    EXPECT_EQ(diagnostics.renderTargetHeight, 106U);
+
+    const auto createsBeforeRetry = renderDevice.GetTextureCreateAttemptCount();
+    ASSERT_TRUE(renderer3D->ResizeTargets(106U, 106U));
+    EXPECT_EQ(renderDevice.GetTextureCreateAttemptCount(), createsBeforeRetry)
+        << "the last valid target should still be available without retrying its allocation";
+    EXPECT_TRUE(renderer3D->ResizeTargets(128U, 128U));
+}
+
 TEST_F(Renderer3DTest, ResizeTargets_AfterEviction_StillRendersCorrectly) {
     // Eviction clears sets that a later resize may ask for again. The rebuilt set must be just as
     // usable as the original - an evicted-then-recreated size that renders nothing would be a

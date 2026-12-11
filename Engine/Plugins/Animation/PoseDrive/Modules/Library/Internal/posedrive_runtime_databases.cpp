@@ -35,21 +35,22 @@ struct State final {
     std::map<std::string, std::pair<std::filesystem::path, Stamp>> loaded;
     /// Files that could not be used, and what they looked like then: said once, not at every scan.
     std::map<std::filesystem::path, Stamp> refused;
-    /// The same for the routers (`.aeposerouter`), by router id.
+    /// The same for the routers (typed `.asset` Pose Router), by router id.
     std::map<std::string, std::pair<std::filesystem::path, Stamp>> routersLoaded;
     std::map<std::filesystem::path, Stamp> routersRefused;
-    /// The same for the traversal rule sets (`.aetraversal`), by rule set id.
+    /// The same for the traversal rule sets (typed `.asset` Traversal Rules), by rule set id.
     std::map<std::string, std::pair<std::filesystem::path, Stamp>> traversalsLoaded;
     std::map<std::filesystem::path, Stamp> traversalsRefused;
-    /// The same for the environment profiles (`.aeenvironment`), by profile id.
+    /// The same for the environment profiles (typed `.asset` Environment Profile), by profile id.
     std::map<std::string, std::pair<std::filesystem::path, Stamp>> environmentsLoaded;
     std::map<std::filesystem::path, Stamp> environmentsRefused;
-    /// The same for the interaction sets (`.aeinteraction`), by set id.
+    /// The same for the interaction sets (typed `.asset` Interaction Set), by set id.
     std::map<std::string, std::pair<std::filesystem::path, Stamp>> interactionsLoaded;
     std::map<std::filesystem::path, Stamp> interactionsRefused;
-    /// The same for the takedown sets (`.aetakedown`), by set id.
-    std::map<std::string, std::pair<std::filesystem::path, Stamp>> takedownsLoaded;
-    std::map<std::filesystem::path, Stamp> takedownsRefused;
+    std::map<std::string, std::shared_ptr<const InteractionVariants>> versionedInteractions;
+    /// Legacy Interaction assets, keyed by set ID and tracked by file stamp.
+    std::map<std::string, std::pair<std::filesystem::path, Stamp>> legacyInteractionsLoaded;
+    std::map<std::filesystem::path, Stamp> legacyInteractionsRefused;
     std::chrono::steady_clock::time_point lastScan{};
     bool scanned = false;
 };
@@ -129,7 +130,7 @@ bool LoadOne(State& state, const std::filesystem::path& pddb, const std::string&
 /// Loads the project's routers the same way: by id, again only when the file changed, dropped when it went away.
 void ScanRouters(State& state, const std::string& root) {
     std::set<std::string> present;
-    for (const ae::ProjectFile& file : ae::ListFiles(".aeposerouter")) {
+    for (const ae::ProjectFile& file : ae::ListFiles(".asset")) {
         const std::filesystem::path absolute = PathFromUtf8(root) / PathFromUtf8(file.path);
         Stamp stamp;
         if (!StampOf(absolute, stamp)) {
@@ -178,7 +179,7 @@ void ScanRouters(State& state, const std::string& root) {
 /// Loads the project's traversal rule sets the same way: by id, again only when the file changed, dropped when it went away.
 void ScanTraversals(State& state, const std::string& root) {
     std::set<std::string> present;
-    for (const ae::ProjectFile& file : ae::ListFiles(".aetraversal")) {
+    for (const ae::ProjectFile& file : ae::ListFiles(".asset")) {
         const std::filesystem::path absolute = PathFromUtf8(root) / PathFromUtf8(file.path);
         Stamp stamp;
         if (!StampOf(absolute, stamp)) {
@@ -227,7 +228,7 @@ void ScanTraversals(State& state, const std::string& root) {
 /// Loads the project's environment profiles the same way.
 void ScanEnvironments(State& state, const std::string& root) {
     std::set<std::string> present;
-    for (const ae::ProjectFile& file : ae::ListFiles(".aeenvironment")) {
+    for (const ae::ProjectFile& file : ae::ListFiles(".asset")) {
         const std::filesystem::path absolute = PathFromUtf8(root) / PathFromUtf8(file.path);
         Stamp stamp;
         if (!StampOf(absolute, stamp)) {
@@ -276,7 +277,10 @@ void ScanEnvironments(State& state, const std::string& root) {
 /// Loads the project's interaction sets the same way.
 void ScanInteractions(State& state, const std::string& root) {
     std::set<std::string> present;
-    for (const ae::ProjectFile& file : ae::ListFiles(".aeinteraction")) {
+    std::map<std::string, std::shared_ptr<const InteractionVariants>> versioned;
+    auto files = ae::ListFiles(".asset");
+    std::ranges::sort(files, {}, &ae::ProjectFile::path);
+    for (const ae::ProjectFile& file : files) {
         const std::filesystem::path absolute = PathFromUtf8(root) / PathFromUtf8(file.path);
         Stamp stamp;
         if (!StampOf(absolute, stamp)) {
@@ -292,12 +296,25 @@ void ScanInteractions(State& state, const std::string& root) {
         };
         const std::optional<std::string> payload = ae::ReadAssetFile(PathToUtf8(absolute), AE_ASSET_KIND_POSE_INTERACTION);
         if (!payload) {
-            warn("it is not an interaction set file.");
+            // .asset is shared by unrelated types; a refused typed read is expected for those files.
             continue;
         }
         InteractionSet set;
-        if (const InteractionResult parsed = ParseInteractionSet(*payload, set); !parsed.IsValid()) {
-            warn(parsed.field.empty() ? parsed.message : parsed.field + ": " + parsed.message);
+        if (!ParseInteractionSet(*payload, set).IsValid()) {
+            InteractionVariants asset;
+            const auto parsed = ParseInteractionVariants(*payload, asset);
+            if (!parsed.IsValid()) {
+                warn(parsed.field.empty() ? parsed.message : parsed.field + ": " + parsed.message);
+                continue;
+            }
+            const std::string id = asset.id;
+            if (!versioned.contains(id)) {
+                versioned.emplace(id, std::make_shared<const InteractionVariants>(std::move(asset)));
+            } else {
+                // Select the first path on every scan, even after a file is removed.
+                ae::Plugin::Log(AE_LOG_WARNING, "PoseDrive", "Duplicate Interaction asset id: " + id);
+            }
+            state.interactionsRefused.erase(absolute);
             continue;
         }
         present.insert(set.id);
@@ -312,6 +329,7 @@ void ScanInteractions(State& state, const std::string& root) {
         state.interactionsRefused.erase(absolute);
         state.interactionsLoaded[set.id] = {absolute, stamp};
     }
+    state.versionedInteractions = std::move(versioned);
     for (auto it = state.interactionsLoaded.begin(); it != state.interactionsLoaded.end();) {
         if (present.contains(it->first)) {
             ++it;
@@ -322,26 +340,26 @@ void ScanInteractions(State& state, const std::string& root) {
     }
 }
 
-/// Loads the project's takedown sets the same way.
-void ScanTakedowns(State& state, const std::string& root) {
+/// Loads the project's legacy Interaction sets the same way.
+void ScanLegacyInteractions(State& state, const std::string& root) {
     std::set<std::string> present;
-    for (const ae::ProjectFile& file : ae::ListFiles(".aetakedown")) {
+    for (const ae::ProjectFile& file : ae::ListFiles(".asset")) {
         const std::filesystem::path absolute = PathFromUtf8(root) / PathFromUtf8(file.path);
         Stamp stamp;
         if (!StampOf(absolute, stamp)) {
             continue;
         }
-        const auto refused = state.takedownsRefused.find(absolute);
-        if (refused != state.takedownsRefused.end() && refused->second == stamp) {
+        const auto refused = state.legacyInteractionsRefused.find(absolute);
+        if (refused != state.legacyInteractionsRefused.end() && refused->second == stamp) {
             continue;
         }
         const auto warn = [&](const std::string& why) {
-            ae::Plugin::Log(AE_LOG_WARNING, "PoseDrive", "The takedown set " + PathToUtf8(absolute.filename()) + " was not loaded: " + why);
-            state.takedownsRefused[absolute] = stamp;
+            ae::Plugin::Log(AE_LOG_WARNING, "PoseDrive", "The legacy Interaction set " + PathToUtf8(absolute.filename()) + " was not loaded: " + why);
+            state.legacyInteractionsRefused[absolute] = stamp;
         };
         const std::optional<std::string> payload = ae::ReadAssetFile(PathToUtf8(absolute), AE_ASSET_KIND_POSE_TAKEDOWN);
         if (!payload) {
-            warn("it is not a takedown set file.");
+            warn("it is not a legacy Interaction set file.");
             continue;
         }
         TakedownSet set;
@@ -350,23 +368,23 @@ void ScanTakedowns(State& state, const std::string& root) {
             continue;
         }
         present.insert(set.id);
-        const auto known = state.takedownsLoaded.find(set.id);
-        if (known != state.takedownsLoaded.end() && known->second.first == absolute && known->second.second == stamp) {
+        const auto known = state.legacyInteractionsLoaded.find(set.id);
+        if (known != state.legacyInteractionsLoaded.end() && known->second.first == absolute && known->second.second == stamp) {
             continue;
         }
-        if (std::string problem = LoadedTakedowns()->Set(set); !problem.empty()) {
+        if (std::string problem = LoadedLegacyInteractions()->Set(set); !problem.empty()) {
             warn(problem);
             continue;
         }
-        state.takedownsRefused.erase(absolute);
-        state.takedownsLoaded[set.id] = {absolute, stamp};
+        state.legacyInteractionsRefused.erase(absolute);
+        state.legacyInteractionsLoaded[set.id] = {absolute, stamp};
     }
-    for (auto it = state.takedownsLoaded.begin(); it != state.takedownsLoaded.end();) {
+    for (auto it = state.legacyInteractionsLoaded.begin(); it != state.legacyInteractionsLoaded.end();) {
         if (present.contains(it->first)) {
             ++it;
         } else {
-            LoadedTakedowns()->Remove(it->first);
-            it = state.takedownsLoaded.erase(it);
+            LoadedLegacyInteractions()->Remove(it->first);
+            it = state.legacyInteractionsLoaded.erase(it);
         }
     }
 }
@@ -376,7 +394,7 @@ std::size_t Scan(State& state) {
     state.lastScan = std::chrono::steady_clock::now();
     const std::string root = ae::ContentRoot();
     std::set<std::string> present;
-    for (const ae::ProjectFile& file : ae::ListFiles(".aeposedb")) {
+    for (const ae::ProjectFile& file : ae::ListFiles(".asset")) {
         const std::filesystem::path absolute = PathFromUtf8(root) / PathFromUtf8(file.path);
         const std::optional<std::string> payload = ae::ReadAssetFile(PathToUtf8(absolute), kPoseDatabaseKind);
         PoseDatabaseFile asset;
@@ -418,7 +436,7 @@ std::size_t Scan(State& state) {
     ScanTraversals(state, root);
     ScanEnvironments(state, root);
     ScanInteractions(state, root);
-    ScanTakedowns(state, root);
+    ScanLegacyInteractions(state, root);
     return state.loaded.size();
 }
 
@@ -428,6 +446,14 @@ std::size_t LoadProjectDatabases() {
     State& state = Shared();
     std::scoped_lock lock(state.mutex);
     return Scan(state);
+}
+
+void RefreshProjectDatabasesIfStale() {
+    State& state = Shared();
+    std::scoped_lock lock(state.mutex);
+    if (!state.scanned || std::chrono::steady_clock::now() - state.lastScan >= std::chrono::seconds(1)) {
+        static_cast<void>(Scan(state));
+    }
 }
 
 bool LoadProjectDatabaseIfMissing(const std::string& databaseId) {
@@ -441,6 +467,47 @@ bool LoadProjectDatabaseIfMissing(const std::string& databaseId) {
     }
     static_cast<void>(Scan(state));
     return LoadedDatabases()->Find(databaseId) != nullptr;
+}
+
+std::shared_ptr<const InteractionVariants> FindProjectInteractionVariants(const std::string& id) {
+    State& state = Shared();
+    std::scoped_lock lock(state.mutex);
+    const auto it = state.versionedInteractions.find(id);
+    return it == state.versionedInteractions.end() ? nullptr : it->second;
+}
+
+std::vector<std::string> ProjectInteractionVariantAssetIds() {
+    State& state = Shared();
+    std::scoped_lock lock(state.mutex);
+    std::vector<std::string> ids;
+    ids.reserve(state.versionedInteractions.size());
+    for (const auto& entry : state.versionedInteractions) {
+        ids.push_back(entry.first);
+    }
+    return ids;
+}
+
+std::shared_ptr<const TakedownSet> FindProjectDirectedSet(const std::string& id) {
+    const auto canonical = FindProjectInteractionVariants(id);
+    return ResolveDirectedInteractionAsset(canonical.get(), canonical ? nullptr : LoadedLegacyInteractions()->Find(id));
+}
+
+std::vector<std::string> ProjectDirectedSetIds() {
+    State& state = Shared();
+    std::scoped_lock lock(state.mutex);
+    std::vector<std::string> ids;
+    for (const auto& [id, asset] : state.versionedInteractions) {
+        if (std::ranges::any_of(asset->variants, [](const auto& variant) { return variant.directed.has_value(); })) {
+            ids.push_back(id);
+        }
+    }
+    for (const auto& legacy : LoadedLegacyInteractions()->All()) {
+        if (!state.versionedInteractions.contains(legacy->id)) {
+            ids.push_back(legacy->id);
+        }
+    }
+    std::ranges::sort(ids);
+    return ids;
 }
 
 void UnloadProjectDatabases() {
@@ -470,12 +537,13 @@ void UnloadProjectDatabases() {
         LoadedInteractions()->Remove(entry.first);
     }
     state.interactionsLoaded.clear();
+    state.versionedInteractions.clear();
     state.interactionsRefused.clear();
-    for (const auto& entry : state.takedownsLoaded) {
-        LoadedTakedowns()->Remove(entry.first);
+    for (const auto& entry : state.legacyInteractionsLoaded) {
+        LoadedLegacyInteractions()->Remove(entry.first);
     }
-    state.takedownsLoaded.clear();
-    state.takedownsRefused.clear();
+    state.legacyInteractionsLoaded.clear();
+    state.legacyInteractionsRefused.clear();
     state.scanned = false;
 }
 

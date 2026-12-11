@@ -13,12 +13,20 @@ bool AnimationExternalNodeRegistry::Register(std::shared_ptr<const IAnimationExt
         return false;
     }
     std::lock_guard lock(m_mutex);
-    return m_types.emplace(std::string{type->TypeName()}, std::move(type)).second;
+    if (!m_types.emplace(std::string{type->TypeName()}, std::move(type)).second) {
+        return false;
+    }
+    ++m_revision;
+    return true;
 }
 
 bool AnimationExternalNodeRegistry::Unregister(const std::string_view typeName) {
     std::lock_guard lock(m_mutex);
-    return m_types.erase(std::string{typeName}) > 0U;
+    if (m_types.erase(std::string{typeName}) == 0U) {
+        return false;
+    }
+    ++m_revision;
+    return true;
 }
 
 std::shared_ptr<const IAnimationExternalNodeType> AnimationExternalNodeRegistry::Find(const std::string_view typeName) const {
@@ -135,6 +143,7 @@ std::vector<AnimationExternalField> ParseAnimationExternalFields(const std::stri
 }
 
 std::string AnimationExternalDisplayName(const std::string_view typeName) {
+    if (typeName == "posedrive.takedown_role") return "Legacy Interaction Role"; // Keep the serialized name.
     const std::size_t dot = typeName.rfind('.');
     std::string name{dot == std::string_view::npos ? typeName : typeName.substr(dot + 1U)};
     if (name.empty()) {
@@ -223,7 +232,7 @@ bool InitializeAnimationExternalNode(AnimationGraphNode& node, const std::string
     node.kind = AnimationGraphNodeKind::External;
     node.externalType = std::string{typeName};
     node.externalParameters.clear();
-    // Fields can depend on the settings set so far (the rows of a takedown follow the takedown), so each is set in turn
+    // Fields can depend on the settings set so far (for example, roles can depend on the selected interaction), so each is set in turn
     // and the description asked for again.
     for (std::size_t round = 0U; round < kMaximumAnimationExternalParameters; ++round) {
         const std::vector<AnimationExternalField> fields = DescribeAnimationExternalNode(node);

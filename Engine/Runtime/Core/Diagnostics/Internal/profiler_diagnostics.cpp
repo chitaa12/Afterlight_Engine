@@ -276,6 +276,9 @@ DiagnosticCaptureResult ProfilerCapture::Begin(
 
     m_limits = limits;
     m_bundle = DiagnosticCaptureBundle{};
+    m_latestFrameSpanIndices.clear();
+    m_indexedSpanCount = 0U;
+    m_latestIndexedFrame = 0U;
     m_bundle.sessionId = sessionId;
     m_bundle.beginTimestampNanoseconds = beginTimestampNanoseconds;
     m_nextBreadcrumbSequence = 0U;
@@ -491,6 +494,9 @@ DiagnosticCaptureStopResult ProfilerCapture::End(
     m_bundle.endTimestampNanoseconds = endTimestampNanoseconds;
     DiagnosticCaptureBundle completedBundle = std::move(m_bundle);
     m_bundle = DiagnosticCaptureBundle{};
+    m_latestFrameSpanIndices.clear();
+    m_indexedSpanCount = 0U;
+    m_latestIndexedFrame = 0U;
     m_active = false;
     m_nextBreadcrumbSequence = 0U;
     return DiagnosticCaptureStopResult{DiagnosticCaptureCode::Accepted,
@@ -501,6 +507,31 @@ DiagnosticCaptureBundle ProfilerCapture::Snapshot() const {
     std::lock_guard<std::mutex> lock(m_mutex);
     DrainThreadRingsLocked();
     return m_bundle;
+}
+
+std::vector<DiagnosticSpan> ProfilerCapture::SnapshotLatestFrameSpans() const {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!m_active) {
+        return {};
+    }
+    DrainThreadRingsLocked();
+    for (; m_indexedSpanCount < m_bundle.spans.size(); ++m_indexedSpanCount) {
+        const std::uint64_t frame = m_bundle.spans[m_indexedSpanCount].frameNumber;
+        if (frame > m_latestIndexedFrame) {
+            m_latestIndexedFrame = frame;
+            m_latestFrameSpanIndices.clear();
+        }
+        if (frame == m_latestIndexedFrame) {
+            m_latestFrameSpanIndices.push_back(m_indexedSpanCount);
+        }
+    }
+
+    std::vector<DiagnosticSpan> result;
+    result.reserve(m_latestFrameSpanIndices.size());
+    for (const std::size_t index : m_latestFrameSpanIndices) {
+        result.push_back(m_bundle.spans[index]);
+    }
+    return result;
 }
 
 } // namespace AE::Core

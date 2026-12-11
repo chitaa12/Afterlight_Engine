@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <unordered_map>
 #include <utility>
 
 #include "camera_preview_viewport.h"
@@ -28,7 +29,8 @@ struct EditorViewportHost::Impl final {
     std::unique_ptr<WidgetPreviewViewport> widgetPreview;
     std::unique_ptr<RetargetViewport> retarget;
     std::unique_ptr<MontageViewport> montage;
-    std::unique_ptr<MontageViewport> studio;
+    // Each plugin preview owns a scene. Switching between them must not reset its orbit.
+    std::unordered_map<const Core::EngineServices*, std::unique_ptr<MontageViewport>> studios;
     std::unique_ptr<VfxViewport> vfx;
 };
 
@@ -118,11 +120,11 @@ void EditorViewportHost::BindToEditor(Editor::Editor& editor) {
     viewports.studio = [impl](const Math::Vector2& availableSize, Math::Vector2& outUsedSize,
                               const Editor::Editor::ViewportOverlayState& overlayState) -> std::uint64_t {
         Core::EngineServices& services = impl->editor.GetActiveServices();
-        if (impl->studio == nullptr || impl->studio->Services() != &services) {
-            impl->studio.reset();
-            impl->studio = std::make_unique<MontageViewport>(impl->editor, services);
+        auto& studio = impl->studios[&services];
+        if (studio == nullptr) {
+            studio = std::make_unique<MontageViewport>(impl->editor, services, /*directOrbit=*/true);
         }
-        return impl->studio->Render(availableSize, outUsedSize, overlayState);
+        return studio->Render(availableSize, outUsedSize, overlayState);
     };
 
     editor.SetEditorViewports(std::move(viewports));
@@ -145,7 +147,7 @@ void EditorViewportHost::ForgetServices(const Core::EngineServices& services) {
     forget(m_impl->retarget);
     forget(m_impl->montage);
     forget(m_impl->vfx);
-    forget(m_impl->studio);
+    m_impl->studios.erase(&services);
 }
 
 } // namespace AE::App::Viewports

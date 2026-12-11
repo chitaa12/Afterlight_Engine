@@ -5,178 +5,178 @@
 	"hipsHeight": 0.9515768205791753,
 	"bones": [
 		{
-			"name": "Root",
+			"name": "AE_Root_CE",
 			"parent": "",
 			"kind": "root",
 			"position": [
-				0.0,
-				0.0,
-				0.0
+				0,
+				0,
+				0
 			],
 			"rotation": [
 				-0.7071068286895752,
-				0.0,
-				0.0,
+				0,
+				0,
 				0.7071068286895752
 			]
 		},
 		{
-			"name": "Hips",
-			"parent": "Root",
+			"name": "AE_Hips_CE",
+			"parent": "AE_Root_CE",
 			"kind": "body",
-			"aim": "Spine1",
+			"aim": "AE_Spine1_CE",
 			"position": [
 				-3.431499834557591e-19,
 				-0.022808379103410492,
 				0.9616262516577728
 			],
 			"rotation": [
-				0.0,
+				0,
 				-0.7071067811865475,
-				0.0,
+				0,
 				0.7071067811865475
 			]
 		},
 		{
-			"name": "Spine1",
-			"parent": "Hips",
+			"name": "AE_Spine1_CE",
+			"parent": "AE_Hips_CE",
 			"kind": "body",
-			"aim": "Spine2",
+			"aim": "AE_Spine2_CE",
 			"position": [
 				0.036770482751563166,
-				-9.880878046319985e-09,
-				9.880878039381091e-09
+				-9.880878046319985e-9,
+				9.880878039381091e-9
 			],
 			"rotation": [
-				8.940696711866508e-08,
-				-7.45058059322209e-08,
-				-7.45058059322209e-08,
+				8.940696711866508e-8,
+				-7.45058059322209e-8,
+				-7.45058059322209e-8,
 				0.9999999999999905
 			]
 		},
 		{
-			"name": "Spine2",
-			"parent": "Spine1",
+			"name": "AE_Spine2_CE",
+			"parent": "AE_Spine1_CE",
 			"kind": "body",
-			"aim": "Spine3",
+			"aim": "AE_Spine3_CE",
 			"position": [
 				0.06795076207456141,
-				-3.3584005437736764e-09,
-				1.080898769101335e-08
+				-3.3584005437736764e-9,
+				1.080898769101335e-8
 			],
 			"rotation": [
-				-1.4901159410087464e-08,
-				1.1920927528069971e-07,
-				1.1920927533621085e-07,
+				-1.4901159410087464e-8,
+				1.1920927528069971e-7,
+				1.1920927533621085e-7,
 				0.9999999999999858
 			]
 		},
 		{
-			"name": "Spine3",
-			"parent": "Spine2",
+			"name": "AE_Spine3_CE",
+			"parent": "AE_Spine2_CE",
 			"kind": "body",
-			"aim": "Spine4",
+			"aim": "AE_Spine4_CE",
 			"position": [
 				0.07238236234473294,
-				-1.945041749884524e-08,
-				2.690100874697121e-08
+				-1.945041749884524e-8,
+				2.690100874697121e-8
 			],
 			"rotation": [
 				-5.551113631442464e-17,
-				-5.960465187895123e-08,
-				-3.7252908669875637e-07,
+				-5.960465187895123e-8,
+				-3.7252908669875637e-7,
 				0.999999999999929
 			]
 		},
 		{
-			"name": "Spine4",
-			"parent": "Spine3",
+			"name": "AE_Spine4_CE",
+			"parent": "AE_Spine3_CE",
 			"kind": "body",
-			"aim": "Spine5",
+			"aim": "AE_Spine5_CE",
 			"position": [
 				0.08523887506550973,
-				1.4347719276552873e-08,
-				2.2905202137768477e-08
+				1.4347719276552873e-8,
+				2.2905202137768477e-8
 			],
 			"rotation": [
-				3.889202616799501e-06,
-				-7.450579885396987e-08,
-				3.278255177885354e-07,
+				0.000003889202616799501,
+				-7.450579885396987e-8,
+				3.278255177885354e-7,
 				0.9999999999923805
 			]
 		},
 		{
-			"name": "Spine5",
-			"parent": "Spine4",
+			"name": "AE_Spine5_CE",
+			"parent": "AE_Spine4_CE",
 			"kind": "body",
-			"aim": "Neck1",
+			"aim": "AE_Neck1_CE",
 			"position": [
 				0.19439800101059873,
-				-2.2438428504134578e-08,
-				2.9889429264962075e-08
+				-2.2438428504134578e-8,
+				2.9889429264962075e-8
 			],
 			"rotation": [
-				-3.919005848745374e-06,
-				1.7881396276592102e-07,
-				0.0,
+				-0.000003919005848745374,
+				1.7881396276592102e-7,
+				0,
 				0.9999999999923048
 			]
 		},
 		{
-			"name": "Neck1",
-			"parent": "Spine5",
+			"name": "AE_Neck1_CE",
+			"parent": "AE_Spine5_CE",
 			"kind": "body",
-			"aim": "Neck2",
+			"aim": "AE_Neck2_CE",
 			"position": [
 				0.11887772065424126,
-				-3.939878225056592e-08,
-				5.4299958328341e-08
+				-3.939878225056592e-8,
+				5.4299958328341e-8
 			],
 			"rotation": [
-				2.980232242747935e-08,
-				-2.9802322371968217e-08,
-				3.5762786868566317e-07,
+				2.980232242747935e-8,
+				-2.9802322371968217e-8,
+				3.5762786868566317e-7,
 				0.9999999999999352
 			]
 		},
 		{
-			"name": "Neck2",
-			"parent": "Neck1",
+			"name": "AE_Neck2_CE",
+			"parent": "AE_Neck1_CE",
 			"kind": "body",
-			"aim": "Head",
+			"aim": "AE_Head_CE",
 			"position": [
 				0.05110242729347042,
-				-5.098662565067302e-08,
-				1.9321644461472998e-08
+				-5.098662565067302e-8,
+				1.9321644461472998e-8
 			],
 			"rotation": [
-				-7.748603820316375e-07,
-				2.3841857919768e-07,
-				-3.7252902981596376e-07,
+				-7.748603820316375e-7,
+				2.3841857919768e-7,
+				-3.7252902981596376e-7,
 				0.9999999999996021
 			]
 		},
 		{
-			"name": "Head",
-			"parent": "Neck2",
+			"name": "AE_Head_CE",
+			"parent": "AE_Neck2_CE",
 			"kind": "body",
 			"position": [
 				0.04912975090973871,
-				-1.6928894557011187e-08,
-				4.114328213192242e-08
+				-1.6928894557011187e-8,
+				4.114328213192242e-8
 			],
 			"rotation": [
-				8.791683968124862e-07,
-				-2.5331971185072623e-07,
+				8.791683968124862e-7,
+				-2.5331971185072623e-7,
 				-5.5511136312645786e-17,
 				0.9999999999995814
 			]
 		},
 		{
-			"name": "Clavicle_L",
-			"parent": "Spine5",
+			"name": "AE_Clavicle_LE",
+			"parent": "AE_Spine5_CE",
 			"kind": "body",
-			"aim": "UpperArm_L",
+			"aim": "AE_UpperArm_LE",
 			"position": [
 				0.055162578748265655,
 				0.013147670356036124,
@@ -190,14 +190,14 @@
 			]
 		},
 		{
-			"name": "UpperArm_L",
-			"parent": "Clavicle_L",
+			"name": "AE_UpperArm_LE",
+			"parent": "AE_Clavicle_LE",
 			"kind": "body",
-			"aim": "ForeArm_L",
+			"aim": "AE_ForeArm_LE",
 			"position": [
 				0.17809520787350533,
-				4.36944957663693e-08,
-				1.0780155331249763e-07
+				4.36944957663693e-8,
+				1.0780155331249763e-7
 			],
 			"rotation": [
 				-0.06818400250693947,
@@ -207,14 +207,14 @@
 			]
 		},
 		{
-			"name": "ForeArm_L",
-			"parent": "UpperArm_L",
+			"name": "AE_ForeArm_LE",
+			"parent": "AE_UpperArm_LE",
 			"kind": "body",
-			"aim": "Hand_L",
+			"aim": "AE_Hand_LE",
 			"position": [
 				0.2777115114892291,
-				-3.5422419414343764e-08,
-				-9.138965996469128e-08
+				-3.5422419414343764e-8,
+				-9.138965996469128e-8
 			],
 			"rotation": [
 				-0.14692400155171886,
@@ -224,13 +224,13 @@
 			]
 		},
 		{
-			"name": "ForeArmTwist2_L",
-			"parent": "ForeArm_L",
+			"name": "AEH_ForeArmTwist2_LE",
+			"parent": "AE_ForeArm_LE",
 			"kind": "twist",
 			"position": [
 				0.0908368864194051,
-				6.326421334024168e-08,
-				-1.2270484287674188e-07
+				6.326421334024168e-8,
+				-1.2270484287674188e-7
 			],
 			"rotation": [
 				0.01147746283709646,
@@ -240,13 +240,13 @@
 			]
 		},
 		{
-			"name": "ForeArmTwist1_L",
-			"parent": "ForeArm_L",
+			"name": "AEH_ForeArmTwist1_LE",
+			"parent": "AE_ForeArm_LE",
 			"kind": "twist",
 			"position": [
 				0.18167389204808398,
-				8.182495855879601e-08,
-				-1.2247503665407944e-07
+				8.182495855879601e-8,
+				-1.2247503665407944e-7
 			],
 			"rotation": [
 				0.011477537367955346,
@@ -256,13 +256,13 @@
 			]
 		},
 		{
-			"name": "ForeArmCorrectiveRoot_L",
-			"parent": "ForeArm_L",
+			"name": "AEH_ForeArmCorrectiveRoot_LE",
+			"parent": "AE_ForeArm_LE",
 			"kind": "corrective",
 			"position": [
-				0.0,
-				0.0,
-				0.0
+				0,
+				0,
+				0
 			],
 			"rotation": [
 				0.011752046835203565,
@@ -273,8 +273,8 @@
 			"optional": true
 		},
 		{
-			"name": "ForeArmInner_L",
-			"parent": "ForeArmCorrectiveRoot_L",
+			"name": "AEH_ForeArmInner_LE",
+			"parent": "AEH_ForeArmCorrectiveRoot_LE",
 			"kind": "corrective",
 			"position": [
 				0.007171812825020794,
@@ -283,15 +283,15 @@
 			],
 			"rotation": [
 				0.9999999999999931,
-				-6.70552254451506e-08,
-				-8.940696716768226e-08,
-				-3.725290307905282e-08
+				-6.70552254451506e-8,
+				-8.940696716768226e-8,
+				-3.725290307905282e-8
 			],
 			"optional": true
 		},
 		{
-			"name": "ForeArmOuter_L",
-			"parent": "ForeArmCorrectiveRoot_L",
+			"name": "AEH_ForeArmOuter_LE",
+			"parent": "AEH_ForeArmCorrectiveRoot_LE",
 			"kind": "corrective",
 			"position": [
 				0.005839453182725083,
@@ -299,16 +299,16 @@
 				0.02721262121502711
 			],
 			"rotation": [
-				3.725290307905282e-08,
-				8.940696716768226e-08,
-				-6.70552254451506e-08,
+				3.725290307905282e-8,
+				8.940696716768226e-8,
+				-6.70552254451506e-8,
 				0.9999999999999931
 			],
 			"optional": true
 		},
 		{
-			"name": "ForeArmFront_L",
-			"parent": "ForeArmCorrectiveRoot_L",
+			"name": "AEH_ForeArmFront_LE",
+			"parent": "AEH_ForeArmCorrectiveRoot_LE",
 			"kind": "corrective",
 			"position": [
 				0.016934695306984937,
@@ -317,15 +317,15 @@
 			],
 			"rotation": [
 				0.7071067513842171,
-				9.499488603031569e-08,
-				-1.1920927243595972e-07,
+				9.499488603031569e-8,
+				-1.1920927243595972e-7,
 				0.7071068109888605
 			],
 			"optional": true
 		},
 		{
-			"name": "ForeArmBack_L",
-			"parent": "ForeArmCorrectiveRoot_L",
+			"name": "AEH_ForeArmBack_LE",
+			"parent": "AEH_ForeArmCorrectiveRoot_LE",
 			"kind": "corrective",
 			"position": [
 				0.006623454136972287,
@@ -334,21 +334,21 @@
 			],
 			"rotation": [
 				-0.707106810988862,
-				1.1920928653578615e-07,
-				6.519257846843996e-08,
+				1.1920928653578615e-7,
+				6.519257846843996e-8,
 				0.7071067513842187
 			],
 			"optional": true
 		},
 		{
-			"name": "Hand_L",
-			"parent": "ForeArm_L",
+			"name": "AE_Hand_LE",
+			"parent": "AE_ForeArm_LE",
 			"kind": "body",
-			"aim": "MiddleMetacarpal_L",
+			"aim": "AE_MiddleMetacarpal_LE",
 			"position": [
 				0.2725107784674648,
-				5.568208891193471e-08,
-				-2.4331723441628483e-07
+				5.568208891193471e-8,
+				-2.4331723441628483e-7
 			],
 			"rotation": [
 				-0.556513448371352,
@@ -358,8 +358,8 @@
 			]
 		},
 		{
-			"name": "WristInner_L",
-			"parent": "Hand_L",
+			"name": "AEH_WristInner_LE",
+			"parent": "AE_Hand_LE",
 			"kind": "corrective",
 			"position": [
 				-0.007035710844241988,
@@ -375,8 +375,8 @@
 			"optional": true
 		},
 		{
-			"name": "WristOuter_L",
-			"parent": "Hand_L",
+			"name": "AEH_WristOuter_LE",
+			"parent": "AE_Hand_LE",
 			"kind": "corrective",
 			"position": [
 				0.00019637847514240858,
@@ -392,10 +392,10 @@
 			"optional": true
 		},
 		{
-			"name": "IndexMetacarpal_L",
-			"parent": "Hand_L",
+			"name": "AE_IndexMetacarpal_LE",
+			"parent": "AE_Hand_LE",
 			"kind": "finger",
-			"aim": "Index1_L",
+			"aim": "AE_Index1_LE",
 			"position": [
 				0.034445095204739956,
 				-0.003846810059242916,
@@ -409,10 +409,10 @@
 			]
 		},
 		{
-			"name": "Index1_L",
-			"parent": "IndexMetacarpal_L",
+			"name": "AE_Index1_LE",
+			"parent": "AE_IndexMetacarpal_LE",
 			"kind": "finger",
-			"aim": "Index2_L",
+			"aim": "AE_Index2_LE",
 			"position": [
 				0.058771164584801056,
 				0.00043195510265020207,
@@ -426,43 +426,43 @@
 			]
 		},
 		{
-			"name": "Index2_L",
-			"parent": "Index1_L",
+			"name": "AE_Index2_LE",
+			"parent": "AE_Index1_LE",
 			"kind": "finger",
-			"aim": "Index3_L",
+			"aim": "AE_Index3_LE",
 			"position": [
 				0.04079984602941982,
-				-3.3208522137034846e-08,
-				-1.4502562235146899e-07
+				-3.3208522137034846e-8,
+				-1.4502562235146899e-7
 			],
 			"rotation": [
-				-3.539025779467088e-08,
-				2.112239599175938e-06,
-				-1.936685293890523e-06,
+				-3.539025779467088e-8,
+				0.000002112239599175938,
+				-0.000001936685293890523,
 				0.9999999999958933
 			]
 		},
 		{
-			"name": "Index3_L",
-			"parent": "Index2_L",
+			"name": "AE_Index3_LE",
+			"parent": "AE_Index2_LE",
 			"kind": "finger",
 			"position": [
 				0.025950069585276077,
-				2.6266798892199406e-08,
-				3.473341617793446e-08
+				2.6266798892199406e-8,
+				3.473341617793446e-8
 			],
 			"rotation": [
-				-2.0489095050531232e-08,
-				1.005828244294886e-07,
+				-2.0489095050531232e-8,
+				1.005828244294886e-7,
 				0.10900925918021928,
 				0.994040734282539
 			]
 		},
 		{
-			"name": "MiddleMetacarpal_L",
-			"parent": "Hand_L",
+			"name": "AE_MiddleMetacarpal_LE",
+			"parent": "AE_Hand_LE",
 			"kind": "finger",
-			"aim": "Middle1_L",
+			"aim": "AE_Middle1_LE",
 			"position": [
 				0.03375847612889722,
 				-0.007535754961520832,
@@ -476,60 +476,60 @@
 			]
 		},
 		{
-			"name": "Middle1_L",
-			"parent": "MiddleMetacarpal_L",
+			"name": "AE_Middle1_LE",
+			"parent": "AE_MiddleMetacarpal_LE",
 			"kind": "finger",
-			"aim": "Middle2_L",
+			"aim": "AE_Middle2_LE",
 			"position": [
 				0.06098198284964666,
-				1.5449125712052592e-07,
-				-1.1227113116268894e-07
+				1.5449125712052592e-7,
+				-1.1227113116268894e-7
 			],
 			"rotation": [
-				-8.8475651681035e-08,
-				9.79751462295799e-07,
-				1.0982622598711502e-06,
+				-8.8475651681035e-8,
+				9.79751462295799e-7,
+				0.0000010982622598711502,
 				0.9999999999989131
 			]
 		},
 		{
-			"name": "Middle2_L",
-			"parent": "Middle1_L",
+			"name": "AE_Middle2_LE",
+			"parent": "AE_Middle1_LE",
 			"kind": "finger",
-			"aim": "Middle3_L",
+			"aim": "AE_Middle3_LE",
 			"position": [
 				0.05168996787845896,
-				1.3301916797214819e-08,
-				2.6689281944214382e-08
+				1.3301916797214819e-8,
+				2.6689281944214382e-8
 			],
 			"rotation": [
-				-1.9837167996215536e-07,
-				-1.5534458271510356e-06,
-				-1.0837101172961393e-06,
+				-1.9837167996215536e-7,
+				-0.0000015534458271510356,
+				-0.0000010837101172961393,
 				0.9999999999981866
 			]
 		},
 		{
-			"name": "Middle3_L",
-			"parent": "Middle2_L",
+			"name": "AE_Middle3_LE",
+			"parent": "AE_Middle2_LE",
 			"kind": "finger",
 			"position": [
 				0.02474009766175903,
-				-2.399305184044853e-08,
-				-4.520642460023594e-08
+				-2.399305184044853e-8,
+				-4.520642460023594e-8
 			],
 			"rotation": [
-				1.1920929955146606e-07,
-				8.195639076842557e-08,
+				1.1920929955146606e-7,
+				8.195639076842557e-8,
 				0.08715589776882192,
 				0.9961946845291284
 			]
 		},
 		{
-			"name": "Thumb1_L",
-			"parent": "Hand_L",
+			"name": "AE_Thumb1_LE",
+			"parent": "AE_Hand_LE",
 			"kind": "finger",
-			"aim": "Thumb2_L",
+			"aim": "AE_Thumb2_LE",
 			"position": [
 				0.019924616992341958,
 				0.013566184585215333,
@@ -543,43 +543,43 @@
 			]
 		},
 		{
-			"name": "Thumb2_L",
-			"parent": "Thumb1_L",
+			"name": "AE_Thumb2_LE",
+			"parent": "AE_Thumb1_LE",
 			"kind": "finger",
-			"aim": "Thumb3_L",
+			"aim": "AE_Thumb3_LE",
 			"position": [
 				0.04378005076313452,
-				-1.2555312068479596e-07,
-				-6.621190080241535e-08
+				-1.2555312068479596e-7,
+				-6.621190080241535e-8
 			],
 			"rotation": [
 				0.0342719966721814,
-				-1.4007090467490583e-06,
-				-1.788139126565664e-06,
+				-0.0000014007090467490583,
+				-0.000001788139126565664,
 				0.9994125425663531
 			]
 		},
 		{
-			"name": "Thumb3_L",
-			"parent": "Thumb2_L",
+			"name": "AE_Thumb3_LE",
+			"parent": "AE_Thumb2_LE",
 			"kind": "finger",
 			"position": [
 				0.030860101044024982,
-				3.3295597032939606e-08,
-				-1.4894158473915953e-07
+				3.3295597032939606e-8,
+				-1.4894158473915953e-7
 			],
 			"rotation": [
-				1.04308126540139e-07,
+				1.04308126540139e-7,
 				-5.551111629830569e-17,
 				0.08715568334326307,
 				0.9961947032889494
 			]
 		},
 		{
-			"name": "PinkyMetacarpal_L",
-			"parent": "Hand_L",
+			"name": "AE_PinkyMetacarpal_LE",
+			"parent": "AE_Hand_LE",
 			"kind": "finger",
-			"aim": "Pinky1_L",
+			"aim": "AE_Pinky1_LE",
 			"position": [
 				0.033143909834531415,
 				-0.0030590458138177803,
@@ -593,10 +593,10 @@
 			]
 		},
 		{
-			"name": "Pinky1_L",
-			"parent": "PinkyMetacarpal_L",
+			"name": "AE_Pinky1_LE",
+			"parent": "AE_PinkyMetacarpal_LE",
 			"kind": "finger",
-			"aim": "Pinky2_L",
+			"aim": "AE_Pinky2_LE",
 			"position": [
 				0.049575951757330004,
 				-0.001431049886182749,
@@ -610,43 +610,43 @@
 			]
 		},
 		{
-			"name": "Pinky2_L",
-			"parent": "Pinky1_L",
+			"name": "AE_Pinky2_LE",
+			"parent": "AE_Pinky1_LE",
 			"kind": "finger",
-			"aim": "Pinky3_L",
+			"aim": "AE_Pinky3_LE",
 			"position": [
 				0.03815979883541948,
-				6.306341854972475e-08,
-				-5.091181084354579e-08
+				6.306341854972475e-8,
+				-5.091181084354579e-8
 			],
 			"rotation": [
-				5.215407130955628e-08,
-				1.087784880851567e-06,
-				-1.0796358084380663e-06,
+				5.215407130955628e-8,
+				0.000001087784880851567,
+				-0.0000010796358084380663,
 				0.9999999999988243
 			]
 		},
 		{
-			"name": "Pinky3_L",
-			"parent": "Pinky2_L",
+			"name": "AE_Pinky3_LE",
+			"parent": "AE_Pinky2_LE",
 			"kind": "finger",
 			"position": [
 				0.020399968113089913,
-				1.6047407099331612e-08,
-				4.486983662226052e-08
+				1.6047407099331612e-8,
+				4.486983662226052e-8
 			],
 			"rotation": [
-				-5.215406288241825e-08,
+				-5.215406288241825e-8,
 				-1.1102223553802563e-16,
 				0.04289560284937218,
 				0.9990795600232176
 			]
 		},
 		{
-			"name": "RingMetacarpal_L",
-			"parent": "Hand_L",
+			"name": "AE_RingMetacarpal_LE",
+			"parent": "AE_Hand_LE",
 			"kind": "finger",
-			"aim": "Ring1_L",
+			"aim": "AE_Ring1_LE",
 			"position": [
 				0.033743242768184224,
 				-0.00542498787403654,
@@ -660,10 +660,10 @@
 			]
 		},
 		{
-			"name": "Ring1_L",
-			"parent": "RingMetacarpal_L",
+			"name": "AE_Ring1_LE",
+			"parent": "AE_RingMetacarpal_LE",
 			"kind": "finger",
-			"aim": "Ring2_L",
+			"aim": "AE_Ring2_LE",
 			"position": [
 				0.056455263503728564,
 				-0.0004161644789519442,
@@ -677,41 +677,41 @@
 			]
 		},
 		{
-			"name": "Ring2_L",
-			"parent": "Ring1_L",
+			"name": "AE_Ring2_LE",
+			"parent": "AE_Ring1_LE",
 			"kind": "finger",
-			"aim": "Ring3_L",
+			"aim": "AE_Ring3_LE",
 			"position": [
 				0.04977000016558027,
-				9.523692691762453e-08,
-				-3.170536468435903e-08
+				9.523692691762453e-8,
+				-3.170536468435903e-8
 			],
 			"rotation": [
-				-4.6938663458014077e-07,
-				-2.0265581498035314e-06,
-				-9.383076074879012e-07,
+				-4.6938663458014077e-7,
+				-0.0000020265581498035314,
+				-9.383076074879012e-7,
 				0.9999999999973963
 			]
 		},
 		{
-			"name": "Ring3_L",
-			"parent": "Ring2_L",
+			"name": "AE_Ring3_LE",
+			"parent": "AE_Ring2_LE",
 			"kind": "finger",
 			"position": [
 				0.02264985052717914,
-				1.8115527741259518e-07,
-				-1.29943738030186e-07
+				1.8115527741259518e-7,
+				-1.29943738030186e-7
 			],
 			"rotation": [
-				1.564621932500964e-07,
-				2.980232344504791e-08,
+				1.564621932500964e-7,
+				2.980232344504791e-8,
 				0.07992062771859845,
 				0.9968012305695854
 			]
 		},
 		{
-			"name": "Prop_L",
-			"parent": "Hand_L",
+			"name": "AES_Prop_LE",
+			"parent": "AE_Hand_LE",
 			"kind": "socket",
 			"position": [
 				0.011633935385655473,
@@ -726,32 +726,32 @@
 			]
 		},
 		{
-			"name": "UpperArmTwist1_L",
-			"parent": "UpperArm_L",
+			"name": "AEH_UpperArmTwist1_LE",
+			"parent": "AE_UpperArm_LE",
 			"kind": "twist",
 			"position": [
 				0.0925704144227395,
-				-1.4291015246192806e-08,
-				3.535030158180463e-08
+				-1.4291015246192806e-8,
+				3.535030158180463e-8
 			],
 			"rotation": [
-				-5.345791197176007e-05,
+				-0.00005345791197176007,
 				-0.01879019901307837,
 				-0.0028496382589102832,
 				0.9998193862518839
 			]
 		},
 		{
-			"name": "UpperArmTwistCorrective1_L",
-			"parent": "UpperArmTwist1_L",
+			"name": "AEH_UpperArmTwistCorrective1_LE",
+			"parent": "AEH_UpperArmTwist1_LE",
 			"kind": "corrective",
 			"position": [
-				0.0,
-				0.0,
-				0.0
+				0,
+				0,
+				0
 			],
 			"rotation": [
-				-5.349517530777236e-05,
+				-0.00005349517530777236,
 				-0.018790216886707286,
 				-0.002849713165856817,
 				0.999819385700482
@@ -759,24 +759,24 @@
 			"optional": true
 		},
 		{
-			"name": "UpperArmTwist2_L",
-			"parent": "UpperArm_L",
+			"name": "AEH_UpperArmTwist2_LE",
+			"parent": "AE_UpperArm_LE",
 			"kind": "twist",
 			"position": [
 				0.18514100765949404,
-				-6.230249816052691e-09,
-				-7.831113690848213e-08
+				-6.230249816052691e-9,
+				-7.831113690848213e-8
 			],
 			"rotation": [
-				0.0,
-				0.0,
-				0.0,
-				1.0
+				0,
+				0,
+				0,
+				1
 			]
 		},
 		{
-			"name": "UpperArmTricep_L",
-			"parent": "UpperArmTwist2_L",
+			"name": "AEH_UpperArmTricep_LE",
+			"parent": "AEH_UpperArmTwist2_LE",
 			"kind": "corrective",
 			"position": [
 				0.00639827646384503,
@@ -792,8 +792,8 @@
 			"optional": true
 		},
 		{
-			"name": "UpperArmBicep_L",
-			"parent": "UpperArmTwist2_L",
+			"name": "AEH_UpperArmBicep_LE",
+			"parent": "AEH_UpperArmTwist2_LE",
 			"kind": "corrective",
 			"position": [
 				0.006797360580797697,
@@ -809,13 +809,13 @@
 			"optional": true
 		},
 		{
-			"name": "UpperArmTwistCorrective2_L",
-			"parent": "UpperArmTwist2_L",
+			"name": "AEH_UpperArmTwistCorrective2_LE",
+			"parent": "AEH_UpperArmTwist2_LE",
 			"kind": "corrective",
 			"position": [
-				0.0,
-				0.0,
-				0.0
+				0,
+				0,
+				0
 			],
 			"rotation": [
 				-0.00016049668520525713,
@@ -826,25 +826,25 @@
 			"optional": true
 		},
 		{
-			"name": "UpperArmCorrectiveRoot_L",
-			"parent": "UpperArm_L",
+			"name": "AEH_UpperArmCorrectiveRoot_LE",
+			"parent": "AE_UpperArm_LE",
 			"kind": "corrective",
 			"position": [
-				0.0,
-				0.0,
-				0.0
+				0,
+				0,
+				0
 			],
 			"rotation": [
-				0.0,
-				0.0,
-				0.0,
-				1.0
+				0,
+				0,
+				0,
+				1
 			],
 			"optional": true
 		},
 		{
-			"name": "UpperArmBack_L",
-			"parent": "UpperArmCorrectiveRoot_L",
+			"name": "AEH_UpperArmBack_LE",
+			"parent": "AEH_UpperArmCorrectiveRoot_LE",
 			"kind": "corrective",
 			"position": [
 				0.014677324932014693,
@@ -853,15 +853,15 @@
 			],
 			"rotation": [
 				-0.5831060138152884,
-				-4.4703481530321906e-08,
-				2.2351740688833147e-08,
+				-4.4703481530321906e-8,
+				2.2351740688833147e-8,
 				0.812396071293087
 			],
 			"optional": true
 		},
 		{
-			"name": "UpperArmFront_L",
-			"parent": "UpperArmCorrectiveRoot_L",
+			"name": "AEH_UpperArmFront_LE",
+			"parent": "AEH_UpperArmCorrectiveRoot_LE",
 			"kind": "corrective",
 			"position": [
 				0.0325501665892101,
@@ -877,8 +877,8 @@
 			"optional": true
 		},
 		{
-			"name": "UpperArmInner_L",
-			"parent": "UpperArmCorrectiveRoot_L",
+			"name": "AEH_UpperArmInner_LE",
+			"parent": "AEH_UpperArmCorrectiveRoot_LE",
 			"kind": "corrective",
 			"position": [
 				0.06410148221621223,
@@ -889,13 +889,13 @@
 				0.9128550425487935,
 				2.775556397389001e-17,
 				0.4082838121861317,
-				1.3504177494695072e-08
+				1.3504177494695072e-8
 			],
 			"optional": true
 		},
 		{
-			"name": "UpperArmOuter_L",
-			"parent": "UpperArmCorrectiveRoot_L",
+			"name": "AEH_UpperArmOuter_LE",
+			"parent": "AEH_UpperArmCorrectiveRoot_LE",
 			"kind": "corrective",
 			"position": [
 				0.002203679801395214,
@@ -903,16 +903,16 @@
 				0.05804053817355927
 			],
 			"rotation": [
-				0.0,
-				0.0,
-				0.0,
-				1.0
+				0,
+				0,
+				0,
+				1
 			],
 			"optional": true
 		},
 		{
-			"name": "ClavicleOuter_L",
-			"parent": "Clavicle_L",
+			"name": "AEH_ClavicleOuter_LE",
+			"parent": "AE_Clavicle_LE",
 			"kind": "corrective",
 			"position": [
 				0.11813389430577413,
@@ -928,8 +928,8 @@
 			"optional": true
 		},
 		{
-			"name": "ClavicleScapula_L",
-			"parent": "Clavicle_L",
+			"name": "AEH_ClavicleScapula_LE",
+			"parent": "AE_Clavicle_LE",
 			"kind": "corrective",
 			"position": [
 				0.09985829652364417,
@@ -945,10 +945,10 @@
 			"optional": true
 		},
 		{
-			"name": "Clavicle_R",
-			"parent": "Spine5",
+			"name": "AE_Clavicle_RE",
+			"parent": "AE_Spine5_CE",
 			"kind": "body",
-			"aim": "UpperArm_R",
+			"aim": "AE_UpperArm_RE",
 			"position": [
 				0.0551622213443719,
 				0.013148095263734408,
@@ -962,14 +962,14 @@
 			]
 		},
 		{
-			"name": "UpperArm_R",
-			"parent": "Clavicle_R",
+			"name": "AE_UpperArm_RE",
+			"parent": "AE_Clavicle_RE",
 			"kind": "body",
-			"aim": "ForeArm_R",
+			"aim": "AE_ForeArm_RE",
 			"position": [
 				-0.17809626632253614,
-				1.3934217949623795e-08,
-				4.463598063450015e-06
+				1.3934217949623795e-8,
+				0.000004463598063450015
 			],
 			"rotation": [
 				-0.06818401566201786,
@@ -979,14 +979,14 @@
 			]
 		},
 		{
-			"name": "ForeArm_R",
-			"parent": "UpperArm_R",
+			"name": "AE_ForeArm_RE",
+			"parent": "AE_UpperArm_RE",
 			"kind": "body",
-			"aim": "Hand_R",
+			"aim": "AE_Hand_RE",
 			"position": [
 				-0.2777070572951732,
-				1.2126794218803028e-07,
-				9.40192871334844e-08
+				1.2126794218803028e-7,
+				9.40192871334844e-8
 			],
 			"rotation": [
 				-0.1469363757096003,
@@ -996,13 +996,13 @@
 			]
 		},
 		{
-			"name": "ForeArmTwist2_R",
-			"parent": "ForeArm_R",
+			"name": "AEH_ForeArmTwist2_RE",
+			"parent": "AE_ForeArm_RE",
 			"kind": "twist",
 			"position": [
 				-0.09083665498921703,
-				2.2690518139759086e-08,
-				-4.525158252971506e-08
+				2.2690518139759086e-8,
+				-4.525158252971506e-8
 			],
 			"rotation": [
 				0.011477559717352996,
@@ -1012,13 +1012,13 @@
 			]
 		},
 		{
-			"name": "ForeArmTwist1_R",
-			"parent": "ForeArm_R",
+			"name": "AEH_ForeArmTwist1_RE",
+			"parent": "AE_ForeArm_RE",
 			"kind": "twist",
 			"position": [
 				-0.18167296725166016,
-				1.8694206639635613e-07,
-				-4.20743617446373e-08
+				1.8694206639635613e-7,
+				-4.20743617446373e-8
 			],
 			"rotation": [
 				0.011477522494048443,
@@ -1028,13 +1028,13 @@
 			]
 		},
 		{
-			"name": "ForeArmCorrectiveRoot_R",
-			"parent": "ForeArm_R",
+			"name": "AEH_ForeArmCorrectiveRoot_RE",
+			"parent": "AE_ForeArm_RE",
 			"kind": "corrective",
 			"position": [
-				-2.1073325350349944e-07,
-				2.3292605219921197e-07,
-				-2.9812686748847346e-06
+				-2.1073325350349944e-7,
+				2.3292605219921197e-7,
+				-0.0000029812686748847346
 			],
 			"rotation": [
 				0.011751912096672193,
@@ -1045,8 +1045,8 @@
 			"optional": true
 		},
 		{
-			"name": "ForeArmOuter_R",
-			"parent": "ForeArmCorrectiveRoot_R",
+			"name": "AEH_ForeArmOuter_RE",
+			"parent": "AEH_ForeArmCorrectiveRoot_RE",
 			"kind": "corrective",
 			"position": [
 				-0.007070788153701119,
@@ -1054,16 +1054,16 @@
 				-0.029244821692602112
 			],
 			"rotation": [
-				1.9371509564498228e-07,
-				-1.1920928953907712e-07,
-				8.940696722716618e-08,
+				1.9371509564498228e-7,
+				-1.1920928953907712e-7,
+				8.940696722716618e-8,
 				0.9999999999999702
 			],
 			"optional": true
 		},
 		{
-			"name": "ForeArmInner_R",
-			"parent": "ForeArmCorrectiveRoot_R",
+			"name": "AEH_ForeArmInner_RE",
+			"parent": "AEH_ForeArmCorrectiveRoot_RE",
 			"kind": "corrective",
 			"position": [
 				-0.008577838456000464,
@@ -1071,16 +1071,16 @@
 				0.03825462739669063
 			],
 			"rotation": [
-				1.0,
+				1,
 				8.326667549215536e-17,
-				-1.490116123922259e-08,
+				-1.490116123922259e-8,
 				-1.2490001323823304e-16
 			],
 			"optional": true
 		},
 		{
-			"name": "ForeArmFront_R",
-			"parent": "ForeArmCorrectiveRoot_R",
+			"name": "AEH_ForeArmFront_RE",
+			"parent": "AEH_ForeArmCorrectiveRoot_RE",
 			"kind": "corrective",
 			"position": [
 				-0.018127449122142664,
@@ -1089,15 +1089,15 @@
 			],
 			"rotation": [
 				0.7071069003957945,
-				-5.9604640730637426e-08,
-				2.5704501330526417e-07,
+				-5.9604640730637426e-8,
+				2.5704501330526417e-7,
 				0.7071066619772314
 			],
 			"optional": true
 		},
 		{
-			"name": "ForeArmBack_R",
-			"parent": "ForeArmCorrectiveRoot_R",
+			"name": "AEH_ForeArmBack_RE",
+			"parent": "AEH_ForeArmCorrectiveRoot_RE",
 			"kind": "corrective",
 			"position": [
 				-0.007723156595030329,
@@ -1106,21 +1106,21 @@
 			],
 			"rotation": [
 				-0.7071066619772314,
-				-2.5704501330526417e-07,
-				-5.9604640730637426e-08,
+				-2.5704501330526417e-7,
+				-5.9604640730637426e-8,
 				0.7071069003957945
 			],
 			"optional": true
 		},
 		{
-			"name": "Hand_R",
-			"parent": "ForeArm_R",
+			"name": "AE_Hand_RE",
+			"parent": "AE_ForeArm_RE",
 			"kind": "body",
-			"aim": "MiddleMetacarpal_R",
+			"aim": "AE_MiddleMetacarpal_RE",
 			"position": [
 				-0.2725101735841167,
-				1.6120386590878777e-07,
-				1.8844921900740275e-08
+				1.6120386590878777e-7,
+				1.8844921900740275e-8
 			],
 			"rotation": [
 				-0.556513093330621,
@@ -1130,8 +1130,8 @@
 			]
 		},
 		{
-			"name": "WristInner_R",
-			"parent": "Hand_R",
+			"name": "AEH_WristInner_RE",
+			"parent": "AE_Hand_RE",
 			"kind": "corrective",
 			"position": [
 				0.007033599726807824,
@@ -1147,8 +1147,8 @@
 			"optional": true
 		},
 		{
-			"name": "WristOuter_R",
-			"parent": "Hand_R",
+			"name": "AEH_WristOuter_RE",
+			"parent": "AE_Hand_RE",
 			"kind": "corrective",
 			"position": [
 				-0.00019897017789703188,
@@ -1164,10 +1164,10 @@
 			"optional": true
 		},
 		{
-			"name": "PinkyMetacarpal_R",
-			"parent": "Hand_R",
+			"name": "AE_PinkyMetacarpal_RE",
+			"parent": "AE_Hand_RE",
 			"kind": "finger",
-			"aim": "Pinky1_R",
+			"aim": "AE_Pinky1_RE",
 			"position": [
 				-0.033146783858084616,
 				0.003059446982265266,
@@ -1181,10 +1181,10 @@
 			]
 		},
 		{
-			"name": "Pinky1_R",
-			"parent": "PinkyMetacarpal_R",
+			"name": "AE_Pinky1_RE",
+			"parent": "AE_PinkyMetacarpal_RE",
 			"kind": "finger",
-			"aim": "Pinky2_R",
+			"aim": "AE_Pinky2_RE",
 			"position": [
 				-0.04957316012266711,
 				0.0014324735220131897,
@@ -1198,43 +1198,43 @@
 			]
 		},
 		{
-			"name": "Pinky2_R",
-			"parent": "Pinky1_R",
+			"name": "AE_Pinky2_RE",
+			"parent": "AE_Pinky1_RE",
 			"kind": "finger",
-			"aim": "Pinky3_R",
+			"aim": "AE_Pinky3_RE",
 			"position": [
 				-0.038160453608421185,
-				4.110268835427755e-07,
-				2.746305669395696e-07
+				4.110268835427755e-7,
+				2.746305669395696e-7
 			],
 			"rotation": [
-				5.587936015430757e-07,
-				1.0952820046973053e-05,
-				-1.0192395165040821e-05,
+				5.587936015430757e-7,
+				0.000010952820046973053,
+				-0.000010192395165040821,
 				0.9999999998879193
 			]
 		},
 		{
-			"name": "Pinky3_R",
-			"parent": "Pinky2_R",
+			"name": "AE_Pinky3_RE",
+			"parent": "AE_Pinky2_RE",
 			"kind": "finger",
 			"position": [
 				-0.020400020317392506,
-				-2.2384824950073823e-07,
-				-2.882127121011692e-07
+				-2.2384824950073823e-7,
+				-2.882127121011692e-7
 			],
 			"rotation": [
-				-1.0430812453152484e-07,
-				1.9121215870993258e-08,
+				-1.0430812453152484e-7,
+				1.9121215870993258e-8,
 				0.04289588173203341,
 				0.9990795480493133
 			]
 		},
 		{
-			"name": "RingMetacarpal_R",
-			"parent": "Hand_R",
+			"name": "AE_RingMetacarpal_RE",
+			"parent": "AE_Hand_RE",
 			"kind": "finger",
-			"aim": "Ring1_R",
+			"aim": "AE_Ring1_RE",
 			"position": [
 				-0.03374225800221939,
 				0.005429889437196788,
@@ -1248,10 +1248,10 @@
 			]
 		},
 		{
-			"name": "Ring1_R",
-			"parent": "RingMetacarpal_R",
+			"name": "AE_Ring1_RE",
+			"parent": "AE_RingMetacarpal_RE",
 			"kind": "finger",
-			"aim": "Ring2_R",
+			"aim": "AE_Ring2_RE",
 			"position": [
 				-0.056457126461397764,
 				0.00041454072309789203,
@@ -1265,43 +1265,43 @@
 			]
 		},
 		{
-			"name": "Ring2_R",
-			"parent": "Ring1_R",
+			"name": "AE_Ring2_RE",
+			"parent": "AE_Ring1_RE",
 			"kind": "finger",
-			"aim": "Ring3_R",
+			"aim": "AE_Ring3_RE",
 			"position": [
 				-0.049770821849898034,
-				-2.6581134574682475e-07,
-				-2.712774714421287e-07
+				-2.6581134574682475e-7,
+				-2.712774714421287e-7
 			],
 			"rotation": [
-				7.823108489464426e-07,
-				-8.549540097451329e-07,
-				9.119509740723612e-06,
+				7.823108489464426e-7,
+				-8.549540097451329e-7,
+				0.000009119509740723612,
 				0.9999999999577458
 			]
 		},
 		{
-			"name": "Ring3_R",
-			"parent": "Ring2_R",
+			"name": "AE_Ring3_RE",
+			"parent": "AE_Ring2_RE",
 			"kind": "finger",
 			"position": [
 				-0.022649743293149872,
-				4.4008433478480435e-07,
-				-1.1363020959061221e-07
+				4.4008433478480435e-7,
+				-1.1363020959061221e-7
 			],
 			"rotation": [
-				1.1175868331061816e-08,
-				-2.7008349172186275e-08,
+				1.1175868331061816e-8,
+				-2.7008349172186275e-8,
 				0.0799204574498073,
 				0.9968012442212403
 			]
 		},
 		{
-			"name": "MiddleMetacarpal_R",
-			"parent": "Hand_R",
+			"name": "AE_MiddleMetacarpal_RE",
+			"parent": "AE_Hand_RE",
 			"kind": "finger",
-			"aim": "Middle1_R",
+			"aim": "AE_Middle1_RE",
 			"position": [
 				-0.03375810627040976,
 				0.0075399350581473144,
@@ -1315,60 +1315,60 @@
 			]
 		},
 		{
-			"name": "Middle1_R",
-			"parent": "MiddleMetacarpal_R",
+			"name": "AE_Middle1_RE",
+			"parent": "AE_MiddleMetacarpal_RE",
 			"kind": "finger",
-			"aim": "Middle2_R",
+			"aim": "AE_Middle2_RE",
 			"position": [
 				-0.06098378729911744,
-				-1.2858033498798493e-06,
-				-1.1822308686529337e-07
+				-0.0000012858033498798493,
+				-1.1822308686529337e-7
 			],
 			"rotation": [
-				1.2181700412793274e-06,
-				3.1478707569689614e-06,
-				4.17232558879124e-06,
+				0.0000012181700412793274,
+				0.0000031478707569689614,
+				0.00000417232558879124,
 				0.9999999999855993
 			]
 		},
 		{
-			"name": "Middle2_R",
-			"parent": "Middle1_R",
+			"name": "AE_Middle2_RE",
+			"parent": "AE_Middle1_RE",
 			"kind": "finger",
-			"aim": "Middle3_R",
+			"aim": "AE_Middle3_RE",
 			"position": [
 				-0.05168993756822478,
-				-8.242227229338095e-07,
-				-3.8981223887159244e-07
+				-8.242227229338095e-7,
+				-3.8981223887159244e-7
 			],
 			"rotation": [
-				-1.0291114447875471e-06,
-				-1.2654345480272279e-05,
-				1.4781951901642894e-05,
+				-0.0000010291114447875471,
+				-0.000012654345480272279,
+				0.000014781951901642894,
 				0.9999999998101511
 			]
 		},
 		{
-			"name": "Middle3_R",
-			"parent": "Middle2_R",
+			"name": "AE_Middle3_RE",
+			"parent": "AE_Middle2_RE",
 			"kind": "finger",
 			"position": [
 				-0.024740534911622515,
-				4.858612819153008e-07,
-				4.292346011194881e-07
+				4.858612819153008e-7,
+				4.292346011194881e-7
 			],
 			"rotation": [
-				-2.793967191588208e-09,
-				1.0244547541828945e-08,
+				-2.793967191588208e-9,
+				1.0244547541828945e-8,
 				0.08715554285754545,
 				0.9961947155798442
 			]
 		},
 		{
-			"name": "IndexMetacarpal_R",
-			"parent": "Hand_R",
+			"name": "AE_IndexMetacarpal_RE",
+			"parent": "AE_Hand_RE",
 			"kind": "finger",
-			"aim": "Index1_R",
+			"aim": "AE_Index1_RE",
 			"position": [
 				-0.03444542298905177,
 				0.0038514886378847816,
@@ -1382,10 +1382,10 @@
 			]
 		},
 		{
-			"name": "Index1_R",
-			"parent": "IndexMetacarpal_R",
+			"name": "AE_Index1_RE",
+			"parent": "AE_IndexMetacarpal_RE",
 			"kind": "finger",
-			"aim": "Index2_R",
+			"aim": "AE_Index2_RE",
 			"position": [
 				-0.058771922755111505,
 				-0.0004338672506439094,
@@ -1399,43 +1399,43 @@
 			]
 		},
 		{
-			"name": "Index2_R",
-			"parent": "Index1_R",
+			"name": "AE_Index2_RE",
+			"parent": "AE_Index1_RE",
 			"kind": "finger",
-			"aim": "Index3_R",
+			"aim": "AE_Index3_RE",
 			"position": [
 				-0.04079943781522881,
-				-9.801474552123546e-08,
-				2.1568070522788585e-07
+				-9.801474552123546e-8,
+				2.1568070522788585e-7
 			],
 			"rotation": [
-				-3.6880365422943464e-07,
-				2.0656730157392027e-06,
-				9.089706508808324e-06,
+				-3.6880365422943464e-7,
+				0.0000020656730157392027,
+				0.000009089706508808324,
 				0.999999999956487
 			]
 		},
 		{
-			"name": "Index3_R",
-			"parent": "Index2_R",
+			"name": "AE_Index3_RE",
+			"parent": "AE_Index2_RE",
 			"kind": "finger",
 			"position": [
 				-0.025950769584843013,
-				3.940621504695818e-07,
-				1.664984693519611e-08
+				3.940621504695818e-7,
+				1.664984693519611e-8
 			],
 			"rotation": [
-				-4.6566135316986677e-08,
-				5.215407395074537e-08,
+				-4.6566135316986677e-8,
+				5.215407395074537e-8,
 				0.10900901067731453,
 				0.994040761534027
 			]
 		},
 		{
-			"name": "Thumb1_R",
-			"parent": "Hand_R",
+			"name": "AE_Thumb1_RE",
+			"parent": "AE_Hand_RE",
 			"kind": "finger",
-			"aim": "Thumb2_R",
+			"aim": "AE_Thumb2_RE",
 			"position": [
 				-0.019928610246251196,
 				-0.013566797579201333,
@@ -1449,41 +1449,41 @@
 			]
 		},
 		{
-			"name": "Thumb2_R",
-			"parent": "Thumb1_R",
+			"name": "AE_Thumb2_RE",
+			"parent": "AE_Thumb1_RE",
 			"kind": "finger",
-			"aim": "Thumb3_R",
+			"aim": "AE_Thumb3_RE",
 			"position": [
 				-0.043778160150598835,
-				4.353947186071239e-06,
-				-1.3878186482449428e-06
+				0.000004353947186071239,
+				-0.0000013878186482449428
 			],
 			"rotation": [
 				0.03427524905683819,
-				-2.509355575077186e-05,
-				-5.190074505926631e-05,
+				-0.00002509355575077186,
+				-0.00005190074505926631,
 				0.9994124293697362
 			]
 		},
 		{
-			"name": "Thumb3_R",
-			"parent": "Thumb2_R",
+			"name": "AE_Thumb3_RE",
+			"parent": "AE_Thumb2_RE",
 			"kind": "finger",
 			"position": [
 				-0.030859547702862707,
-				-1.5221778396686675e-07,
-				5.489582753509525e-07
+				-1.5221778396686675e-7,
+				5.489582753509525e-7
 			],
 			"rotation": [
-				-1.490116067586841e-08,
-				5.21540622527825e-08,
+				-1.490116067586841e-8,
+				5.21540622527825e-8,
 				0.08715587558686898,
 				0.9961946864698101
 			]
 		},
 		{
-			"name": "Prop_R",
-			"parent": "Hand_R",
+			"name": "AES_Prop_RE",
+			"parent": "AE_Hand_RE",
 			"kind": "socket",
 			"position": [
 				-0.011634052045433394,
@@ -1498,32 +1498,32 @@
 			]
 		},
 		{
-			"name": "UpperArmTwist1_R",
-			"parent": "UpperArm_R",
+			"name": "AEH_UpperArmTwist1_RE",
+			"parent": "AE_UpperArm_RE",
 			"kind": "twist",
 			"position": [
 				-0.09256892472390862,
-				1.7080815138681427e-07,
-				-1.0576879882623347e-06
+				1.7080815138681427e-7,
+				-0.0000010576879882623347
 			],
 			"rotation": [
-				-5.349516801522725e-05,
+				-0.00005349516801522725,
 				-0.018790244820521405,
 				-0.002849638426331994,
 				0.9998193853885267
 			]
 		},
 		{
-			"name": "UpperArmTwistCorrective1_R",
-			"parent": "UpperArmTwist1_R",
+			"name": "AEH_UpperArmTwistCorrective1_RE",
+			"parent": "AEH_UpperArmTwist1_RE",
 			"kind": "corrective",
 			"position": [
-				0.0,
-				0.0,
-				0.0
+				0,
+				0,
+				0
 			],
 			"rotation": [
-				-5.349517213238163e-05,
+				-0.00005349517213238163,
 				-0.01879020087022859,
 				-0.002849727897868299,
 				0.9998193859594997
@@ -1531,29 +1531,29 @@
 			"optional": true
 		},
 		{
-			"name": "UpperArmTwist2_R",
-			"parent": "UpperArm_R",
+			"name": "AEH_UpperArmTwist2_RE",
+			"parent": "AE_UpperArm_RE",
 			"kind": "twist",
 			"position": [
 				-0.18513801336071523,
-				2.74561032409526e-07,
-				-1.9142100147473418e-06
+				2.74561032409526e-7,
+				-0.0000019142100147473418
 			],
 			"rotation": [
-				0.0,
+				0,
 				-2.775556078228683e-17,
-				0.0,
-				1.0
+				0,
+				1
 			]
 		},
 		{
-			"name": "UpperArmTricep_R",
-			"parent": "UpperArmTwist2_R",
+			"name": "AEH_UpperArmTricep_RE",
+			"parent": "AEH_UpperArmTwist2_RE",
 			"kind": "corrective",
 			"position": [
 				-0.007575292086346785,
 				-0.0487166902655661,
-				3.5229318508828156e-05
+				0.000035229318508828156
 			],
 			"rotation": [
 				-0.7369753467904114,
@@ -1564,8 +1564,8 @@
 			"optional": true
 		},
 		{
-			"name": "UpperArmBicep_R",
-			"parent": "UpperArmTwist2_R",
+			"name": "AEH_UpperArmBicep_RE",
+			"parent": "AEH_UpperArmTwist2_RE",
 			"kind": "corrective",
 			"position": [
 				-0.00798472314404401,
@@ -1581,13 +1581,13 @@
 			"optional": true
 		},
 		{
-			"name": "UpperArmTwistCorrective2_R",
-			"parent": "UpperArmTwist2_R",
+			"name": "AEH_UpperArmTwistCorrective2_RE",
+			"parent": "AEH_UpperArmTwist2_RE",
 			"kind": "corrective",
 			"position": [
-				1.264406019426624e-07,
-				1.1874343945262317e-08,
-				-4.214695149787378e-08
+				1.264406019426624e-7,
+				1.1874343945262317e-8,
+				-4.214695149787378e-8
 			],
 			"rotation": [
 				-0.0001606419561590988,
@@ -1598,25 +1598,25 @@
 			"optional": true
 		},
 		{
-			"name": "UpperArmCorrectiveRoot_R",
-			"parent": "UpperArm_R",
+			"name": "AEH_UpperArmCorrectiveRoot_RE",
+			"parent": "AE_UpperArm_RE",
 			"kind": "corrective",
 			"position": [
-				0.0,
-				0.0,
-				0.0
+				0,
+				0,
+				0
 			],
 			"rotation": [
-				0.0,
+				0,
 				-2.775556078228683e-17,
-				0.0,
-				1.0
+				0,
+				1
 			],
 			"optional": true
 		},
 		{
-			"name": "UpperArmBack_R",
-			"parent": "UpperArmCorrectiveRoot_R",
+			"name": "AEH_UpperArmBack_RE",
+			"parent": "AEH_UpperArmCorrectiveRoot_RE",
 			"kind": "corrective",
 			"position": [
 				-0.015995921774459656,
@@ -1625,15 +1625,15 @@
 			],
 			"rotation": [
 				-0.583106109624592,
-				-7.078050961402016e-08,
-				-2.980231924731129e-08,
+				-7.078050961402016e-8,
+				-2.980231924731129e-8,
 				0.8123960025249185
 			],
 			"optional": true
 		},
 		{
-			"name": "UpperArmInner_R",
-			"parent": "UpperArmCorrectiveRoot_R",
+			"name": "AEH_UpperArmInner_RE",
+			"parent": "AEH_UpperArmCorrectiveRoot_RE",
 			"kind": "corrective",
 			"position": [
 				-0.06551143767686612,
@@ -1642,15 +1642,15 @@
 			],
 			"rotation": [
 				0.9128550437203984,
-				0.0,
+				0,
 				0.40828380956661264,
-				6.10016256010314e-08
+				6.10016256010314e-8
 			],
 			"optional": true
 		},
 		{
-			"name": "UpperArmFront_R",
-			"parent": "UpperArmCorrectiveRoot_R",
+			"name": "AEH_UpperArmFront_RE",
+			"parent": "AEH_UpperArmCorrectiveRoot_RE",
 			"kind": "corrective",
 			"position": [
 				-0.033879746991938034,
@@ -1666,8 +1666,8 @@
 			"optional": true
 		},
 		{
-			"name": "UpperArmOuter_R",
-			"parent": "UpperArmCorrectiveRoot_R",
+			"name": "AEH_UpperArmOuter_RE",
+			"parent": "AEH_UpperArmCorrectiveRoot_RE",
 			"kind": "corrective",
 			"position": [
 				-0.003533055224798881,
@@ -1675,16 +1675,16 @@
 				-0.0599352301982863
 			],
 			"rotation": [
-				0.0,
+				0,
 				-2.775556078228683e-17,
-				0.0,
-				1.0
+				0,
+				1
 			],
 			"optional": true
 		},
 		{
-			"name": "ClavicleOuter_R",
-			"parent": "Clavicle_R",
+			"name": "AEH_ClavicleOuter_RE",
+			"parent": "AE_Clavicle_RE",
 			"kind": "corrective",
 			"position": [
 				-0.1204171959869785,
@@ -1700,8 +1700,8 @@
 			"optional": true
 		},
 		{
-			"name": "ClavicleScapula_R",
-			"parent": "Clavicle_R",
+			"name": "AEH_ClavicleScapula_RE",
+			"parent": "AE_Clavicle_RE",
 			"kind": "corrective",
 			"position": [
 				-0.10214470316406103,
@@ -1717,8 +1717,8 @@
 			"optional": true
 		},
 		{
-			"name": "ClaviclePec_R",
-			"parent": "Spine5",
+			"name": "AEH_ClaviclePec_RE",
+			"parent": "AE_Spine5_CE",
 			"kind": "corrective",
 			"position": [
 				-0.09237827609128504,
@@ -1734,8 +1734,8 @@
 			"optional": true
 		},
 		{
-			"name": "Spine4Latissimus_L",
-			"parent": "Spine5",
+			"name": "AEH_Spine4Latissimus_LE",
+			"parent": "AE_Spine5_CE",
 			"kind": "corrective",
 			"position": [
 				-0.09961828161742828,
@@ -1751,8 +1751,8 @@
 			"optional": true
 		},
 		{
-			"name": "Spine4Latissimus_R",
-			"parent": "Spine5",
+			"name": "AEH_Spine4Latissimus_RE",
+			"parent": "AE_Spine5_CE",
 			"kind": "corrective",
 			"position": [
 				-0.09967095617054458,
@@ -1768,8 +1768,8 @@
 			"optional": true
 		},
 		{
-			"name": "ClaviclePec_L",
-			"parent": "Spine5",
+			"name": "AEH_ClaviclePec_LE",
+			"parent": "AE_Spine5_CE",
 			"kind": "corrective",
 			"position": [
 				-0.09242895435006913,
@@ -1785,10 +1785,10 @@
 			"optional": true
 		},
 		{
-			"name": "Thigh_R",
-			"parent": "Hips",
+			"name": "AE_Thigh_RE",
+			"parent": "AE_Hips_CE",
 			"kind": "body",
-			"aim": "Shin_R",
+			"aim": "AE_Shin_RE",
 			"position": [
 				-0.02365730753440949,
 				-0.0011948413210143144,
@@ -1802,31 +1802,31 @@
 			]
 		},
 		{
-			"name": "Shin_R",
-			"parent": "Thigh_R",
+			"name": "AE_Shin_RE",
+			"parent": "AE_Thigh_RE",
 			"kind": "body",
-			"aim": "Foot_R",
+			"aim": "AE_Foot_RE",
 			"position": [
 				0.4334128648500125,
-				1.4768273964849143e-07,
-				2.090107544816533e-07
+				1.4768273964849143e-7,
+				2.090107544816533e-7
 			],
 			"rotation": [
-				7.496377762813149e-08,
-				7.547301567839721e-05,
+				7.496377762813149e-8,
+				0.00007547301567839721,
 				-0.04366145325612258,
 				0.9990463812072901
 			]
 		},
 		{
-			"name": "Foot_R",
-			"parent": "Shin_R",
+			"name": "AE_Foot_RE",
+			"parent": "AE_Shin_RE",
 			"kind": "body",
-			"aim": "Toe_R",
+			"aim": "AE_Toe_RE",
 			"position": [
 				0.42217991056424187,
-				5.2373204217914804e-08,
-				1.4510569457115707e-07
+				5.2373204217914804e-8,
+				1.4510569457115707e-7
 			],
 			"rotation": [
 				-0.008632563846755672,
@@ -1836,8 +1836,8 @@
 			]
 		},
 		{
-			"name": "Toe_R",
-			"parent": "Foot_R",
+			"name": "AE_Toe_RE",
+			"parent": "AE_Foot_RE",
 			"kind": "body",
 			"position": [
 				0.07009451895274463,
@@ -1845,15 +1845,15 @@
 				-0.005389473108038806
 			],
 			"rotation": [
-				-1.4249235628408278e-07,
-				-5.960464570013011e-08,
+				-1.4249235628408278e-7,
+				-5.960464570013011e-8,
 				-0.7071068407911825,
 				0.7071067215818909
 			]
 		},
 		{
-			"name": "AnkleFront_R",
-			"parent": "Foot_R",
+			"name": "AEH_AnkleFront_RE",
+			"parent": "AE_Foot_RE",
 			"kind": "corrective",
 			"position": [
 				-0.021680780065079158,
@@ -1869,8 +1869,8 @@
 			"optional": true
 		},
 		{
-			"name": "AnkleBack_R",
-			"parent": "Foot_R",
+			"name": "AEH_AnkleBack_RE",
+			"parent": "AE_Foot_RE",
 			"kind": "corrective",
 			"position": [
 				-0.005265859879940056,
@@ -1886,74 +1886,74 @@
 			"optional": true
 		},
 		{
-			"name": "ShinTwist2_R",
-			"parent": "Shin_R",
+			"name": "AEH_ShinTwist2_RE",
+			"parent": "AE_Shin_RE",
 			"kind": "twist",
 			"position": [
 				0.14072670158248143,
-				7.358968961979073e-09,
+				7.358968961979073e-9,
 				0.00037736848316455296
 			],
 			"rotation": [
-				-9.307265166474069e-05,
+				-0.00009307265166474069,
 				0.002251386614589088,
 				0.023248523185977255,
 				0.9997271771665829
 			]
 		},
 		{
-			"name": "ShinTwistCorrective2_R",
-			"parent": "ShinTwist2_R",
+			"name": "AEH_ShinTwistCorrective2_RE",
+			"parent": "AEH_ShinTwist2_RE",
 			"kind": "corrective",
 			"position": [
-				0.0,
-				0.0,
-				0.0
+				0,
+				0,
+				0
 			],
 			"rotation": [
-				-1.4901161084992602e-08,
-				-2.9802322281007456e-08,
-				-2.980232239202971e-08,
+				-1.4901161084992602e-8,
+				-2.9802322281007456e-8,
+				-2.980232239202971e-8,
 				0.9999999999999991
 			],
 			"optional": true
 		},
 		{
-			"name": "ShinTwist1_R",
-			"parent": "Shin_R",
+			"name": "AEH_ShinTwist1_RE",
+			"parent": "AE_Shin_RE",
 			"kind": "twist",
 			"position": [
 				0.28145331375790095,
-				1.4717914775808083e-08,
+				1.4717914775808083e-8,
 				0.0007546922627624658
 			],
 			"rotation": [
-				-9.307265166474069e-05,
+				-0.00009307265166474069,
 				0.002251386614589088,
 				0.023248523185977255,
 				0.9997271771665829
 			]
 		},
 		{
-			"name": "ShinCorrectiveRoot_R",
-			"parent": "Shin_R",
+			"name": "AEH_ShinCorrectiveRoot_RE",
+			"parent": "AE_Shin_RE",
 			"kind": "corrective",
 			"position": [
-				0.0,
-				0.0,
-				0.0
+				0,
+				0,
+				0
 			],
 			"rotation": [
-				2.1666288804473353e-05,
+				0.000021666288804473353,
 				-0.0013404488867502374,
-				-1.3411045646917858e-07,
+				-1.3411045646917858e-7,
 				0.9999991013632641
 			],
 			"optional": true
 		},
 		{
-			"name": "ShinKneeBack_R",
-			"parent": "ShinCorrectiveRoot_R",
+			"name": "AEH_ShinKneeBack_RE",
+			"parent": "AEH_ShinCorrectiveRoot_RE",
 			"kind": "corrective",
 			"position": [
 				0.0015535918292291177,
@@ -1969,13 +1969,13 @@
 			"optional": true
 		},
 		{
-			"name": "ShinKnee_R",
-			"parent": "ShinCorrectiveRoot_R",
+			"name": "AEH_ShinKnee_RE",
+			"parent": "AEH_ShinCorrectiveRoot_RE",
 			"kind": "corrective",
 			"position": [
 				0.0018997263577447063,
 				0.052457903769314494,
-				-1.623226839110592e-05
+				-0.00001623226839110592
 			],
 			"rotation": [
 				0.7201718722195669,
@@ -1986,91 +1986,91 @@
 			"optional": true
 		},
 		{
-			"name": "ThighTwist1_R",
-			"parent": "Thigh_R",
+			"name": "AEH_ThighTwist1_RE",
+			"parent": "AE_Thigh_RE",
 			"kind": "twist",
 			"position": [
 				0.1444709201805719,
-				9.491107871850701e-09,
-				5.2285548834962725e-08
+				9.491107871850701e-9,
+				5.2285548834962725e-8
 			],
 			"rotation": [
-				2.5734304802793958e-05,
+				0.000025734304802793958,
 				0.002253264138082837,
 				-0.01140814993946673,
 				0.9999323858408768
 			]
 		},
 		{
-			"name": "ThighTwistCorrective1_R",
-			"parent": "ThighTwist1_R",
+			"name": "AEH_ThighTwistCorrective1_RE",
+			"parent": "AEH_ThighTwist1_RE",
 			"kind": "corrective",
 			"position": [
-				0.0,
-				0.0,
-				0.0
+				0,
+				0,
+				0
 			],
 			"rotation": [
-				-2.980232239970358e-08,
-				2.980232228868133e-08,
-				2.9802322482970267e-08,
+				-2.980232239970358e-8,
+				2.980232228868133e-8,
+				2.9802322482970267e-8,
 				0.9999999999999987
 			],
 			"optional": true
 		},
 		{
-			"name": "ThighTwist2_R",
-			"parent": "Thigh_R",
+			"name": "AEH_ThighTwist2_RE",
+			"parent": "AE_Thigh_RE",
 			"kind": "twist",
 			"position": [
 				0.2889418403611582,
-				4.8784562944881316e-08,
-				1.045710853186943e-07
+				4.8784562944881316e-8,
+				1.045710853186943e-7
 			],
 			"rotation": [
-				2.5734304802793958e-05,
+				0.000025734304802793958,
 				0.002253264138082837,
 				-0.01140814993946673,
 				0.9999323858408768
 			]
 		},
 		{
-			"name": "ThighTwistCorrective2_R",
-			"parent": "ThighTwist2_R",
+			"name": "AEH_ThighTwistCorrective2_RE",
+			"parent": "AEH_ThighTwist2_RE",
 			"kind": "corrective",
 			"position": [
-				0.0,
-				0.0,
-				0.0
+				0,
+				0,
+				0
 			],
 			"rotation": [
-				-2.980232239970358e-08,
-				2.980232228868133e-08,
-				2.9802322482970267e-08,
+				-2.980232239970358e-8,
+				2.980232228868133e-8,
+				2.9802322482970267e-8,
 				0.9999999999999987
 			],
 			"optional": true
 		},
 		{
-			"name": "ThighCorrectiveRoot_R",
-			"parent": "Thigh_R",
+			"name": "AEH_ThighCorrectiveRoot_RE",
+			"parent": "AE_Thigh_RE",
 			"kind": "corrective",
 			"position": [
-				0.0,
-				0.0,
-				0.0
+				0,
+				0,
+				0
 			],
 			"rotation": [
-				-4.4703483584472015e-08,
-				2.980232235264059e-08,
-				1.490116125958699e-08,
+				-4.4703483584472015e-8,
+				2.980232235264059e-8,
+				1.490116125958699e-8,
 				0.9999999999999984
 			],
 			"optional": true
 		},
 		{
-			"name": "ThighFront_R",
-			"parent": "ThighCorrectiveRoot_R",
+			"name": "AEH_ThighFront_RE",
+			"parent": "AEH_ThighCorrectiveRoot_RE",
 			"kind": "corrective",
 			"position": [
 				-0.04240930049491536,
@@ -2080,14 +2080,14 @@
 			"rotation": [
 				0.7071068407911844,
 				5.5511124275709994e-17,
-				-6.519257594721216e-08,
+				-6.519257594721216e-8,
 				0.7071067215819027
 			],
 			"optional": true
 		},
 		{
-			"name": "ThighBack_R",
-			"parent": "ThighCorrectiveRoot_R",
+			"name": "AEH_ThighBack_RE",
+			"parent": "AEH_ThighCorrectiveRoot_RE",
 			"kind": "corrective",
 			"position": [
 				-0.05037508250221187,
@@ -2096,15 +2096,15 @@
 			],
 			"rotation": [
 				-0.7071067513842219,
-				8.009374661054252e-08,
-				5.960465042966936e-08,
+				8.009374661054252e-8,
+				5.960465042966936e-8,
 				0.7071068109888651
 			],
 			"optional": true
 		},
 		{
-			"name": "ThighOuter_R",
-			"parent": "ThighCorrectiveRoot_R",
+			"name": "AEH_ThighOuter_RE",
+			"parent": "AEH_ThighCorrectiveRoot_RE",
 			"kind": "corrective",
 			"position": [
 				-0.05816618175525835,
@@ -2113,15 +2113,15 @@
 			],
 			"rotation": [
 				0.999999999999998,
-				-1.4901163146965287e-08,
-				1.4901162869409646e-08,
-				5.960465181070536e-08
+				-1.4901163146965287e-8,
+				1.4901162869409646e-8,
+				5.960465181070536e-8
 			],
 			"optional": true
 		},
 		{
-			"name": "ThighInner_R",
-			"parent": "ThighCorrectiveRoot_R",
+			"name": "AEH_ThighInner_RE",
+			"parent": "AEH_ThighCorrectiveRoot_RE",
 			"kind": "corrective",
 			"position": [
 				0.1092832784467598,
@@ -2129,16 +2129,16 @@
 				-0.08577869376424568
 			],
 			"rotation": [
-				-7.450580593711228e-08,
-				-1.4901161065297974e-08,
-				-1.4901161231831357e-08,
+				-7.450580593711228e-8,
+				-1.4901161065297974e-8,
+				-1.4901161231831357e-8,
 				0.9999999999999971
 			],
 			"optional": true
 		},
 		{
-			"name": "ThighBackLower_R",
-			"parent": "ThighCorrectiveRoot_R",
+			"name": "AEH_ThighBackLower_RE",
+			"parent": "AEH_ThighCorrectiveRoot_RE",
 			"kind": "corrective",
 			"position": [
 				0.05276165092558568,
@@ -2147,15 +2147,15 @@
 			],
 			"rotation": [
 				-0.7071067513842219,
-				8.009374661054252e-08,
-				5.960465042966936e-08,
+				8.009374661054252e-8,
+				5.960465042966936e-8,
 				0.7071068109888651
 			],
 			"optional": true
 		},
 		{
-			"name": "ThighFrontLower_R",
-			"parent": "ThighCorrectiveRoot_R",
+			"name": "AEH_ThighFrontLower_RE",
+			"parent": "AEH_ThighCorrectiveRoot_RE",
 			"kind": "corrective",
 			"position": [
 				0.010280294105887273,
@@ -2165,16 +2165,16 @@
 			"rotation": [
 				0.7071068407911844,
 				5.5511124275709994e-17,
-				-6.519257594721216e-08,
+				-6.519257594721216e-8,
 				0.7071067215819027
 			],
 			"optional": true
 		},
 		{
-			"name": "Thigh_L",
-			"parent": "Hips",
+			"name": "AE_Thigh_LE",
+			"parent": "AE_Hips_CE",
 			"kind": "body",
-			"aim": "Shin_L",
+			"aim": "AE_Shin_LE",
 			"position": [
 				-0.023657122718828638,
 				-0.0011004717775353334,
@@ -2188,31 +2188,31 @@
 			]
 		},
 		{
-			"name": "Shin_L",
-			"parent": "Thigh_L",
+			"name": "AE_Shin_LE",
+			"parent": "AE_Thigh_LE",
 			"kind": "body",
-			"aim": "Foot_L",
+			"aim": "AE_Foot_LE",
 			"position": [
 				-0.43341347339716085,
-				1.600558979797384e-07,
-				-2.4530264675082236e-07
+				1.600558979797384e-7,
+				-2.4530264675082236e-7
 			],
 			"rotation": [
-				-2.0487927043432032e-08,
-				7.555827552595863e-05,
+				-2.0487927043432032e-8,
+				0.00007555827552595863,
 				-0.043661701911185215,
 				0.9990463703338127
 			]
 		},
 		{
-			"name": "Foot_L",
-			"parent": "Shin_L",
+			"name": "AE_Foot_LE",
+			"parent": "AE_Shin_LE",
 			"kind": "body",
-			"aim": "Toe_L",
+			"aim": "AE_Toe_LE",
 			"position": [
 				-0.422179535233117,
-				3.6149938653640135e-08,
-				-2.247325117943344e-07
+				3.6149938653640135e-8,
+				-2.247325117943344e-7
 			],
 			"rotation": [
 				-0.008632637930677102,
@@ -2222,8 +2222,8 @@
 			]
 		},
 		{
-			"name": "Toe_L",
-			"parent": "Foot_L",
+			"name": "AE_Toe_LE",
+			"parent": "AE_Foot_LE",
 			"kind": "body",
 			"position": [
 				-0.07009431924842416,
@@ -2232,14 +2232,14 @@
 			],
 			"rotation": [
 				-5.5511122931362494e-17,
-				-1.955777284099904e-08,
+				-1.955777284099904e-8,
 				-0.7071067811865474,
 				0.7071067811865472
 			]
 		},
 		{
-			"name": "AnkleBack_L",
-			"parent": "Foot_L",
+			"name": "AEH_AnkleBack_LE",
+			"parent": "AE_Foot_LE",
 			"kind": "corrective",
 			"position": [
 				0.0061270449584902905,
@@ -2255,8 +2255,8 @@
 			"optional": true
 		},
 		{
-			"name": "AnkleFront_L",
-			"parent": "Foot_L",
+			"name": "AEH_AnkleFront_LE",
+			"parent": "AE_Foot_LE",
 			"kind": "corrective",
 			"position": [
 				0.017798035378625607,
@@ -2272,74 +2272,74 @@
 			"optional": true
 		},
 		{
-			"name": "ShinTwist2_L",
-			"parent": "Shin_L",
+			"name": "AEH_ShinTwist2_LE",
+			"parent": "AE_Shin_LE",
 			"kind": "twist",
 			"position": [
 				-0.1407265564478947,
-				7.082937014679658e-09,
-				-7.739438558085343e-08
+				7.082937014679658e-9,
+				-7.739438558085343e-8
 			],
 			"rotation": [
-				-9.301305587086716e-05,
+				-0.00009301305587086716,
 				0.0022512078954828496,
 				0.023248613030385876,
 				0.9997271754852652
 			]
 		},
 		{
-			"name": "ShinTwistCorrective2_L",
-			"parent": "ShinTwist2_L",
+			"name": "AEH_ShinTwistCorrective2_LE",
+			"parent": "AEH_ShinTwist2_LE",
 			"kind": "corrective",
 			"position": [
-				0.0,
-				0.0,
-				0.0
+				0,
+				0,
+				0
 			],
 			"rotation": [
 				-5.5511119045497394e-17,
-				-2.9802326063544196e-08,
+				-2.9802326063544196e-8,
 				1.1102223809099479e-16,
 				0.9999999999999996
 			],
 			"optional": true
 		},
 		{
-			"name": "ShinTwist1_L",
-			"parent": "Shin_L",
+			"name": "AEH_ShinTwist1_LE",
+			"parent": "AE_Shin_LE",
 			"kind": "twist",
 			"position": [
 				-0.28145308341583186,
-				4.362785960276838e-08,
+				4.362785960276838e-8,
 				-0.000754660742859542
 			],
 			"rotation": [
-				-9.301305587086716e-05,
+				-0.00009301305587086716,
 				0.0022512078954828496,
 				0.023248613030385876,
 				0.9997271754852652
 			]
 		},
 		{
-			"name": "ShinCorrectiveRoot_L",
-			"parent": "Shin_L",
+			"name": "AEH_ShinCorrectiveRoot_LE",
+			"parent": "AE_Shin_LE",
 			"kind": "corrective",
 			"position": [
 				2.8933646244026936e-15,
-				-3.4896838381259356e-08,
-				-1.2290642027839158e-07
+				-3.4896838381259356e-8,
+				-1.2290642027839158e-7
 			],
 			"rotation": [
-				2.1755693944778252e-05,
+				0.000021755693944778252,
 				-0.0013405232759996076,
-				2.980232035184744e-08,
+				2.980232035184744e-8,
 				0.999999101261614
 			],
 			"optional": true
 		},
 		{
-			"name": "ShinKneeBack_L",
-			"parent": "ShinCorrectiveRoot_L",
+			"name": "AEH_ShinKneeBack_LE",
+			"parent": "AEH_ShinCorrectiveRoot_LE",
 			"kind": "corrective",
 			"position": [
 				-0.001585659651404163,
@@ -2355,13 +2355,13 @@
 			"optional": true
 		},
 		{
-			"name": "ShinKnee_L",
-			"parent": "ShinCorrectiveRoot_L",
+			"name": "AEH_ShinKnee_LE",
+			"parent": "AEH_ShinCorrectiveRoot_LE",
 			"kind": "corrective",
 			"position": [
 				-0.0019280979984020521,
 				-0.05249248798153704,
-				-1.1399684236232388e-05
+				-0.000011399684236232388
 			],
 			"rotation": [
 				0.7201721778317683,
@@ -2372,91 +2372,91 @@
 			"optional": true
 		},
 		{
-			"name": "ThighTwist1_L",
-			"parent": "Thigh_L",
+			"name": "AEH_ThighTwist1_LE",
+			"parent": "AE_Thigh_LE",
 			"kind": "twist",
 			"position": [
 				-0.14447120746964015,
-				3.845079896147574e-08,
-				-1.0660286359209792e-07
+				3.845079896147574e-8,
+				-1.0660286359209792e-7
 			],
 			"rotation": [
-				2.568959768349885e-05,
+				0.00002568959768349885,
 				0.002253249004194527,
 				-0.011408149008667275,
 				0.9999323858867486
 			]
 		},
 		{
-			"name": "ThighTwistCorrective1_L",
-			"parent": "ThighTwist1_L",
+			"name": "AEH_ThighTwistCorrective1_LE",
+			"parent": "AEH_ThighTwist1_LE",
 			"kind": "corrective",
 			"position": [
-				0.0,
-				0.0,
-				0.0
+				0,
+				0,
+				0
 			],
 			"rotation": [
 				-1.1102224946694452e-16,
-				-1.490115940997048e-08,
+				-1.490115940997048e-8,
 				5.551112473347226e-17,
-				1.0
+				1
 			],
 			"optional": true
 		},
 		{
-			"name": "ThighTwist2_L",
-			"parent": "Thigh_L",
+			"name": "AEH_ThighTwist2_LE",
+			"parent": "AE_Thigh_LE",
 			"kind": "twist",
 			"position": [
 				-0.2889424149393059,
-				7.690157100004313e-08,
-				-2.7281041611870727e-07
+				7.690157100004313e-8,
+				-2.7281041611870727e-7
 			],
 			"rotation": [
-				2.568959768349885e-05,
+				0.00002568959768349885,
 				0.002253249004194527,
 				-0.011408149008667275,
 				0.9999323858867486
 			]
 		},
 		{
-			"name": "ThighTwistCorrective2_L",
-			"parent": "ThighTwist2_L",
+			"name": "AEH_ThighTwistCorrective2_LE",
+			"parent": "AEH_ThighTwist2_LE",
 			"kind": "corrective",
 			"position": [
-				0.0,
-				0.0,
-				0.0
+				0,
+				0,
+				0
 			],
 			"rotation": [
 				-1.1102224946694452e-16,
-				-1.490115940997048e-08,
+				-1.490115940997048e-8,
 				5.551112473347226e-17,
-				1.0
+				1
 			],
 			"optional": true
 		},
 		{
-			"name": "ThighCorrectiveRoot_L",
-			"parent": "Thigh_L",
+			"name": "AEH_ThighCorrectiveRoot_LE",
+			"parent": "AE_Thigh_LE",
 			"kind": "corrective",
 			"position": [
-				0.0,
-				0.0,
-				0.0
+				0,
+				0,
+				0
 			],
 			"rotation": [
 				1.6653338167696384e-16,
-				-1.4901159329560606e-08,
-				2.980231877014347e-08,
+				-1.4901159329560606e-8,
+				2.980231877014347e-8,
 				0.9999999999999996
 			],
 			"optional": true
 		},
 		{
-			"name": "ThighBack_L",
-			"parent": "ThighCorrectiveRoot_L",
+			"name": "AEH_ThighBack_LE",
+			"parent": "AEH_ThighCorrectiveRoot_LE",
 			"kind": "corrective",
 			"position": [
 				0.05035450210090811,
@@ -2465,15 +2465,15 @@
 			],
 			"rotation": [
 				-0.7071068109888706,
-				-2.9802317094572188e-08,
-				-1.8626449023713467e-08,
+				-2.9802317094572188e-8,
+				-1.8626449023713467e-8,
 				0.7071067513842223
 			],
 			"optional": true
 		},
 		{
-			"name": "ThighFront_L",
-			"parent": "ThighCorrectiveRoot_L",
+			"name": "AEH_ThighFront_LE",
+			"parent": "AEH_ThighCorrectiveRoot_LE",
 			"kind": "corrective",
 			"position": [
 				0.04229553294357967,
@@ -2482,15 +2482,15 @@
 			],
 			"rotation": [
 				0.7071067513842223,
-				-1.8626449023713467e-08,
-				2.9802317094572188e-08,
+				-1.8626449023713467e-8,
+				2.9802317094572188e-8,
 				0.7071068109888706
 			],
 			"optional": true
 		},
 		{
-			"name": "ThighOuter_L",
-			"parent": "ThighCorrectiveRoot_L",
+			"name": "AEH_ThighOuter_LE",
+			"parent": "AEH_ThighCorrectiveRoot_LE",
 			"kind": "corrective",
 			"position": [
 				0.0581410318928244,
@@ -2498,16 +2498,16 @@
 				-0.051227356543364896
 			],
 			"rotation": [
-				1.0,
+				1,
 				1.1102225445130914e-16,
 				5.551112722565457e-17,
-				1.4901159468338415e-08
+				1.4901159468338415e-8
 			],
 			"optional": true
 		},
 		{
-			"name": "ThighBackLower_L",
-			"parent": "ThighCorrectiveRoot_L",
+			"name": "AEH_ThighBackLower_LE",
+			"parent": "AEH_ThighCorrectiveRoot_LE",
 			"kind": "corrective",
 			"position": [
 				-0.052984929261187134,
@@ -2516,15 +2516,15 @@
 			],
 			"rotation": [
 				-0.7071068109888706,
-				-2.9802317094572188e-08,
-				-1.8626449023713467e-08,
+				-2.9802317094572188e-8,
+				-1.8626449023713467e-8,
 				0.7071067513842223
 			],
 			"optional": true
 		},
 		{
-			"name": "ThighInner_L",
-			"parent": "ThighCorrectiveRoot_L",
+			"name": "AEH_ThighInner_LE",
+			"parent": "AEH_ThighCorrectiveRoot_LE",
 			"kind": "corrective",
 			"position": [
 				-0.10868855300702585,
@@ -2532,16 +2532,16 @@
 				0.08555190094119235
 			],
 			"rotation": [
-				-1.4901159468338415e-08,
+				-1.4901159468338415e-8,
 				-5.551112722565457e-17,
 				1.1102225445130914e-16,
-				1.0
+				1
 			],
 			"optional": true
 		},
 		{
-			"name": "ThighFrontLower_L",
-			"parent": "ThighCorrectiveRoot_L",
+			"name": "AEH_ThighFrontLower_LE",
+			"parent": "AEH_ThighCorrectiveRoot_LE",
 			"kind": "corrective",
 			"position": [
 				-0.011209106412222322,
@@ -2550,34 +2550,34 @@
 			],
 			"rotation": [
 				0.7071067513842223,
-				-1.8626449023713467e-08,
-				2.9802317094572188e-08,
+				-1.8626449023713467e-8,
+				2.9802317094572188e-8,
 				0.7071068109888706
 			],
 			"optional": true
 		},
 		{
-			"name": "IKFootRoot",
-			"parent": "Root",
+			"name": "AEI_IKFootRoot_CE",
+			"parent": "AE_Root_CE",
 			"kind": "ik",
-			"follows": "Root",
+			"follows": "AE_Root_CE",
 			"position": [
-				0.0,
-				0.0,
-				0.0
+				0,
+				0,
+				0
 			],
 			"rotation": [
-				0.0,
-				0.0,
-				0.0,
-				1.0
+				0,
+				0,
+				0,
+				1
 			]
 		},
 		{
-			"name": "IKFoot_L",
-			"parent": "IKFootRoot",
+			"name": "AEI_IKFoot_LE",
+			"parent": "AEI_IKFootRoot_CE",
 			"kind": "ik",
-			"follows": "Foot_L",
+			"follows": "AE_Foot_LE",
 			"position": [
 				0.1408767491328411,
 				0.011439830435319903,
@@ -2591,10 +2591,10 @@
 			]
 		},
 		{
-			"name": "IKFoot_R",
-			"parent": "IKFootRoot",
+			"name": "AEI_IKFoot_RE",
+			"parent": "AEI_IKFootRoot_CE",
 			"kind": "ik",
-			"follows": "Foot_R",
+			"follows": "AE_Foot_RE",
 			"position": [
 				-0.14087565992861767,
 				0.01134549175360515,
@@ -2608,27 +2608,27 @@
 			]
 		},
 		{
-			"name": "IKHandRoot",
-			"parent": "Root",
+			"name": "AEI_IKHandRoot_CE",
+			"parent": "AE_Root_CE",
 			"kind": "ik",
-			"follows": "Root",
+			"follows": "AE_Root_CE",
 			"position": [
-				0.0,
-				0.0,
-				0.0
+				0,
+				0,
+				0
 			],
 			"rotation": [
-				0.0,
-				0.0,
-				0.0,
-				1.0
+				0,
+				0,
+				0,
+				1
 			]
 		},
 		{
-			"name": "IKHandProp",
-			"parent": "IKHandRoot",
+			"name": "AEI_IKHandProp_CE",
+			"parent": "AEI_IKHandRoot_CE",
 			"kind": "ik",
-			"follows": "Hand_R",
+			"follows": "AE_Hand_RE",
 			"position": [
 				-0.47768338906549646,
 				-0.17939171767040885,
@@ -2642,10 +2642,10 @@
 			]
 		},
 		{
-			"name": "IKHand_L",
-			"parent": "IKHandProp",
+			"name": "AEI_IKHand_LE",
+			"parent": "AEI_IKHandProp_CE",
 			"kind": "ik",
-			"follows": "Hand_L",
+			"follows": "AE_Hand_LE",
 			"position": [
 				0.42080761979476533,
 				-0.7459736149987495,
@@ -2655,72 +2655,72 @@
 				-0.4404692333628269,
 				0.7808171411909354,
 				-0.4430704756214557,
-				1.0758959876147785e-05
+				0.000010758959876147785
 			]
 		},
 		{
-			"name": "IKHand_R",
-			"parent": "IKHandProp",
+			"name": "AEI_IKHand_RE",
+			"parent": "AEI_IKHandProp_CE",
 			"kind": "ik",
-			"follows": "Hand_R",
+			"follows": "AE_Hand_RE",
 			"position": [
-				0.0,
-				0.0,
-				0.0
+				0,
+				0,
+				0
 			],
 			"rotation": [
-				0.0,
+				0,
 				6.9388891086146405e-18,
-				0.0,
-				1.0
+				0,
+				1
 			]
 		},
 		{
-			"name": "Interaction",
-			"parent": "Root",
+			"name": "AES_Interaction_CE",
+			"parent": "AE_Root_CE",
 			"kind": "socket",
 			"position": [
-				0.0,
-				0.0,
-				0.0
+				0,
+				0,
+				0
 			],
 			"rotation": [
-				0.0,
-				0.0,
-				0.0,
-				1.0
+				0,
+				0,
+				0,
+				1
 			]
 		},
 		{
-			"name": "CenterOfMass",
-			"parent": "Root",
+			"name": "AES_CenterOfMass_CE",
+			"parent": "AE_Root_CE",
 			"kind": "socket",
 			"position": [
-				0.0,
-				0.0,
-				0.0
+				0,
+				0,
+				0
 			],
 			"rotation": [
-				0.0,
-				0.0,
-				0.0,
-				1.0
+				0,
+				0,
+				0,
+				1
 			]
 		},
 		{
-			"name": "Mount",
-			"parent": "Root",
+			"name": "AES_Mount_CE",
+			"parent": "AE_Root_CE",
 			"kind": "socket",
 			"position": [
-				0.0,
-				0.0,
-				0.0
+				0,
+				0,
+				0
 			],
 			"rotation": [
-				0.0,
-				0.0,
-				0.0,
-				1.0
+				0,
+				0,
+				0,
+				1
 			]
 		}
 	]

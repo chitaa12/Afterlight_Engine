@@ -13,25 +13,33 @@
 
 namespace AE::Asset {
 
-/// Returns the short canonical extension for a recognized legacy or canonical native format; unknown extensions return nullopt.
+/// Dot-prefixed canonical extension for a saved, instantiable Entity prefab.
+inline constexpr std::string_view kEntityAssetExtension = ".aentity";
+
+/// Returns the canonical extension for a recognized native asset format; unknown or retired extensions return nullopt.
 [[nodiscard]] std::optional<std::string_view> CanonicalAssetExtensionForExtension(std::string_view extension);
 
-/// Strips an optional leading '.' and lowercases ASCII characters ("AEMaterial" / ".AEMaterial" -> "aematerial").
+/// Returns the canonical extension for an asset kind; container-only kinds return nullopt.
+[[nodiscard]] std::optional<std::string_view> CanonicalAssetExtensionForKind(AssetKind kind) noexcept;
+
+/// Strips an optional leading '.' and lowercases ASCII characters ("ASTD" / ".ASTD" -> "astd").
 [[nodiscard]] std::string NormalizeAssetExtension(std::string_view extension);
 
 /// Extracts and normalizes `path.extension()` without touching the filesystem.
 [[nodiscard]] std::string NormalizeAssetPathExtension(const std::filesystem::path& path);
 
-/// Single authoritative mapping from a file extension (with or without leading '.', case-insensitive)
-/// to its expected `.ae*` envelope `AssetKind`. Returns `std::nullopt` for non-envelope files
-/// (such as raw authoring sources or plain text/shader scripts).
+/// Maps specialized extensions to a fixed envelope kind. Generic `.asset` and `.acast` carry their
+/// concrete AssetKind in the envelope header and therefore return `std::nullopt` here.
 [[nodiscard]] std::optional<AssetKind> ExpectedAssetKindForExtension(std::string_view extension);
 
-/// Convenience overload inspecting `path.extension()`.
+/// Resolves the concrete kind from the path; generic `.asset` and `.acast` read the envelope header.
 [[nodiscard]] std::optional<AssetKind> ExpectedAssetKindForPath(const std::filesystem::path& path);
 
-/// True when `extension` (with or without leading '.', case-insensitive) names a native `.ae*`
-/// envelope asset that ships in cooked project content (excludes `.aesave` and `.aebundle`).
+/// True for a valid Prefab envelope at .aentity or a compatible older entity path.
+[[nodiscard]] bool IsEntityAssetPath(const std::filesystem::path& path);
+
+/// True when `extension` (with or without leading '.', case-insensitive) names a native
+/// envelope asset that ships in cooked project content (excludes internal save and bundle containers).
 [[nodiscard]] bool IsCookableNativeEnvelopeExtension(std::string_view extension);
 
 /// True when `extension` names a text/script/shader source file that ships in cooked project content

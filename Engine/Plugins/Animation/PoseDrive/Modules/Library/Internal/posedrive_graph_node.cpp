@@ -2,6 +2,7 @@
 
 #include "posedrive_graph_node.h"
 #include "posedrive_library_clips.h"
+#include "posedrive_live_trace.h"
 
 #include "ae_plugin.hpp"
 #include "posedrive_clip_names.h"
@@ -11,6 +12,7 @@
 #include "posedrive_runtime_databases.h"
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <iterator>
 #include <set>
@@ -31,7 +33,7 @@ std::string ProfileProblem(const ae::GraphNode& node) {
     return "the environment profile \"" + id + "\" is not in the project";
 }
 
-std::vector<NodeSetting> ReadSettings(const ae::GraphNode& node, const bool traversalOnly = false) {
+std::vector<NodeSetting> ReadSettings(const ae::GraphNode& node) {
     std::vector<NodeSetting> settings;
     for (std::uint32_t i = 0U; i < node.SettingCount(); ++i) {
         std::int32_t kind = AE_GRAPH_SETTING_FLOAT;
@@ -39,7 +41,7 @@ std::vector<NodeSetting> ReadSettings(const ae::GraphNode& node, const bool trav
         setting.name = node.SettingName(i, &kind);
         if (kind == AE_GRAPH_SETTING_TEXT) {
             setting.kind = SettingKind::Text;
-            node.Text(setting.name.c_str(), setting.text);
+            static_cast<void>(node.Text(setting.name.c_str(), setting.text));
         } else {
             setting.kind = kind == AE_GRAPH_SETTING_BOOL ? SettingKind::Bool : SettingKind::Float;
             setting.value = static_cast<float>(node.NumberOr(setting.name.c_str(), 0.0));
@@ -58,13 +60,6 @@ std::vector<NodeSetting> ReadSettings(const ae::GraphNode& node, const bool trav
             settings.insert(settings.begin(), std::make_move_iterator(base.begin()), std::make_move_iterator(base.end()));
         }
         break;
-    }
-    if (traversalOnly) {
-        NodeSetting only;
-        only.name = "traversal.only";
-        only.kind = SettingKind::Bool;
-        only.value = 1.0F;
-        settings.push_back(std::move(only));
     }
     return settings;
 }
@@ -108,7 +103,20 @@ public:
                 return true;
             };
         }
+        const auto owner = ae::GraphLiveOwner(step);
+        const PoseSearchReason reason = m_node->LastDecision().reason;
+        // The editor first populates the SDK project index after plugins load. Recover on entering Play
+        // or on a missing runtime database/router, without touching the steady-state search path.
+        if (owner && (reason == PoseSearchReason::None || reason == PoseSearchReason::NoDatabase)) {
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= m_nextProjectLookup) {
+                m_nextProjectLookup = now + std::chrono::seconds(1);
+                RefreshProjectDatabasesIfStale();
+            }
+        }
+        m_liveTrace.BeforeStep(owner, *m_node);
         const std::optional<Playback> change = m_node->Step(input);
+        m_liveTrace.AfterStep(*m_node);
         if (!change) {
             return false;
         }
@@ -125,6 +133,8 @@ public:
 
 private:
     std::unique_ptr<PoseSearchNode> m_node;
+    LivePoseTraceBinding m_liveTrace;
+    std::chrono::steady_clock::time_point m_nextProjectLookup{};
 };
 
 /// A node names its database by id; the project's built databases are loaded on the first node that asks.
@@ -203,9 +213,8 @@ ae::GraphField TextField(std::string name, std::string label, std::string toolti
 
 class NodeType final : public ae::GraphNodeType {
 public:
-    explicit NodeType(const bool traversalOnly) : m_traversalOnly(traversalOnly) {}
     [[nodiscard]] std::string Name() const override {
-        return std::string(m_traversalOnly ? kTraversalNodeType : kPoseSearchNodeType);
+        return std::string(kPoseSearchNodeType);
     }
     /// Every setting an author usually sets (see `PoseSearchFields`); a setting the file holds that is not here, such as
     /// `bind.<channel>` or `category.<id>`, is shown by the editor as it is.
@@ -257,27 +266,25 @@ public:
         if (std::string problem = ProfileProblem(node); !problem.empty()) {
             return problem;
         }
-        return ValidatePoseSearchSettings(ReadSettings(node, m_traversalOnly), *LoadedDatabases(), SearchSettings{}, LoadedRouters().get(), LoadedTraversals().get());
+        return ValidatePoseSearchSettings(ReadSettings(node), *LoadedDatabases(), SearchSettings{}, LoadedRouters().get(), LoadedTraversals().get());
     }
     [[nodiscard]] std::unique_ptr<ae::GraphNodeInstance> Create(const ae::GraphNode& node) const override {
         EnsureDatabase(node);
         if (!ProfileProblem(node).empty()) {
             return nullptr;
         }
-        std::unique_ptr<PoseSearchNode> made = CreatePoseSearchNode(ReadSettings(node, m_traversalOnly), LoadedDatabases(), SearchSettings{}, LoadedRouters(), LoadedTraversals());
+        std::unique_ptr<PoseSearchNode> made = CreatePoseSearchNode(ReadSettings(node), LoadedDatabases(), SearchSettings{}, LoadedRouters(), LoadedTraversals());
         if (!made) {
             return nullptr;
         }
         return std::make_unique<Instance>(std::move(made));
     }
 
-private:
-    bool m_traversalOnly = false;
 };
 
 RoleSettings ReadRoleSettings(const ae::GraphNode& node) {
     RoleSettings settings;
-    node.Text("interaction.set", settings.set);
+    static_cast<void>(node.Text("interaction.set", settings.set));
     if (std::string parameters; node.Text("interaction.parameters", parameters) && !parameters.empty()) {
         settings.parameters = std::move(parameters);
     }
@@ -325,15 +332,34 @@ public:
     }
     /// The only thing an author chooses is the interaction: its roles and its animation library are in it, and the role
     /// a character plays comes from the game at run time (the graph number `interaction.role`).
-    [[nodiscard]] std::vector<ae::GraphField> Fields(const ae::GraphNode&) const override {
-        if (LoadedInteractions()->Count() == 0U) {
+    [[nodiscard]] std::vector<ae::GraphField> Fields(const ae::GraphNode& node) const override {
+        auto ids = ProjectInteractionVariantAssetIds();
+        if (LoadedInteractions()->Count() == 0U && ids.empty()) {
             static_cast<void>(LoadProjectDatabases());
+            ids = ProjectInteractionVariantAssetIds();
         }
-        std::vector<std::string> sets;
         for (const auto& set : LoadedInteractions()->All()) {
-            sets.push_back(set->id);
+            if (std::ranges::find(ids, set->id) == ids.end()) {
+                ids.push_back(set->id);
+            }
         }
-        return {ChoiceField("interaction.set", "Interaction", "The interaction (an .aeinteraction asset) this character plays a role of", std::move(sets))};
+        std::ranges::sort(ids);
+        std::vector<ae::GraphField> fields{ChoiceField("interaction.set", "Interaction",
+            "The Interaction asset this character plays a role of", std::move(ids))};
+        std::string id;
+        if (node.Text("interaction.set", id)) {
+            if (const auto asset = FindProjectInteractionVariants(id)) {
+                std::vector<std::string> variants;
+                for (const auto& variant : asset->variants) {
+                    variants.push_back(variant.pair.id);
+                }
+                if (variants.size() > 1U) {
+                    fields.push_back(ChoiceField("interaction.variant", "Variant",
+                                                 "Which ordinary or directed variant this node uses", std::move(variants)));
+                }
+            }
+        }
+        return fields;
     }
     [[nodiscard]] std::string Validate(const ae::GraphNode& node) const override {
         return Resolve(node).problem;
@@ -345,6 +371,14 @@ public:
         }
         RoleSettings settings = resolved.settings;
         settings.role = "interaction";
+        if (resolved.directed) {
+            ClipPicker pick = [set = resolved.directed, names = resolved.names, parameters = settings.parameters,
+                               variant = resolved.directedVariant](const NumberByName& number, std::string& note) {
+                return PickTakedownClip(*set, parameters, [&names](const std::string& id) { return ClipOfName(names, id); },
+                                        number, note, variant);
+            };
+            return std::make_unique<RoleInstance>(RolePlayer(std::move(settings), std::move(pick)));
+        }
         const std::shared_ptr<const InteractionSet> set = resolved.set;
         const std::vector<ClipName> names = resolved.names;
         const std::string parameters = settings.parameters;
@@ -359,27 +393,65 @@ private:
         std::string problem;
         RoleSettings settings;
         std::shared_ptr<const InteractionSet> set;
+        std::shared_ptr<const TakedownSet> directed;
+        std::string directedVariant;
         std::vector<ClipName> names;
     };
     static Resolved Resolve(const ae::GraphNode& node) {
         Resolved resolved;
         resolved.settings = ReadRoleSettings(node);
-        if (!resolved.settings.set.empty() && LoadedInteractions()->Find(resolved.settings.set) == nullptr) {
+        auto asset = FindProjectInteractionVariants(resolved.settings.set);
+        if (!resolved.settings.set.empty() && !asset && LoadedInteractions()->Find(resolved.settings.set) == nullptr) {
             static_cast<void>(LoadProjectDatabases());
+            asset = FindProjectInteractionVariants(resolved.settings.set);
         }
-        resolved.set = LoadedInteractions()->Find(resolved.settings.set);
+        if (asset) {
+            std::string selection;
+            static_cast<void>(node.Text("interaction.variant", selection));
+            const auto* variant = FindInteractionGraphVariant(*asset, selection);
+            if (variant == nullptr) {
+                resolved.problem = selection.empty() ? "choose an Interaction variant" : "the selected Interaction variant could not be found";
+                return resolved;
+            }
+            InteractionSet selected = variant->pair;
+            selected.id = asset->id;
+            selected.library = asset->library;
+            if (variant->directed) {
+                TakedownSet projection;
+                if (!ProjectDirectedInteractions(*asset, projection)) {
+                    resolved.problem = "the directed Interaction has no valid playback rows";
+                    return resolved;
+                }
+                resolved.directed = std::make_shared<const TakedownSet>(std::move(projection));
+                resolved.directedVariant = variant->pair.id;
+                std::string custom;
+                if (!node.Text("interaction.parameters", custom) || custom.empty()) {
+                    // Keep the established session-number prefix unless the graph supplies a custom one.
+                    resolved.settings.parameters = TakedownRoleSettings{}.parameters;
+                }
+            }
+            resolved.set = std::make_shared<const InteractionSet>(std::move(selected));
+        } else {
+            resolved.set = LoadedInteractions()->Find(resolved.settings.set);
+        }
         if (resolved.set != nullptr && !resolved.set->library.empty()) {
             resolved.names = ReadLibraryClipNames(resolved.set->library);
         }
-        const std::vector<ClipName>& names = resolved.names;
-        resolved.problem = ValidateInteractionNode(resolved.settings, *LoadedInteractions(), [&names](const std::string& id) { return ClipOfName(names, id); });
+        const auto clipOf = [&names = resolved.names](const std::string& id) { return ClipOfName(names, id); };
+        if (asset) {
+            InteractionLibrary single;
+            resolved.problem = single.Set(*resolved.set);
+            if (resolved.problem.empty()) resolved.problem = ValidateInteractionNode(resolved.settings, single, clipOf);
+        } else {
+            resolved.problem = ValidateInteractionNode(resolved.settings, *LoadedInteractions(), clipOf);
+        }
         return resolved;
     }
 };
 
-TakedownRoleSettings ReadTakedownRoleSettings(const ae::GraphNode& node) {
+TakedownRoleSettings ReadLegacyInteractionRoleSettings(const ae::GraphNode& node) {
     TakedownRoleSettings settings;
-    node.Text("takedown.set", settings.set);
+    static_cast<void>(node.Text("takedown.set", settings.set));
     if (std::string parameters; node.Text("takedown.parameters", parameters) && !parameters.empty()) {
         settings.parameters = std::move(parameters);
     }
@@ -388,23 +460,22 @@ TakedownRoleSettings ReadTakedownRoleSettings(const ae::GraphNode& node) {
     return settings;
 }
 
-/// The node that plays one side (attacker or victim) of a row of a takedown while the game says the takedown is on.
-class TakedownRoleNodeType final : public ae::GraphNodeType {
+/// Compatibility node for the legacy graph ID and its saved settings.
+class LegacyInteractionRoleNodeType final : public ae::GraphNodeType {
 public:
     [[nodiscard]] std::string Name() const override {
         return std::string(kTakedownRoleNodeType);
     }
-    /// The only thing an author chooses is the takedown: its rows, its sides and its animation library are in it, and the
+    [[nodiscard]] bool OfferedInPalette() const noexcept override { return false; }
+    /// The only thing an author chooses is the interaction: its rows, its sides and its animation library are in it, and the
     /// row and the side a character plays come from the game at run time (graph numbers).
     [[nodiscard]] std::vector<ae::GraphField> Fields(const ae::GraphNode&) const override {
-        if (LoadedTakedowns()->Count() == 0U) {
+        auto sets = ProjectDirectedSetIds();
+        if (sets.empty()) {
             static_cast<void>(LoadProjectDatabases());
+            sets = ProjectDirectedSetIds();
         }
-        std::vector<std::string> sets;
-        for (const auto& set : LoadedTakedowns()->All()) {
-            sets.push_back(set->id);
-        }
-        return {ChoiceField("takedown.set", "Takedown", "The takedown (an .aetakedown asset) this character plays a side of", std::move(sets))};
+        return {ChoiceField("takedown.set", "Interaction", "The directed Interaction bound to this saved node", std::move(sets))};
     }
     [[nodiscard]] std::string Validate(const ae::GraphNode& node) const override {
         const Resolved resolved = Resolve(node);
@@ -439,16 +510,23 @@ private:
     };
     static Resolved Resolve(const ae::GraphNode& node) {
         Resolved resolved;
-        resolved.settings = ReadTakedownRoleSettings(node);
-        if (!resolved.settings.set.empty() && LoadedTakedowns()->Find(resolved.settings.set) == nullptr) {
+        resolved.settings = ReadLegacyInteractionRoleSettings(node);
+        resolved.set = FindProjectDirectedSet(resolved.settings.set);
+        if (!resolved.settings.set.empty() && !resolved.set) {
             static_cast<void>(LoadProjectDatabases());
+            resolved.set = FindProjectDirectedSet(resolved.settings.set);
         }
-        resolved.set = LoadedTakedowns()->Find(resolved.settings.set);
         if (resolved.set != nullptr && !resolved.set->library.empty()) {
             resolved.names = ReadLibraryClipNames(resolved.set->library);
         }
         const std::vector<ClipName>& names = resolved.names;
-        resolved.problem = ValidateTakedownNode(resolved.settings, *LoadedTakedowns(), [&names](const std::string& id) { return ClipOfName(names, id); });
+        TakedownLibrary selected;
+        if (resolved.set) {
+            resolved.problem = selected.Set(*resolved.set);
+        }
+        if (resolved.problem.empty()) {
+            resolved.problem = ValidateTakedownNode(resolved.settings, selected, [&names](const std::string& id) { return ClipOfName(names, id); });
+        }
         return resolved;
     }
 };
@@ -480,15 +558,15 @@ std::shared_ptr<InteractionLibrary> LoadedInteractions() {
     return library;
 }
 
-std::shared_ptr<TakedownLibrary> LoadedTakedowns() {
+std::shared_ptr<TakedownLibrary> LoadedLegacyInteractions() {
     static const std::shared_ptr<TakedownLibrary> library = std::make_shared<TakedownLibrary>();
     return library;
 }
 
 bool RegisterPoseSearchGraphNode() {
-    return ae::RegisterGraphNodeType(std::make_shared<NodeType>(false)) && ae::RegisterGraphNodeType(std::make_shared<NodeType>(true)) &&
+    return ae::RegisterGraphNodeType(std::make_shared<NodeType>()) &&
            ae::RegisterGraphNodeType(std::make_shared<RoleNodeType>()) &&
-           ae::RegisterGraphNodeType(std::make_shared<TakedownRoleNodeType>());
+           ae::RegisterGraphNodeType(std::make_shared<LegacyInteractionRoleNodeType>());
 }
 
 } // namespace AE::PoseDrive

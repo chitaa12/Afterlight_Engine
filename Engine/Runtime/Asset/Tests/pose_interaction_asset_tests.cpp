@@ -34,7 +34,7 @@ TEST(PoseInteractionAssetTest, ARegisteredExtensionMapsToItsKind) {
 }
 
 TEST(PoseInteractionAssetTest, SaveThenLoadRoundTripsTheText) {
-    const std::filesystem::path path = TestPath("ae_pose_interaction_round_trip.aeinteraction");
+    const std::filesystem::path path = TestPath("ae_pose_interaction_round_trip.asset");
     std::filesystem::remove(path);
     const PoseInteractionAsset original = MakeAsset();
     ASSERT_TRUE(SavePoseInteractionAsset(original, path));
@@ -62,7 +62,7 @@ TEST(PoseInteractionAssetTest, ValidationRefusesWhatCannotBeStored) {
 }
 
 TEST(PoseInteractionAssetTest, AnInvalidAssetIsNotWritten) {
-    const std::filesystem::path path = TestPath("ae_pose_interaction_invalid.aeinteraction");
+    const std::filesystem::path path = TestPath("ae_pose_interaction_invalid.asset");
     std::filesystem::remove(path);
     PoseInteractionAsset bad = MakeAsset();
     bad.json = "nope";
@@ -71,7 +71,7 @@ TEST(PoseInteractionAssetTest, AnInvalidAssetIsNotWritten) {
 }
 
 TEST(PoseInteractionAssetTest, ALoadRefusesAnotherKindAndLeavesTheOutputAlone) {
-    const std::filesystem::path path = TestPath("ae_pose_interaction_wrong_kind.aeanimlib");
+    const std::filesystem::path path = TestPath("ae_pose_interaction_wrong_kind.acast");
     std::filesystem::remove(path);
     AnimationLibraryAsset library;
     library.libraryId = "lib";
@@ -80,7 +80,7 @@ TEST(PoseInteractionAssetTest, ALoadRefusesAnotherKindAndLeavesTheOutputAlone) {
     const PoseInteractionAsset before = out;
     EXPECT_FALSE(LoadPoseInteractionAsset(path, out));
     EXPECT_EQ(out, before);
-    EXPECT_FALSE(LoadPoseInteractionAsset(TestPath("ae_pose_interaction_missing.aeinteraction"), out));
+    EXPECT_FALSE(LoadPoseInteractionAsset(TestPath("ae_pose_interaction_missing.asset"), out));
     std::filesystem::remove(path);
 }
 

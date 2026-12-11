@@ -91,7 +91,7 @@ struct RetargetPlan final {
 /// Optional progress callback while scanning a batch of animations: (done, total, label).
 using RetargetPlanProgress = std::function<void(std::size_t done, std::size_t total, const std::string& what)>;
 
-/// Reads the character (a `.aemodel` with a skin) and the animations (plus any takes embedded in
+/// Reads the character (a `.asset` with a skin) and the animations (plus any takes embedded in
 /// `modelFile`) and works out the plan without touching a file.
 [[nodiscard]] RetargetPlan PlanRetarget(const std::filesystem::path& modelFile,
                                               std::span<const std::filesystem::path> animations,

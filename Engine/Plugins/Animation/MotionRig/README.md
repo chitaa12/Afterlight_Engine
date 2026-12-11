@@ -55,7 +55,8 @@ Host tests cover transactional pose commit, old ABI descriptors, unload and bone
 These are included in the `AETests` target. The headless Linux harness also runs the real
 plugin through the graph evaluator, covering live setting edits without resetting the input
 clip, repairing bone selections during playback, plugin reload, cloned graphs, delayed plugin
-resources, and parameter/ragdoll weights.
+resources, and parameter/ragdoll weights. A parented torso/shoulder/neck/head clip
+checks hand offset and elbow continuity over 120 preview frames.
 ASan/UBSan are enabled by default. From the repository root, with ThirdParty dependencies populated:
 
 ```sh

@@ -118,6 +118,78 @@ class MotionRigGraphTest : public ::testing::Test {
         EXPECT_LT(std::abs(skeleton.pose[0].rotation.w), 0.99F);
     }
 };
+
+TEST_F(MotionRigGraphTest, AnimatedCharacterKeepsHandAtHeadOffsetAcrossPlayback) {
+    // A parented character rig with a moving torso, head, and animated shoulder.
+    const char *names[]{"root", "chest", "upperarm_l", "lowerarm_l", "hand_l", "neck", "head"};
+    const int parents[]{-1, 0, 1, 2, 3, 1, 5};
+    skeleton.bones.clear();
+    clip.bones.clear();
+    skeleton.bones.resize(7);
+    clip.durationSeconds = 2.0;
+    graph.nodes[1].loop = false;
+    for (int i = 0; i < 7; ++i) {
+        auto &bone = skeleton.bones[i];
+        bone.name = names[i];
+        bone.parentIndex = parents[i];
+        if (i == 3 || i == 4)
+            bone.localPosition.x = 1;
+        if (i == 5)
+            bone.localPosition.y = 0.3F;
+        Asset::AnimationAssetSample first;
+        first.pose.position = bone.localPosition;
+        auto last = first;
+        last.timeSeconds = 2.0;
+        if (i == 1) { // turn and raise the torso over two seconds
+            last.pose.rotation.z = 0.17364818F;
+            last.pose.rotation.w = 0.98480775F;
+            last.pose.position.y = 0.12F;
+        }
+        if (i == 2) { // an independent shoulder animation is blended by the solver
+            last.pose.rotation.z = -0.25881905F;
+            last.pose.rotation.w = 0.96592583F;
+        }
+        if (i == 6) { // head pitches up as the character moves
+            last.pose.rotation.x = 0.5F;
+            last.pose.rotation.w = 0.8660254F;
+        }
+        clip.bones.push_back(Asset::AnimationAssetBoneTrack{bone.name, {first, last}});
+    }
+    Set("target_x", 1.0F);
+    Set("target_y", 0.35F);
+    Set("target_z", 0.1F);
+    Set("pole_x", 0.0F);
+    Set("pole_y", 1.0F);
+    Set("pole_anchor", 1.0F);
+    Set("orient_hand", 1.0F);
+    ASSERT_TRUE(Scene::IsAnimationGraphComponentValid(graph));
+    Math::Vector3 previousElbow{};
+    for (int frame = 0; frame < 120; ++frame) {
+        Step();
+        ASSERT_EQ(skeleton.pose.size(), 7U);
+        std::array<Math::Vector3, 7> positions{};
+        std::array<Math::Quaternion, 7> rotations{};
+        for (int i = 0; i < 7; ++i) {
+            const auto &local = skeleton.pose[i];
+            const int parent = parents[i];
+            if (parent < 0) {
+                positions[i] = local.position;
+                rotations[i] = local.rotation;
+            } else {
+                positions[i] = positions[parent] + Math::RotateVector(rotations[parent], local.position);
+                rotations[i] = Math::Multiply(rotations[parent], local.rotation);
+            }
+        }
+        const Math::Vector3 expected =
+            positions[6] + Math::RotateVector(rotations[6], Math::Vector3{1.0F, 0.35F, 0.1F});
+        EXPECT_LT(Math::Length(positions[4] - expected), 0.002F) << "frame " << frame;
+        EXPECT_LT(Math::Length(positions[3] - previousElbow), frame == 0 ? 3.0F : 0.08F)
+            << "elbow jump at frame " << frame;
+        previousElbow = positions[3];
+    }
+    EXPECT_GT(graph.nodeStates[1].timeSeconds, 1.9);
+}
+
 TEST_F(MotionRigGraphTest, LiveSettingsRefreshOnlyTheModifier) {
     Step();
     ExpectSolved();

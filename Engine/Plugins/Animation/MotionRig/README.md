@@ -66,6 +66,7 @@ cmake --build .aebt/motionrig-headless -j4
 ctest --test-dir .aebt/motionrig-headless --output-on-failure
 ```
 
+The solver benchmark is built separately in `Benchmarks/`; it is not part of `AETests`.
 For solver CPU measurements on the target machine, build without sanitizers:
 
 ```sh

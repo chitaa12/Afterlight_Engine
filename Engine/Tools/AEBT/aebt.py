@@ -233,6 +233,11 @@ PLUGIN_MODULE_TYPES = ("Plugin", "PluginCore")
 PLUGIN_SHIPPED_ENTRIES = ("Config",)
 
 
+def plugin_library_filename(module_name: str, platform: str) -> str:
+    """The native plugin filename used by the linker and by test loaders."""
+    return f"{module_name}.dll" if platform == "Windows" else f"lib{module_name}.so"
+
+
 def plugin_manifest(folder: Path) -> Path | None:
     """Returns the single canonical descriptor in a plugin folder."""
     descriptors = sorted(folder.glob("*.plugin"))
@@ -873,10 +878,7 @@ class EngineBuilder:
 
     def link_plugin_library(self, module, objects, toolchain, configuration, bin_dir, platform):
         """Links a Plugin module into `<bin>/Plugins/<folder>/<library>`, with its own Rust crate when it has one."""
-        if platform == "Windows":
-            library_name = f"{module.name}.dll"
-        else:
-            library_name = f"lib{module.name}.so"
+        library_name = plugin_library_filename(module.name, platform)
         destination = bin_dir / "Plugins" / self.plugin_root_of(module).name
         destination.mkdir(parents=True, exist_ok=True)
         output = destination / library_name
@@ -1200,6 +1202,7 @@ class EngineBuilder:
                     self.modules[name].private_defs.append("AE_HAS_RUST=1")
 
         if "CoreTests" in self.modules:
+            motionrig_library = plugin_library_filename("MotionRigLibrary", platform)
             self.modules["CoreTests"].private_defs.extend([
                 f'AE_TEST_PLUGIN_VALID_PATH="{bin_dir / "libae_test_plugin_valid.so"}"',
                 f'AE_TEST_PLUGIN_BAD_PROTOCOL_PATH="{bin_dir / "libae_test_plugin_bad_protocol.so"}"',
@@ -1214,7 +1217,7 @@ class EngineBuilder:
                 f'AE_TEST_PLUGIN_CHARACTER_PATH="{bin_dir / "libae_test_plugin_character.so"}"',
                 f'AE_TEST_PLUGIN_CPP_PATH="{bin_dir / "libae_test_plugin_cpp.so"}"',
                 f'AE_POSEDRIVE_LIBRARY_PATH="{bin_dir / "Plugins" / "PoseDrive" / "libPoseDriveLibrary.so"}"',
-                f'AE_MOTIONRIG_LIBRARY_PATH="{bin_dir / "Plugins" / "MotionRig" / "libMotionRigLibrary.so"}"',
+                f'AE_MOTIONRIG_LIBRARY_PATH="{bin_dir / "Plugins" / "MotionRig" / motionrig_library}"',
                 f'AE_TEST_PLUGIN_HOSTED_PATH="{bin_dir / "libae_test_plugin_hosted.so"}"',
                 f'AE_TEST_PLUGIN_HOSTED_DENIED_PATH="{bin_dir / "libae_test_plugin_hosted_denied.so"}"',
                 f'AE_TEST_PLUGIN_HOSTED_FAILING_PATH="{bin_dir / "libae_test_plugin_hosted_failing.so"}"',

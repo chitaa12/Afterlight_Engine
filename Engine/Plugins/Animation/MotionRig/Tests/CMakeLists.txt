@@ -79,5 +79,6 @@ add_dependencies(MotionRigTests MotionRigLibrary)
 enable_testing()
 add_test(NAME MotionRigHeadless COMMAND MotionRigTests)
 
-add_executable(MotionRigBenchmark motionrig_benchmark.cpp "${MOTIONRIG_ROOT}/Runtime/Internal/motionrig.cpp")
+add_executable(MotionRigBenchmark "${MOTIONRIG_ROOT}/Benchmarks/motionrig_benchmark.cpp"
+    "${MOTIONRIG_ROOT}/Runtime/Internal/motionrig.cpp")
 target_include_directories(MotionRigBenchmark PRIVATE "${AE_ROOT}/Engine/PluginSDK/Expose" "${MOTIONRIG_ROOT}/Runtime/Expose")

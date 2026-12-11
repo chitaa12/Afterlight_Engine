@@ -163,7 +163,8 @@ SolveStatus ApplyArm(AeGraphPose &pose, const ArmSettings &s) noexcept {
     V direction = requested > epsilon ? delta * (1 / requested) : Unit(c.position - a.position);
     if (Length(direction) < epsilon)
         direction = Unit(b.position - a.position);
-    V bend = ReadV(s.pole) - direction * Dot(ReadV(s.pole), direction);
+    const V pole = s.anchored && s.poleAnchored ? Rotate(global[anchor].rotation, ReadV(s.pole)) : ReadV(s.pole);
+    V bend = pole - direction * Dot(pole, direction);
     if (Length(bend) < epsilon) {
         const V old = b.position - a.position;
         bend = old - direction * Dot(old, direction);

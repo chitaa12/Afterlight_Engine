@@ -83,6 +83,45 @@ TEST(MotionRig, AnchorPitchSweepMaintainsOffsetAndOrientation) {
                 EXPECT_NEAR(hand[i][j], anchor[i][j], 1e-4);
     }
 }
+
+TEST(MotionRig, AnchorRelativeElbowTracksAnchorRoll) {
+    for (int angle = -150; angle <= 150; angle += 15) {
+        Rig r;
+        const double radians = angle * 3.141592653589793 / 180.0;
+        r.local[3].rotation[2] = static_cast<float>(std::sin(radians / 2));
+        r.local[3].rotation[3] = static_cast<float>(std::cos(radians / 2));
+        r.settings.target[0] = 1.2F;
+        r.settings.target[1] = r.settings.target[2] = 0;
+        r.settings.pole[0] = 0;
+        r.settings.pole[1] = 1;
+        r.settings.pole[2] = 0;
+        r.settings.poleAnchored = true;
+        ASSERT_EQ(r.Solve(), SolveStatus::Applied);
+        const auto elbow = Product(MatrixOf(r.local[0]), MatrixOf(r.local[1]));
+        EXPECT_NEAR(elbow[0][3], 0.6 * std::cos(radians) - 0.8 * std::sin(radians), 1e-4);
+        EXPECT_NEAR(elbow[1][3], 0.6 * std::sin(radians) + 0.8 * std::cos(radians), 1e-4);
+        r.ExpectTarget(1.2 * std::cos(radians), 1.2 * std::sin(radians), 0);
+    }
+}
+TEST(MotionRig, RotatedParentsAndAnimatedJointsReachTarget) {
+    for (int angle = -170; angle <= 170; angle += 17) {
+        Rig r;
+        const double half = angle * 3.141592653589793 / 360;
+        r.local[0].rotation[2] = static_cast<float>(std::sin(half));
+        r.local[0].rotation[3] = static_cast<float>(std::cos(half));
+        r.local[1].rotation[2] = static_cast<float>(std::sin(half * 0.4));
+        r.local[1].rotation[3] = static_cast<float>(std::cos(half * 0.4));
+        r.settings.pole[0] = -0.7F;
+        r.settings.pole[1] = 0.4F;
+        const auto status = r.Solve();
+        ASSERT_EQ(status, SolveStatus::Applied);
+        r.ExpectTarget(1, 1, 0);
+        const auto hand = r.Hand();
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j)
+                EXPECT_NEAR(hand[i][j], i == j ? 1 : 0, 1e-4);
+    }
+}
 TEST(MotionRig, UnreachableTargetClampsWithoutStretching) {
     Rig r;
     r.settings.target[0] = 100;

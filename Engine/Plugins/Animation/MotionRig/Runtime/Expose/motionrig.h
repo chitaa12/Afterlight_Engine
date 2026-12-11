@@ -14,6 +14,7 @@ struct ArmSettings final {
     float target[3]{0.25F, -0.25F, 0.35F}; // anchor-local offset, or skeleton-space target
     float orientation[4]{0, 0, 0, 1};      // anchor-relative, or skeleton-space
     float pole[3]{0, -1, 0};               // skeleton-space elbow direction (not a point)
+    bool poleAnchored = false;             // rotate elbow direction with the anchor when enabled
     float weight = 1.0F;
     float minimumBendDegrees = 1.0F; // 0 = straight
     float maximumBendDegrees = 155.0F;

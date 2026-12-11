@@ -15,7 +15,8 @@ Experimental C++ animation plugin. The first milestone supplies **Hand Anchor** 
 5. For Hand Anchor, choose a head/chest/weapon bone outside the solved arm chain.
    Set Target X/Y/Z to the desired offset in the anchor's local coordinates, in meters.
    For Two Bone Arm IK, Target X/Y/Z is a point in skeleton coordinates.
-6. Set the skeleton-space elbow direction, blend weight and elbow bend limits.
+6. Set the elbow direction, blend weight and elbow bend limits. Enable **Elbow follows anchor**
+   to rotate that direction with the anchor on Hand Anchor nodes.
    Zero degrees is straight. Rotation X/Y/Z/W is a quaternion, normalized by the solver;
    Hand Anchor interprets it relative to the anchor, and Arm IK in skeleton coordinates.
    Disable Orient Hand to retain the hand's local animated rotation.
@@ -63,7 +64,17 @@ cmake --build .aebt/motionrig-headless -j4
 ctest --test-dir .aebt/motionrig-headless --output-on-failure
 ```
 
-No window or graphics context is created by this harness. It does not replace testing the editor UI.
+For solver CPU measurements on the target machine, build without sanitizers:
+
+```sh
+cmake -S Engine/Plugins/Animation/MotionRig/Tests -B .aebt/motionrig-perf -DCMAKE_BUILD_TYPE=Release -DMOTIONRIG_SANITIZERS=OFF
+cmake --build .aebt/motionrig-perf --target MotionRigBenchmark -j4
+.aebt/motionrig-perf/MotionRigBenchmark
+```
+
+The benchmark prints per-call and per-frame CPU time for 1 or 100 characters. It excludes
+animation graph evaluation, skinning, rendering, and device-specific work. Its values are
+measurements, not a frame-rate guarantee. No window or graphics context is created by this harness. It does not replace testing the editor UI.
 Authored settings changes recreate only the affected external node. Registry changes let an
 existing graph recover after plugin reload without resetting its input clip or state machine.
 

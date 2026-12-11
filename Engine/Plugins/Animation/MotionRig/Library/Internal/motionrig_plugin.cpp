@@ -44,6 +44,7 @@ ArmSettings Settings(void *mode, const AeGraphNodeView *node) {
     s.pole[0] = Number(node, "pole_x", 0);
     s.pole[1] = Number(node, "pole_y", -1);
     s.pole[2] = Number(node, "pole_z", 0);
+    s.poleAnchored = Number(node, "pole_anchor", 0) >= 0.5F;
     s.weight = Number(node, "weight", 1);
     s.minimumBendDegrees = Number(node, "min_bend", 1);
     s.maximumBendDegrees = Number(node, "max_bend", 155);
@@ -133,9 +134,10 @@ uint32_t Describe(void *, const AeGraphNodeView *, char *out, uint32_t capacity)
         "number\ttarget_x\tTarget X\tMeters; anchor-local offset or skeleton-space target\t-1000\t1000\t0.001\t0.25\t\n"
         "number\ttarget_y\tTarget Y\tMeters\t-1000\t1000\t0.001\t-0.25\t\n"
         "number\ttarget_z\tTarget Z\tMeters\t-1000\t1000\t0.001\t0.35\t\n"
-        "number\tpole_x\tElbow direction X\tSkeleton-space direction\t-1\t1\t0.01\t0\t\n"
+        "number\tpole_x\tElbow direction X\tSkeleton-space or anchor-relative direction\t-1\t1\t0.01\t0\t\n"
         "number\tpole_y\tElbow direction Y\tSkeleton-space direction\t-1\t1\t0.01\t-1\t\n"
-        "number\tpole_z\tElbow direction Z\tSkeleton-space direction\t-1\t1\t0.01\t0\t\n"
+        "number\tpole_z\tElbow direction Z\tSkeleton-space or anchor-relative direction\t-1\t1\t0.01\t0\t\n"
+        "bool\tpole_anchor\tElbow follows anchor\tHand Anchor only: rotate elbow direction with anchor\t0\t1\t1\t0\t\n"
         "number\tweight\tWeight\tBlend with input animation\t0\t1\t0.01\t1\t\n"
         "number\tmin_bend\tMinimum elbow bend\tDegrees; zero is straight\t0\t179.9\t1\t1\t\n"
         "number\tmax_bend\tMaximum elbow bend\tDegrees\t0\t179.9\t1\t155\t\n"

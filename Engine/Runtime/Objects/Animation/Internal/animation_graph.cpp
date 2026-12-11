@@ -222,7 +222,7 @@ public:
             case Kind::UsePose:
                 return EvaluateUsePose(node, deltaSeconds, weight, phase);
             case Kind::External:
-                return EvaluateExternal(node, state, deltaSeconds, weight);
+                return EvaluateExternal(node, state, deltaSeconds, weight, phase);
         }
         return {};
     }
@@ -230,20 +230,39 @@ public:
     /// External: the node's type picks the clip and the place in it; this plays it, and fades from the one it
     /// leaves when the type switches.
     [[nodiscard]] Result EvaluateExternal(const AnimationGraphNode& node, AnimationGraphNodeState& state,
-                                          const float deltaSeconds, const float weight) {
+                                          const float deltaSeconds, const float weight, const std::optional<float> phase) {
         if (state.external.IsEmpty()) {
             const std::shared_ptr<const IAnimationExternalNodeType> type = AnimationExternalNodes().Find(node.externalType);
             if (type == nullptr) {
-                return {};   // the plugin that supplies this type is not loaded: no pose
+                return node.inputs.size() == 1U ? EvaluateInput(node, 0U, deltaSeconds, weight, phase) : Result{};
             }
             state.external = AnimationExternalInstanceHandle(type->Create(node));
         }
         auto* const instance = dynamic_cast<IAnimationExternalNodeInstance*>(state.external.Get());
         if (instance == nullptr) {
-            return {};
+            return node.inputs.size() == 1U ? EvaluateInput(node, 0U, deltaSeconds, weight, phase) : Result{};
         }
         const AnimationExternalContext context{node, m_tree.parameters, deltaSeconds, state.externalClip,
                                                state.externalTimeSeconds, state.externalStarted};
+        if (instance->IsPoseModifier()) {
+            Result input = EvaluateInput(node, 0U, deltaSeconds, weight, phase);
+            if (input.pose && m_skeleton && input.pose->size() == m_skeleton->bones.size()) {
+                const float influence = std::isfinite(m_skeleton->ragdollWeight)
+                    ? 1.0F - std::clamp(m_skeleton->ragdollWeight, 0.0F, 1.0F) : 1.0F;
+                if (influence > 0.0F && input.pose->size() <= kMaximumSkeletonBones) {
+                    if (influence < 1.0F) {
+                        std::array<Math::Quaternion, kMaximumSkeletonBones> original{};
+                        for (std::size_t i = 0; i < input.pose->size(); ++i) original[i] = (*input.pose)[i].rotation;
+                        instance->ModifyPose(context, m_skeleton->bones, *input.pose);
+                        for (std::size_t i = 0; i < input.pose->size(); ++i)
+                            (*input.pose)[i].rotation = Slerp(original[i], (*input.pose)[i].rotation, influence);
+                    } else {
+                        instance->ModifyPose(context, m_skeleton->bones, *input.pose);
+                    }
+                }
+            }
+            return input;
+        }
         if (const std::optional<AnimationExternalPlayback> next = instance->Step(context)) {
             const bool hadAnimation = state.externalStarted || state.externalClip.value != 0U;
             if (hadAnimation && next->fadeSeconds > 0.0F && state.externalClip.value != 0U) {

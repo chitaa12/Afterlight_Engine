@@ -3,6 +3,7 @@
 #pragma once
 
 #include <memory>
+#include <span>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -13,13 +14,17 @@
 #include "animation_graph_component.h"
 #include "asset_guid.h"
 
+namespace AE::Core {
+struct TransformPose;
+}
+
 namespace AE::Scene {
+struct SkeletonBone;
 
 // The seam through which a plugin supplies a graph node. An External node names a type; the type, registered here by
 // the plugin that owns it, decides each step which animation the node plays and where in it. The engine does the rest
 // the way it does for a Clip node: it samples the clip, conforms it to the skeleton, mixes root motion, fires the clip's
-// events and fades from the animation it leaves. A plugin therefore never touches bones or poses, and the engine does
-// not know what any type means.
+// events and fades from the animation it leaves. An optional modifier instead transforms the pose of its single input.
 
 /// What a type is told each step.
 struct AnimationExternalContext final {
@@ -56,6 +61,8 @@ struct AnimationExternalField final {
         Text,
         /// One of `choices` (stored as text); the empty text is "none".
         Choice,
+        /// A bone name chosen from the preview skeleton. Stored as text.
+        Bone,
     };
     /// The name the setting has in the node (`AnimationExternalParameter::name`).
     std::string name;
@@ -79,6 +86,9 @@ class IAnimationExternalNodeInstance : public IAnimationExternalInstance {
 public:
     /// Called once per graph step. Returns the animation to switch to, or nothing to carry on with the current one.
     [[nodiscard]] virtual std::optional<AnimationExternalPlayback> Step(const AnimationExternalContext& context) = 0;
+    [[nodiscard]] virtual bool IsPoseModifier() const noexcept { return false; }
+    virtual void ModifyPose(const AnimationExternalContext&, std::span<const SkeletonBone>,
+                            std::span<Core::TransformPose>) {}
     /// Why the node is doing what it is, in a line, for tools. Empty when it has nothing to say.
     [[nodiscard]] virtual std::string Explain() const {
         return {};
@@ -95,6 +105,7 @@ public:
     [[nodiscard]] virtual std::string Validate(const AnimationGraphNode& node) const = 0;
     /// A new instance for `node`, or null when it cannot be made (the node then shows no pose).
     [[nodiscard]] virtual std::unique_ptr<IAnimationExternalNodeInstance> Create(const AnimationGraphNode& node) const = 0;
+    [[nodiscard]] virtual bool IsPoseModifier() const noexcept { return false; }
     /// The settings an author can set on `node`, for the editor. They may depend on the node's own settings (the rows
     /// of a takedown depend on which takedown is chosen). Empty when the type does not describe them.
     [[nodiscard]] virtual std::vector<AnimationExternalField> Fields(const AnimationGraphNode& node) const {

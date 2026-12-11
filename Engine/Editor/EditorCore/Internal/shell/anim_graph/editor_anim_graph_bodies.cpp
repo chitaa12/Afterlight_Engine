@@ -707,12 +707,20 @@ prism::Ref<prism::Widget> EditorAnimGraphPanel::BuildBody(const Node& node) {
                         control = text;
                         break;
                     }
+                    case Scene::AnimationExternalField::Kind::Bone:
                     case Scene::AnimationExternalField::Kind::Choice: {
                         const std::string current = Scene::AnimationExternalText(node, field);
                         std::vector<std::string> values{std::string{}};
                         std::vector<std::string> items{"(none)"};
                         int selected = 0;
-                        for (const std::string& choice : field.choices) {
+                        std::vector<std::string> choices = field.choices;
+                        if (field.kind == Scene::AnimationExternalField::Kind::Bone) {
+                            const auto& em = m_editor.m_services->GetEntityManager();
+                            if (m_view.skeleton != Scene::kInvalidEntity && em.HasComponent<Scene::Skeleton3DComponent>(m_view.skeleton)) {
+                                for (const auto& bone : em.GetComponent<Scene::Skeleton3DComponent>(m_view.skeleton).bones) choices.push_back(bone.name);
+                            }
+                        }
+                        for (const std::string& choice : choices) {
                             values.push_back(choice);
                             items.push_back(choice);
                             if (choice == current) {

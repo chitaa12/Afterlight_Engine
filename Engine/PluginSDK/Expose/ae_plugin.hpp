@@ -1563,7 +1563,7 @@ public:
 
 /// One setting a node type offers, for the editor's controls (see `GraphNodeType::Fields`).
 struct GraphField final {
-    enum class Kind { Number, Bool, Text, Choice };
+    enum class Kind { Number, Bool, Text, Choice, Bone };
     Kind kind = Kind::Text;
     /// The name the setting has in the node (what `GraphNode::Number` and `GraphNode::Text` are asked for).
     std::string name;
@@ -1652,7 +1652,7 @@ inline bool RegisterGraphNodeType(std::shared_ptr<GraphNodeType> type) {
         std::string lines;
         for (const GraphField& field : static_cast<Held*>(user)->type->Fields(GraphNode(node))) {
             const char* kind = field.kind == GraphField::Kind::Number ? "number" : field.kind == GraphField::Kind::Bool ? "bool"
-                               : field.kind == GraphField::Kind::Text ? "text" : "choice";
+                               : field.kind == GraphField::Kind::Text ? "text" : field.kind == GraphField::Kind::Bone ? "bone" : "choice";
             lines += std::string(kind) + '\t' + clean(field.name) + '\t' + clean(field.label) + '\t' + clean(field.tooltip) + '\t' +
                      decimal(field.minimum) + '\t' + decimal(field.maximum) + '\t' + decimal(field.step) + '\t' + decimal(field.defaultNumber) +
                      '\t' + clean(field.defaultText);

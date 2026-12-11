@@ -1,0 +1,15 @@
+{
+  "id": "ae.motionrig",
+  "displayName": "MotionRig",
+  "version": "0.1.0",
+  "description": "Procedural hand anchoring and constrained arm animation nodes.",
+  "category": "Animation",
+  "author": "Westward Studio",
+  "libraries": {
+    "linux": "libMotionRigLibrary.so",
+    "windows": "MotionRigLibrary.dll",
+    "android": "libMotionRigLibrary.so"
+  },
+  "experimental": true,
+  "enabledByDefault": false
+}

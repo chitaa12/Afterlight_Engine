@@ -1216,6 +1216,7 @@ class EngineBuilder:
                 f'AE_TEST_PLUGIN_CHARACTER_PATH="{bin_dir / "libae_test_plugin_character.so"}"',
                 f'AE_TEST_PLUGIN_CPP_PATH="{bin_dir / "libae_test_plugin_cpp.so"}"',
                 f'AE_POSEDRIVE_LIBRARY_PATH="{bin_dir / "Plugins" / "PoseDrive" / "libPoseDriveLibrary.so"}"',
+                f'AE_MOTIONRIG_LIBRARY_PATH="{bin_dir / "Plugins" / "MotionRig" / "libMotionRigLibrary.so"}"',
                 f'AE_TEST_PLUGIN_HOSTED_PATH="{bin_dir / "libae_test_plugin_hosted.so"}"',
                 f'AE_TEST_PLUGIN_HOSTED_DENIED_PATH="{bin_dir / "libae_test_plugin_hosted_denied.so"}"',
                 f'AE_TEST_PLUGIN_HOSTED_FAILING_PATH="{bin_dir / "libae_test_plugin_hosted_failing.so"}"',

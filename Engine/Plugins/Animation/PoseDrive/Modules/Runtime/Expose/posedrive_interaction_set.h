@@ -18,7 +18,7 @@ namespace AE::PoseDrive {
 // touches the other one), and links say which contacts of which roles meet. The start conditions say when the set
 // fits: ranges of numbers about the partner (`partner.*`, measured from the two characters' poses) or any number the
 // graph supplies. Nothing here knows what a handshake, a throw or a hug is: roles, clips, anchors, contacts and ranges
-// are all the author's. The file is `.aeinteraction`.
+// are all the author's. The file is `.asset`.
 
 inline constexpr std::uint32_t kInteractionSchemaVersion = 1U;
 inline constexpr std::size_t kMinimumInteractionRoles = 2U;
@@ -64,12 +64,12 @@ struct CorrectionWindow final {
 };
 
 /// Why `path` cannot be a library path (empty: it can, or it is empty = none chosen): at most 260 bytes, no control
-/// characters, not absolute, no ".." part, ending in ".aeanimlib".
+/// characters, not absolute, no ".." part, ending in ".acast".
 [[nodiscard]] std::string LibraryPathProblem(const std::string& path);
 
 struct InteractionSet final {
     std::string id;
-    /// The animation library (a project path such as "Animations/moves.aeanimlib") whose clips the roles name; empty
+    /// The animation library (a project path such as "Animations/moves.asset") whose clips the roles name; empty
     /// when none is chosen yet. A node that plays the set needs only the set. (A takedown's row pair leaves it empty:
     /// the takedown holds the library.)
     std::string library;

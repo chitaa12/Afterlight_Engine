@@ -28,7 +28,7 @@ struct AnimationLibraryEntry final {
 };
 
 /// The CPU-side, engine-native representation of an animation library asset: a named, persisted,
-/// ordered collection of `.aeanim` clips that AnimationSequencer players load from, instead of
+/// ordered collection of `.acast` clips that AnimationSequencer players load from, instead of
 /// every player carrying only its own hand-picked list. Entry order is the list order.
 struct AnimationLibraryAsset final {
     std::string libraryId;

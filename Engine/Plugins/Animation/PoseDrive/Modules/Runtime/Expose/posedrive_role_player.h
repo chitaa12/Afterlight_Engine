@@ -84,9 +84,10 @@ struct ResolvedRole final {
 /// Which of a takedown's clips a node plays now, from the numbers the graph holds: `<parameters>.row` (the row's place in
 /// the set, counted from 0; may be left out when the set has one row) and `<parameters>.side` (0 the attacker, 1 the
 /// victim). The clip is the role's clip of that row and side, found by `clipOf`. 0, with the reason in `note`, when the
-/// numbers are not there or name nothing.
+/// numbers are not there or name nothing. When requiredVariant is set, a session may only play that variant, but
+/// the original projected row indices still apply.
 [[nodiscard]] ClipGuid PickTakedownClip(const TakedownSet& set, const std::string& parameters, const ClipByName& clipOf, const NumberByName& number,
-                                        std::string& note);
+                                        std::string& note, std::string_view requiredVariant = {});
 
 /// Why a node that plays one side of whichever row the graph names cannot be used (empty: it can): the number names, drift
 /// and fade as for any role, the set is known and names an animation library, and every clip of every role of every row

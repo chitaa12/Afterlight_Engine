@@ -2,7 +2,9 @@
 
 #include "posedrive_router_editor.h"
 
+#include "posedrive_compact_workbench.h"
 #include "posedrive_editor_io.h"
+#include "posedrive_pose_search_editor.h"
 
 #include <algorithm>
 #include <cctype>
@@ -85,10 +87,11 @@ constexpr std::size_t kFillRowLimit = 256U;
     return ae::Slot::Aligned(AE_ALIGN_START, AE_ALIGN_CENTER);
 }
 
-[[nodiscard]] ae::Widget Row(const std::string& name, const ae::Widget& widget, const std::string& tooltip = {}) {
+[[nodiscard]] ae::Widget Row(const std::string& name, const ae::Widget& widget, const std::string& tooltip = {},
+                             const double labelWidth = 110.0) {
     ae::Widget row = ae::HBox(8.0);
     ae::Widget label = ae::Label(name);
-    label.FixedWidth(110.0).Color("dim");
+    label.FixedWidth(labelWidth).Color("dim");
     if (!tooltip.empty()) {
         label.Tooltip(tooltip);
     }
@@ -169,16 +172,25 @@ ae::Widget RouterEditor::Body(const bool toolbar) {
         bar.Add(BuildToolbar());
         window.Add(bar);
     }
-    ae::Widget top = ae::SplitH();
-    top.Add(ae::Panel().Add(BuildRoutesPane()), ae::Slot::Pane(0.0F, 420.0F).Stretch(1.0F));
-    top.Add(ae::Panel().Add(BuildInputsPane()), ae::Slot::Pane(380.0F, 260.0F));
-    ae::Widget bottom = ae::SplitH();
-    bottom.Add(ae::Panel().Add(ae::Scroll().Add(BuildTestPane())), ae::Slot::Pane(0.0F, 300.0F).Stretch(1.0F));
-    bottom.Add(ae::Panel().Add(BuildProblemsPane()), ae::Slot::Pane(0.0F, 300.0F).Stretch(1.0F));
-    ae::Widget body = ae::SplitV();
-    body.Add(top, ae::Slot::Pane(0.0F, 220.0F).Stretch(1.0F));
-    body.Add(bottom, ae::Slot::Pane(250.0F, 140.0F));
-    window.Add(body, ae::Slot::Fill());
+    if constexpr (kCompactPoseWorkbench) {
+        window.Add(CompactPoseWorkbench({
+            {"Routes", BuildRoutesPane()},
+            {"Inputs", BuildInputsPane()},
+            {"Test", CompactPoseForm(BuildTestPane())},
+            {"Problems", BuildProblemsPane()},
+        }), ae::Slot::Fill());
+    } else {
+        ae::Widget top = ae::SplitH();
+        top.Add(ae::Panel().Add(BuildRoutesPane()), ae::Slot::Pane(0.0F, 420.0F).Stretch(1.0F));
+        top.Add(ae::Panel().Add(BuildInputsPane()), ae::Slot::Pane(380.0F, 260.0F));
+        ae::Widget bottom = ae::SplitH();
+        bottom.Add(ae::Panel().Add(ae::Scroll().Add(BuildTestPane())), ae::Slot::Pane(0.0F, 300.0F).Stretch(1.0F));
+        bottom.Add(ae::Panel().Add(BuildProblemsPane()), ae::Slot::Pane(0.0F, 300.0F).Stretch(1.0F));
+        ae::Widget body = ae::SplitV();
+        body.Add(top, ae::Slot::Pane(0.0F, 220.0F).Stretch(1.0F));
+        body.Add(bottom, ae::Slot::Pane(250.0F, 140.0F));
+        window.Add(body, ae::Slot::Fill());
+    }
 
     m_status = Dim("");
     ae::Widget footer = ae::HBox(8.0);
@@ -209,6 +221,10 @@ ae::Widget RouterEditor::BuildToolbar() {
         }
     }));
     row.Add(m_redoButton, Centre());
+    row.Add(ae::Separator(), ae::Slot::Pad(4.0F));
+    ae::Widget previewWinner = ae::ToolButton("search", "Open the database selected by the current router test", "Preview Winner");
+    previewWinner.OnClick(Guard(weak, [](RouterEditor& self) { self.OpenWinningDatabase(); }));
+    row.Add(previewWinner, Centre());
     return row;
 }
 
@@ -233,7 +249,9 @@ ae::Widget RouterEditor::BuildRoutesPane() {
     fill.OnClick(Guard(weak, [](RouterEditor& self) { self.FillDialog(); }));
     header.Add(fill, Centre());
     column.Add(header);
-    column.Add(Dim("Click a cell to choose what it needs. Rows are tried from the top: the first row that holds decides."));
+    column.Add(Dim(kCompactPoseWorkbench
+                       ? "Tap a cell to edit it. Swipe sideways for more columns. The first matching row wins."
+                       : "Click a cell to choose what it needs. Rows are tried from the top: the first row that holds decides."));
     m_routesHolder = ae::VBox();
     column.Add(m_routesHolder, ae::Slot::Fill());
     return column;
@@ -433,7 +451,7 @@ void RouterEditor::RebuildTestStrip() {
                 }
                 self.m_testStale = true;
             }));
-            m_testRows.Add(Row(name, field));
+            m_testRows.Add(Row(name, field, name, kCompactPoseWorkbench ? 192.0 : 110.0));
             continue;
         }
         std::vector<std::string> items{"(not set)"};
@@ -463,8 +481,38 @@ void RouterEditor::RebuildTestStrip() {
             }
             self.m_testStale = true;
         }));
-        m_testRows.Add(Row(name, combo));
+        m_testRows.Add(Row(name, combo, name, kCompactPoseWorkbench ? 192.0 : 110.0));
     }
+}
+
+void RouterEditor::OpenWinningDatabase() {
+    if (m_testStale) {
+        RunTest();
+    }
+    if (!m_test.match.Found() || m_test.match.database.empty()) {
+        SetStatus("The current router inputs do not select a database.", true);
+        return;
+    }
+    const std::string wanted = m_test.match.database;
+    const DocumentIo io = MakeEditorIo();
+    for (const ae::ProjectFile& file : ae::ListFiles(".asset")) {
+        const std::string path = ContentPath(file.path);
+        const std::optional<std::string> payload = io.read ? io.read(path, kPoseDatabaseKind) : std::nullopt;
+        PoseDatabaseFile database;
+        if (!payload.has_value() || !ParsePoseDatabaseFile(*payload, database)) {
+            continue;
+        }
+        const std::string id = database.databaseId.empty() ? PathToUtf8(PathFromUtf8(file.path).stem()) : database.databaseId;
+        if (id == wanted) {
+            if (OpenPoseSearchInWindow(path)) {
+                SetStatus("Opened the router's winning database in Pose Search.");
+            } else {
+                SetStatus("The winning database could not be opened in Pose Search.", true);
+            }
+            return;
+        }
+    }
+    SetStatus("The router selected database '" + wanted + "', but its .asset asset is not available in this project.", true);
 }
 
 void RouterEditor::RunTest() {
@@ -894,7 +942,7 @@ void RouterEditor::FillDialog() {
 std::vector<std::string> RouterEditor::ProjectDatabases() const {
     std::vector<std::string> ids;
     const DocumentIo io = MakeEditorIo();
-    for (const ae::ProjectFile& file : ae::ListFiles(".aeposedb")) {
+    for (const ae::ProjectFile& file : ae::ListFiles(".asset")) {
         const std::optional<std::string> payload = io.read(ContentPath(file.path), kPoseDatabaseKind);
         PoseDatabaseFile parsed;
         std::string id = payload.has_value() && ParsePoseDatabaseFile(*payload, parsed) ? parsed.databaseId : std::string{};
@@ -920,7 +968,7 @@ std::vector<std::string> RouterEditor::ProjectRouters() const {
 void RouterEditor::LoadProjectRouters() {
     m_projectRouters.clear();
     const DocumentIo io = MakeEditorIo();
-    for (const ae::ProjectFile& file : ae::ListFiles(".aeposerouter")) {
+    for (const ae::ProjectFile& file : ae::ListFiles(".asset")) {
         const std::optional<std::string> payload = io.read(ContentPath(file.path), kPoseRouterKind);
         Router router;
         if (payload.has_value() && ParseRouter(*payload, router).IsValid()) {

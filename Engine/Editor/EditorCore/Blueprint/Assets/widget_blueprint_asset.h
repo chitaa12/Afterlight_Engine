@@ -13,12 +13,12 @@
 namespace AE::Asset {
 
 /// A Widget Blueprint's file extension.
-inline constexpr std::string_view kWidgetBlueprintExtension = ".aewbp";
+inline constexpr std::string_view kWidgetBlueprintExtension = ".acpp";
 
-/// Whether `path` names a Widget Blueprint (`.aewbp`).
+/// Whether `path` names a Widget Blueprint (`.acpp`).
 [[nodiscard]] bool IsWidgetBlueprintPath(std::string_view path) noexcept;
 
-/// A Widget Blueprint (`.aewbp`) is a prefab envelope - its widgets as an object tree, a Canvas at
+/// A Widget Blueprint (`.acpp`) is a prefab envelope - its widgets as an object tree, a Canvas at
 /// the root, loaded by the prefab system like any entity asset - whose payload also carries the
 /// widget's graph under "widgetGraph". The root Canvas's Script slot names the file itself, so
 /// the engine runs the graph (as Blueprint) on the widget it was made for.

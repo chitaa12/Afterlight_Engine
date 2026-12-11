@@ -152,7 +152,7 @@ uint32_t Describe(void *, const AeGraphNodeView *, char *out, uint32_t capacity)
 }
 int Initialize() {
     const auto *graph = ae::Plugin::Graph();
-    if (!graph ||
+    if (!graph || graph->header.version < AE_GRAPH_POSE_MODIFIER_VERSION ||
         graph->header.structSize < offsetof(AeGraphService, nodeTypeStructSize) + sizeof(graph->nodeTypeStructSize) ||
         graph->nodeTypeStructSize < sizeof(AeGraphNodeType))
         return 1;

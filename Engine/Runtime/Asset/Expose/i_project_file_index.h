@@ -29,6 +29,8 @@ struct ProjectFileEntry final {
     std::filesystem::path relativePath;
     ProjectFileEntryKind kind = ProjectFileEntryKind::File;
     std::optional<AssetGuid> registeredAssetGuid;
+    /// Header-checked when the index refreshes; menu construction does no per-file reads.
+    bool entityPrefab = false;
 };
 
 /// A copied, deterministic project-content tree snapshot. A missing content
@@ -61,6 +63,9 @@ public:
 
     /// Returns a copied cached snapshot without filesystem I/O. Thread-safe.
     [[nodiscard]] virtual ProjectFileSnapshot GetSnapshot() const = 0;
+
+    /// The fixed content root, without copying the project’s entries during drag hover.
+    [[nodiscard]] virtual std::filesystem::path GetContentRoot() const { return GetSnapshot().contentRoot; }
 
     /// The cached snapshot's refreshGeneration, without copying it: a caller that redraws only
     /// when the project changed asks this every frame and copies the snapshot only when it moved.

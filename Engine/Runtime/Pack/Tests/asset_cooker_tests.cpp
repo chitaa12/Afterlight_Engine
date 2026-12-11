@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Westward Studio. All Rights Reserved.
 #include "asset_cooker.h"
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
@@ -11,6 +12,7 @@
 #include "ae_file_envelope.h"
 #include "editor_project_package.h"
 #include "particle_system_asset.h"
+#include "pose_database_asset.h"
 namespace AE::Pack::Tests {
 namespace {
 class AssetCookerTest : public ::testing::Test {
@@ -24,16 +26,16 @@ protected:
         std::filesystem::create_directories(root/"content");
         package.revision=1; package.projectId="cook-test"; package.displayName="Cook Test";
         package.productMetadata.name="Cook Test"; package.productMetadata.shortName="cook-test";
-        package.contentRoot="content"; package.startupScenePath="main.aescene";
+        package.contentRoot="content"; package.startupScenePath="main.asset";
         package.settingsPath="project.aesettings";package.assetDatabasePath=".aeassetdb";
         ASSERT_TRUE(Platform::EditorProjectPackageCodec::Save(root/"game.aeproject",package).IsAccepted());
         const std::string scene="{\"entities\":[]}";
         const auto* bytes=reinterpret_cast<const std::byte*>(scene.data());
-        ASSERT_TRUE(Asset::WriteAeFile(root/"content/main.aescene",Asset::AssetKind::Scene,{bytes,bytes+scene.size()}));
+        ASSERT_TRUE(Asset::WriteAeFile(root/"content/main.asset",Asset::AssetKind::Scene,{bytes,bytes+scene.size()}));
         Asset::TextureAsset texture; texture.width=2048;texture.height=4;
         texture.pixels.resize(2048*4*4,std::byte{255});
-        ASSERT_TRUE(Asset::SaveTextureAsset(texture,root/"content/hero.aetex"));
-        Asset::AssetDatabase db;guid=db.Register("content/hero.aetex"); ASSERT_TRUE(db.Save(root/".aeassetdb"));
+        ASSERT_TRUE(Asset::SaveTextureAsset(texture,root/"content/hero.asset"));
+        Asset::AssetDatabase db;guid=db.Register("content/hero.asset"); ASSERT_TRUE(db.Save(root/".aeassetdb"));
         std::ofstream(root/"content/authoring.png")<<"not runtime content";
         std::ofstream(root/"content/player.glsl")<<"void main() {}\n";
     }
@@ -45,19 +47,70 @@ TEST_F(AssetCookerTest, AndroidProfileBoundsTexturesPreservesGuidAndRelocatesWit
     EXPECT_FALSE(std::filesystem::exists(output/"content/authoring.png"));
     EXPECT_TRUE(std::filesystem::exists(output/"content/player.glsl"));
     Asset::TextureAsset texture;
-    ASSERT_TRUE(Asset::LoadTextureAsset(output/"content/hero.aetex",texture));
+    ASSERT_TRUE(Asset::LoadTextureAsset(output/"content/hero.asset",texture));
     EXPECT_LE(texture.width,1024U); EXPECT_LE(texture.height,1024U);
     std::filesystem::remove_all(root);
     Asset::AssetDatabase db;ASSERT_TRUE(db.Load(output/".aeassetdb"));
     ASSERT_TRUE(db.RootPaths(output));EXPECT_TRUE(db.HasGuid(guid));
-    EXPECT_EQ(db.Resolve(guid),std::filesystem::canonical(output/"content/hero.aetex"));
+    EXPECT_EQ(db.Resolve(guid),std::filesystem::canonical(output/"content/hero.asset"));
     EXPECT_TRUE(Asset::LoadTextureAsset(db.Resolve(guid),texture));
 }
+TEST_F(AssetCookerTest, ShipsOnlyPoseDatabaseSidecarsPairedWithTypedAuthoredAssets) {
+    Asset::PoseDatabaseAsset authored;
+    authored.databaseId = "Locomotion";
+    ASSERT_TRUE(Asset::SavePoseDatabaseAsset(authored, root / "content/Locomotion.asset"));
+    ASSERT_TRUE(Asset::SavePoseDatabaseAsset(authored, root / "content/Unbuilt.asset"));
+    // Minimal opaque bytes to exercise pairing and package accounting, not plugin image validation.
+    const std::string marker = "PDDBopaque-sidecar";
+    std::ofstream(root / "content/Locomotion.pddb", std::ios::binary) << marker;
+    std::ofstream(root / "content/hero.pddb", std::ios::binary) << marker; // texture, not a Pose Database
+    std::ofstream(root / "content/orphan.pddb", std::ios::binary) << marker;
+    std::filesystem::create_directories(root / "Plugins");
+    std::ofstream(root / "Plugins/plugins.json") << R"({"enabled":["ae.posedrive"],"disabled":["ae.example"]})";
+    std::ofstream(root / "Plugins/authoring-only.so") << "not part of the project's plugin selection";
+    const auto cooked = CookProjectAssets(root / "game.aeproject", output, CookTarget::Android);
+    ASSERT_TRUE(cooked.success) << cooked.message;
+    std::ifstream image(output / "content/Locomotion.pddb", std::ios::binary);
+    EXPECT_EQ(std::string(std::istreambuf_iterator<char>(image), {}), marker);
+    EXPECT_FALSE(std::filesystem::exists(output / "content/hero.pddb"));
+    EXPECT_FALSE(std::filesystem::exists(output / "content/orphan.pddb"));
+    EXPECT_FALSE(std::filesystem::exists(output / "content/Unbuilt.pddb"));
+    std::ifstream report(output / "cooked.json");
+    const auto runtimeFiles = nlohmann::json::parse(report).at("runtimeFiles");
+    EXPECT_NE(std::find(runtimeFiles.begin(), runtimeFiles.end(), "content/Locomotion.pddb"), runtimeFiles.end());
+    EXPECT_NE(std::find(runtimeFiles.begin(), runtimeFiles.end(), "Plugins/plugins.json"), runtimeFiles.end());
+    std::ifstream pluginSelection(output / "Plugins/plugins.json");
+    const auto selection = nlohmann::json::parse(pluginSelection);
+    EXPECT_EQ(selection.at("enabled"), nlohmann::json::array({"ae.posedrive"}));
+    EXPECT_EQ(selection.at("disabled"), nlohmann::json::array({"ae.example"}));
+    EXPECT_FALSE(std::filesystem::exists(output / "Plugins/authoring-only.so"));
+}
+
+TEST_F(AssetCookerTest, MalformedPairedPoseDatabaseSidecarDoesNotPublish) {
+    Asset::PoseDatabaseAsset authored;
+    authored.databaseId = "Locomotion";
+    ASSERT_TRUE(Asset::SavePoseDatabaseAsset(authored, root / "content/Locomotion.asset"));
+    std::ofstream(root / "content/Locomotion.pddb", std::ios::binary) << "invalid header";
+    const auto cooked = CookProjectAssets(root / "game.aeproject", output, CookTarget::Linux);
+    EXPECT_FALSE(cooked.success);
+    EXPECT_NE(cooked.message.find("Invalid Pose Database sidecar"), std::string::npos);
+    EXPECT_FALSE(std::filesystem::exists(output));
+}
+
+TEST_F(AssetCookerTest, MalformedProjectPluginSelectionDoesNotPublish) {
+    std::filesystem::create_directories(root / "Plugins");
+    std::ofstream(root / "Plugins/plugins.json") << R"({"enabled":"ae.posedrive"})";
+    const auto cooked = CookProjectAssets(root / "game.aeproject", output, CookTarget::Android);
+    EXPECT_FALSE(cooked.success);
+    EXPECT_NE(cooked.message.find("Invalid project plugin selection"), std::string::npos);
+    EXPECT_FALSE(std::filesystem::exists(output));
+}
+
 TEST_F(AssetCookerTest, RepeatCookingProducesIdenticalCatalogAndTextureBytes) {
     const auto other=::AE::Tests::ScratchPath("cook-second");
     ASSERT_TRUE(CookProjectAssets(root/"game.aeproject",output,CookTarget::Windows).success);
     ASSERT_TRUE(CookProjectAssets(root/"game.aeproject",other,CookTarget::Windows).success);
-    for(const auto& p:{".aeassetdb","content/hero.aetex","cooked.json"}) {
+    for(const auto& p:{".aeassetdb","content/hero.asset","cooked.json"}) {
         std::ifstream a(output/p,std::ios::binary),b(other/p,std::ios::binary);
         const std::string x{std::istreambuf_iterator<char>(a),{}},y{std::istreambuf_iterator<char>(b),{}};
         EXPECT_EQ(x,y)<<p;
@@ -65,7 +118,7 @@ TEST_F(AssetCookerTest, RepeatCookingProducesIdenticalCatalogAndTextureBytes) {
     std::filesystem::remove_all(other);
 }
 TEST_F(AssetCookerTest, CorruptRegisteredContentDoesNotPublishOrDeleteExistingStaging) {
-    std::ofstream(root/"content/hero.aetex",std::ios::trunc)<<"bad";
+    std::ofstream(root/"content/hero.asset",std::ios::trunc)<<"bad";
     const auto stage=std::filesystem::path(output.string()+".cooking");
     std::filesystem::create_directories(stage);std::ofstream(stage/"keep")<<"preexisting";
     auto result=CookProjectAssets(root/"game.aeproject",output,CookTarget::Android);
@@ -75,10 +128,10 @@ TEST_F(AssetCookerTest, CorruptRegisteredContentDoesNotPublishOrDeleteExistingSt
     EXPECT_FALSE(result.success);EXPECT_FALSE(std::filesystem::exists(output));EXPECT_FALSE(std::filesystem::exists(stage));
 }
 TEST_F(AssetCookerTest, MissingRegistryEntryAndEscapingSymlinkFailClosed) {
-    std::filesystem::remove(root/"content/hero.aetex");
+    std::filesystem::remove(root/"content/hero.asset");
     EXPECT_FALSE(CookProjectAssets(root/"game.aeproject",output,CookTarget::Windows).success);
     Asset::TextureAsset v;v.width=1;v.height=1;v.pixels.resize(4);
-    ASSERT_TRUE(Asset::SaveTextureAsset(v,root/"content/hero.aetex"));
+    ASSERT_TRUE(Asset::SaveTextureAsset(v,root/"content/hero.asset"));
     std::error_code error;
     std::filesystem::create_symlink(root/"game.aeproject",root/"content/escape.glsl",error);
     if(error) GTEST_SKIP()<<"Symlink creation unavailable";
@@ -87,10 +140,10 @@ TEST_F(AssetCookerTest, MissingRegistryEntryAndEscapingSymlinkFailClosed) {
 TEST_F(AssetCookerTest, MissingSceneGuidAndMalformedRegistryAreRejected) {
     const std::string scene="{\"entities\":[{\"components\":{\"PrimitiveMeshComponent\":{\"materialGuid\":999}}}]}";
     const auto* bytes=reinterpret_cast<const std::byte*>(scene.data());
-    ASSERT_TRUE(Asset::WriteAeFile(root/"content/main.aescene",Asset::AssetKind::Scene,{bytes,bytes+scene.size()}));
+    ASSERT_TRUE(Asset::WriteAeFile(root/"content/main.asset",Asset::AssetKind::Scene,{bytes,bytes+scene.size()}));
     auto result=CookProjectAssets(root/"game.aeproject",output,CookTarget::Windows);
     EXPECT_FALSE(result.success);EXPECT_NE(result.message.find("Missing asset GUID"),std::string::npos);
-    std::ofstream(root/".aeassetdb",std::ios::trunc)<<"{\"not-a-guid\":\"content/hero.aetex\"}";
+    std::ofstream(root/".aeassetdb",std::ios::trunc)<<"{\"not-a-guid\":\"content/hero.asset\"}";
     result=CookProjectAssets(root/"game.aeproject",output,CookTarget::Windows);
     EXPECT_FALSE(result.success);EXPECT_NE(result.message.find("database GUID"),std::string::npos);
 }
@@ -115,7 +168,7 @@ TEST_F(AssetCookerTest, OmitsRegisteredAuthoringSourcesButRejectsRuntimeReferenc
     const auto scene=nlohmann::json{{"entities",nlohmann::json::array({
         {{"components",{{"PrimitiveMeshComponent",{{"materialGuid",sourceGuid.value}}}}}}})}}.dump();
     const auto* bytes=reinterpret_cast<const std::byte*>(scene.data());
-    ASSERT_TRUE(Asset::WriteAeFile(root/"content/main.aescene",Asset::AssetKind::Scene,{bytes,bytes+scene.size()}));
+    ASSERT_TRUE(Asset::WriteAeFile(root/"content/main.asset",Asset::AssetKind::Scene,{bytes,bytes+scene.size()}));
     const auto rejected=CookProjectAssets(root/"game.aeproject",output,CookTarget::Android);
     EXPECT_FALSE(rejected.success);EXPECT_NE(rejected.message.find("authoring source"),std::string::npos);
 }
@@ -140,19 +193,19 @@ TEST_F(AssetCookerTest, ParticleSystemAssetsAndDependenciesAreValidatedDuringCoo
     em.emitterUpdate.push_back(Asset::MakeDefaultParticleModule(1U, Asset::ParticleModuleType::SpawnRate));
     em.particleSpawn.push_back(Asset::MakeDefaultParticleModule(2U, Asset::ParticleModuleType::ShapePoint));
     auto sprite = Asset::MakeDefaultParticleModule(3U, Asset::ParticleModuleType::SpriteRenderer);
-    sprite.strings["Texture"] = "hero.aetex";
+    sprite.strings["Texture"] = "hero.asset";
     em.render.push_back(sprite);
     sys.emitters.push_back(em);
-    ASSERT_TRUE(Asset::SaveParticleSystemAsset(sys, root/"content/VFX_Sparks.aefx"));
+    ASSERT_TRUE(Asset::SaveParticleSystemAsset(sys, root/"content/VFX_Sparks.asset"));
 
     Asset::AssetDatabase db;
     ASSERT_TRUE(db.Load(root/".aeassetdb"));
-    const auto vfxGuid = db.Register("content/VFX_Sparks.aefx");
+    const auto vfxGuid = db.Register("content/VFX_Sparks.asset");
     ASSERT_TRUE(db.Save());
 
     const auto cooked = CookProjectAssets(root/"game.aeproject", output, CookTarget::Windows);
     ASSERT_TRUE(cooked.success) << cooked.message;
-    EXPECT_TRUE(std::filesystem::exists(output/"content/VFX_Sparks.aefx"));
+    EXPECT_TRUE(std::filesystem::exists(output/"content/VFX_Sparks.asset"));
     Asset::AssetDatabase shipped;
     ASSERT_TRUE(shipped.Load(output/".aeassetdb"));
     EXPECT_TRUE(shipped.HasGuid(vfxGuid));
@@ -161,13 +214,13 @@ TEST_F(AssetCookerTest, ParticleSystemAssetsAndDependenciesAreValidatedDuringCoo
     const auto sourceGuid = db.Register("content/authoring.png");
     ASSERT_TRUE(db.Save());
     sys.emitters[0].render[0].strings["Texture"] = std::to_string(sourceGuid.value);
-    ASSERT_TRUE(Asset::SaveParticleSystemAsset(sys, root/"content/VFX_Sparks.aefx"));
+    ASSERT_TRUE(Asset::SaveParticleSystemAsset(sys, root/"content/VFX_Sparks.asset"));
     const auto rejectedSource = CookProjectAssets(root/"game.aeproject", output, CookTarget::Windows);
     EXPECT_FALSE(rejectedSource.success);
     EXPECT_NE(rejectedSource.message.find("authoring source"), std::string::npos);
 
     sys.emitters[0].render[0].strings["Texture"] = "999999999999";
-    ASSERT_TRUE(Asset::SaveParticleSystemAsset(sys, root/"content/VFX_Sparks.aefx"));
+    ASSERT_TRUE(Asset::SaveParticleSystemAsset(sys, root/"content/VFX_Sparks.asset"));
     const auto rejectedMissing = CookProjectAssets(root/"game.aeproject", output, CookTarget::Windows);
     EXPECT_FALSE(rejectedMissing.success);
     EXPECT_NE(rejectedMissing.message.find("Missing asset GUID"), std::string::npos);
@@ -175,28 +228,36 @@ TEST_F(AssetCookerTest, ParticleSystemAssetsAndDependenciesAreValidatedDuringCoo
 TEST_F(AssetCookerTest, CooksAuthoredMaterialsEntitiesAndHonorsConfiguredMaxTextureSize) {
     const std::string entityJson = "{\"entities\":[]}";
     const auto* entityBytes = reinterpret_cast<const std::byte*>(entityJson.data());
-    ASSERT_TRUE(Asset::WriteAeFile(root/"content/hero.aentity", Asset::AssetKind::Prefab,
-                                       {entityBytes, entityBytes + entityJson.size()}));
+    for (const std::string_view file : {"hero.aentity", "legacy.asset", "legacy.aent", "legacy.apfb", "legacy.aeprefab"}) {
+        ASSERT_TRUE(Asset::WriteAeFile(root/"content"/file, Asset::AssetKind::Prefab,
+                                      {entityBytes, entityBytes + entityJson.size()}));
+    }
     Asset::TextureAsset largeTex;
     largeTex.width = 4096U;
     largeTex.height = 4U;
     largeTex.pixels.resize(4096U * 4U * 4U, std::byte{255});
-    ASSERT_TRUE(Asset::SaveTextureAsset(largeTex, root/"content/hero.aetex"));
+    ASSERT_TRUE(Asset::SaveTextureAsset(largeTex, root/"content/albedo.asset"));
     std::ofstream(root/"project.aesettings") << "{\"rendering\":{\"textures\":{\"maxSizePerTier\":4096}}}\n";
 
     Asset::AssetDatabase db;
     ASSERT_TRUE(db.Load(root/".aeassetdb"));
     const auto entityGuid = db.Register("content/hero.aentity");
+    const auto legacyGuid = db.Register("content/legacy.asset");
     ASSERT_TRUE(db.Save());
 
     const auto cooked = CookProjectAssets(root/"game.aeproject", output, CookTarget::Windows);
     ASSERT_TRUE(cooked.success) << cooked.message;
-    EXPECT_TRUE(std::filesystem::exists(output/"content/hero.aentity"));
+    for (const std::string_view file : {"hero.aentity", "legacy.asset", "legacy.aent", "legacy.apfb", "legacy.aeprefab"}) {
+        const auto prefab = Asset::ReadAeFile(output/"content"/file);
+        ASSERT_TRUE(prefab.has_value()) << file;
+        EXPECT_EQ(prefab->first.assetType, Asset::AssetKind::Prefab);
+    }
     Asset::AssetDatabase shipped;
     ASSERT_TRUE(shipped.Load(output/".aeassetdb"));
     EXPECT_TRUE(shipped.HasGuid(entityGuid));
+    EXPECT_TRUE(shipped.HasGuid(legacyGuid));
     Asset::TextureAsset cookedTex;
-    ASSERT_TRUE(Asset::LoadTextureAsset(output/"content/hero.aetex", cookedTex));
+    ASSERT_TRUE(Asset::LoadTextureAsset(output/"content/albedo.asset", cookedTex));
     EXPECT_EQ(cookedTex.width, 4096U);
 }
 

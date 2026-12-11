@@ -25,9 +25,11 @@ extern "C" {
 #define AE_SERVICE_ASSETS "ae.assets.v1"
 #define AE_CAPABILITY_EDITOR_ASSETS "ae.editor.assets"
 
+#define AE_ASSET_TYPE_HIDE_FROM_ADD 1u
+
 typedef struct AeAssetTypeDesc {
     uint32_t structSize;
-    /* With the dot, lower case: ".aeposedb". */
+    /* With the dot, lower case: ".asset" for typed engine assets. */
     const char* extension;
     /* What the Add menu and the Asset Table show: "Pose Database". */
     const char* label;
@@ -38,18 +40,25 @@ typedef struct AeAssetTypeDesc {
     /* The user opened `absolutePath` (double click, Open). Return AE_OK when the plugin took it. */
     AeResult (*open)(void* user, const char* absolutePath);
     void* user;
+    /* AE_ASSET_KIND_* this editor entry creates/opens; 0 is reserved for extension-only external types. */
+    uint32_t assetKind;
+    /* Optional, size-checked: AE_ASSET_TYPE_HIDE_FROM_ADD keeps saved assets openable, but omits their creation menu. */
+    uint64_t flags;
 } AeAssetTypeDesc;
 
 typedef struct AeAssetsService {
     AeServiceHeader header;
 
     /* Registers an asset type. AE_ERR_INVALID_ARGUMENT for a malformed extension or a missing callback, AE_ERR_BUSY
-     * when the extension is taken. The type goes away when the plugin unloads. */
+     * when the extension + asset kind pair is taken. The type goes away when the plugin unloads. */
     AeResult (*registerAssetType)(const AeHost* host, const AeAssetTypeDesc* type);
 
     /* Writes `data` as the payload of an envelope of `kind` at `absolutePath` (whole, or not at all). Only a file of
      * an asset type this plugin registered may be written: AE_ERR_DENIED for any other. */
     AeResult (*writeAssetFile)(const AeHost* host, const char* absolutePath, uint32_t kind, const uint8_t* data, uint32_t size);
+    /* Minor version 2: register an already-written native asset owned by this plugin, inside the open project's
+     * content root. The file is checked before registration. Does not create, move, or overwrite a file. */
+    AeResult (*registerProjectAsset)(const AeHost* host, const char* absolutePath, uint32_t kind);
 } AeAssetsService;
 
 #ifdef __cplusplus

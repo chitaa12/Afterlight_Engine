@@ -7,6 +7,8 @@
 #include "posedrive_editor_io.h"
 #include "posedrive_environment_editor.h"
 #include "posedrive_router_editor.h"
+#include "posedrive_schema_editor.h"
+#include "posedrive_pose_search_editor.h"
 #include "posedrive_interaction_editor.h"
 #include "posedrive_takedown_editor.h"
 #include "posedrive_traversal_editor.h"
@@ -252,45 +254,45 @@ bool OpenTraversalInWindow(const std::string& path) {
     return true;
 }
 
-/// Takedowns in a window of their own, the same way.
-struct OpenTakedownWindow final {
-    std::shared_ptr<TakedownEditor> editor;
+/// Legacy Interaction assets open in the compatibility editor.
+struct OpenLegacyInteractionWindow final {
+    std::shared_ptr<LegacyInteractionEditor> editor;
     ae::Window window;
 };
 
-std::map<std::string, OpenTakedownWindow>& TakedownWindows() {
-    static std::map<std::string, OpenTakedownWindow> windows;
+std::map<std::string, OpenLegacyInteractionWindow>& LegacyInteractionWindows() {
+    static std::map<std::string, OpenLegacyInteractionWindow> windows;
     return windows;
 }
 
-std::vector<std::shared_ptr<TakedownEditor>>& ClosedTakedowns() {
-    static std::vector<std::shared_ptr<TakedownEditor>> closed;
+std::vector<std::shared_ptr<LegacyInteractionEditor>>& ClosedLegacyInteractions() {
+    static std::vector<std::shared_ptr<LegacyInteractionEditor>> closed;
     return closed;
 }
 
-void CloseTakedownWindow(const std::string& path) {
-    const auto found = TakedownWindows().find(path);
-    if (found == TakedownWindows().end()) {
+void CloseLegacyInteractionWindow(const std::string& path) {
+    const auto found = LegacyInteractionWindows().find(path);
+    if (found == LegacyInteractionWindows().end()) {
         return;
     }
     found->second.window.Close();
-    ClosedTakedowns().push_back(std::move(found->second.editor));
-    TakedownWindows().erase(found);
+    ClosedLegacyInteractions().push_back(std::move(found->second.editor));
+    LegacyInteractionWindows().erase(found);
 }
 
-bool OpenTakedownInWindow(const std::string& path) {
-    if (const auto open = TakedownWindows().find(path); open != TakedownWindows().end()) {
+bool OpenLegacyInteractionInWindow(const std::string& path) {
+    if (const auto open = LegacyInteractionWindows().find(path); open != LegacyInteractionWindows().end()) {
         open->second.window.Focus();
         return true;
     }
-    ClosedTakedowns().clear();
-    auto editor = std::make_shared<TakedownEditor>(path);
+    ClosedLegacyInteractions().clear();
+    auto editor = std::make_shared<LegacyInteractionEditor>(path);
     if (!editor->Start()) {
         ae::Plugin::Log(AE_LOG_ERROR, "PoseDrive", editor->Error());
         return false;
     }
     ae::WindowSpec spec;
-    spec.title = "Takedowns - " + PathToUtf8(PathFromUtf8(path).filename());
+    spec.title = "Legacy Interaction - " + PathToUtf8(PathFromUtf8(path).filename());
     spec.tabName = PathToUtf8(PathFromUtf8(path).stem());
     spec.icon = "pose_router";
     spec.width = 1360;
@@ -298,7 +300,7 @@ bool OpenTakedownInWindow(const std::string& path) {
     spec.body = editor->Body();
     spec.toolbar = editor->Toolbar();
     spec.menus = editor->Menus();
-    const std::weak_ptr<TakedownEditor> weak = editor;
+    const std::weak_ptr<LegacyInteractionEditor> weak = editor;
     spec.onFrame = [weak] {
         if (const auto self = weak.lock()) {
             self->Frame();
@@ -306,23 +308,23 @@ bool OpenTakedownInWindow(const std::string& path) {
     };
     spec.onCloseRequested = [weak, path] {
         if (const auto self = weak.lock()) {
-            self->RequestClose([path] { CloseTakedownWindow(path); });
+            self->RequestClose([path] { CloseLegacyInteractionWindow(path); });
         }
     };
     ae::Window window = ae::Window::Open(std::move(spec));
     if (!window) {
-        ae::Plugin::Log(AE_LOG_ERROR, "PoseDrive", "The Takedowns window could not be opened.");
+        ae::Plugin::Log(AE_LOG_ERROR, "PoseDrive", "The Legacy Interaction window could not be opened.");
         return false;
     }
     editor->OnDirtyChanged([weak, path](const bool dirty) {
         if (const auto self = weak.lock()) {
-            const auto found = TakedownWindows().find(path);
-            if (found != TakedownWindows().end()) {
+            const auto found = LegacyInteractionWindows().find(path);
+            if (found != LegacyInteractionWindows().end()) {
                 found->second.window.SetDirty(dirty);
             }
         }
     });
-    TakedownWindows()[path] = OpenTakedownWindow{std::move(editor), window};
+    LegacyInteractionWindows()[path] = OpenLegacyInteractionWindow{std::move(editor), window};
     window.Focus();
     return true;
 }
@@ -512,6 +514,55 @@ std::map<AeEntitySession, std::shared_ptr<EntityState>>& Entities() {
 
 std::string ContentPath(const std::string& relative) {
     return ae::ContentRoot() + "/" + relative;
+}
+
+// The Level Editor opens Search directly, without first opening a Database editor. Files are
+// enumerated by asset kind: .asset also contains unrelated material, model and schema files.
+void LaunchPoseSearch() {
+    auto files = ae::ListAssets(kPoseDatabaseKind);
+    // ListAssets indexes GUID-backed assets; newly created or copied databases may not yet
+    // have a GUID. Probe only those unregistered generic files and require a typed payload.
+    const auto* project = ae::Plugin::Project();
+    if (project && project->readAssetFile) {
+        for (const auto& file : ae::ListFiles(".asset")) {
+            if (file.guid == 0 && project->readAssetFile(ae::Plugin::Host(), ContentPath(file.path).c_str(),
+                                                        kPoseDatabaseKind, nullptr, 0U) != 0U)
+                files.push_back(file);
+        }
+    }
+    if (files.empty()) {
+        ae::ShowDialog("Pose Search", ae::Label("No Pose Database found. Create one in + Add > Animation."),
+                       {{"Close", true, {}}});
+        return;
+    }
+    std::vector<std::string> paths;
+    for (const auto& file : files) paths.push_back(file.path);
+    std::sort(paths.begin(), paths.end());
+    const auto open = [](const std::string& relative) {
+        const auto path = ContentPath(relative);
+        const auto database = Windows().find(path);
+        bool dirty = database != Windows().end() && database->second.editor->Dirty();
+        for (const auto& [id, state] : Entities()) {
+            if (state->linked == path && state->editor && state->editor->Dirty()) dirty = true;
+        }
+        if (dirty) {
+            ae::ShowDialog("Pose Search", ae::Label("Save your open Pose Database before opening it in Pose Search."),
+                           {{"Close", true, {}}});
+        } else if (!OpenPoseSearchInWindow(path)) {
+            ae::ShowDialog("Pose Search", ae::Label("Could not open " + relative + ". Check the Output Log."),
+                           {{"Close", true, {}}});
+        }
+    };
+    if (paths.size() == 1) { open(paths.front()); return; }
+    auto form = ae::VBox(6.0);
+    form.Add(ae::Label("Choose the Pose Database to inspect:"));
+    auto chooser = ae::Combo(paths, 0);
+    form.Add(chooser);
+    ae::ShowDialog("Open Pose Search", form, {{"Cancel", false, {}}, {"Open", true,
+        [open, chooser, paths = std::move(paths)] {
+            const int index = chooser.SelectedIndex();
+            if (index >= 0 && static_cast<std::size_t>(index) < paths.size()) open(paths[index]);
+        }}});
 }
 
 void UpdateLabel(EntityState& state) {
@@ -743,9 +794,10 @@ void ShowRouterMenu(const std::shared_ptr<EntityState>& state) {
         items.push_back(ae::MenuItem::Item("Clear", [state] { UnlinkRouter(state); }, "", "close"));
         items.push_back(ae::MenuItem::Sep());
     }
-    std::vector<ae::ProjectFile> routerFiles = ae::ListFiles(std::string(kPoseRouterExtension));
-    const std::vector<ae::ProjectFile> legacyRouterFiles = ae::ListFiles(".aeposerouter");
-    routerFiles.insert(routerFiles.end(), legacyRouterFiles.begin(), legacyRouterFiles.end());
+    std::vector<ae::ProjectFile> routerFiles;
+    for (const ae::ProjectFile& file : ae::ListFiles(".asset")) {
+        if (ae::ReadAssetFile(ContentPath(file.path), kPoseRouterKind).has_value()) routerFiles.push_back(file);
+    }
     bool any = false;
     for (const ae::ProjectFile& file : routerFiles) {
         any = true;
@@ -769,9 +821,10 @@ void ShowEntityMenu(const std::shared_ptr<EntityState>& state) {
         items.push_back(ae::MenuItem::Item("Clear", [state] { Unlink(state); }, "", "close"));
         items.push_back(ae::MenuItem::Sep());
     }
-    std::vector<ae::ProjectFile> databaseFiles = ae::ListFiles(std::string(kPoseDatabaseExtension));
-    const std::vector<ae::ProjectFile> legacyDatabaseFiles = ae::ListFiles(".aeposedb");
-    databaseFiles.insert(databaseFiles.end(), legacyDatabaseFiles.begin(), legacyDatabaseFiles.end());
+    std::vector<ae::ProjectFile> databaseFiles;
+    for (const ae::ProjectFile& file : ae::ListFiles(".asset")) {
+        if (ae::ReadAssetFile(ContentPath(file.path), kPoseDatabaseKind).has_value()) databaseFiles.push_back(file);
+    }
     bool any = false;
     for (const ae::ProjectFile& file : databaseFiles) {
         any = true;
@@ -887,6 +940,7 @@ bool WriteEntityRouterLink(const std::string& entityAsset, const std::string& re
 bool RegisterEditor() {
     ae::AssetType type;
     type.extension = std::string(kPoseDatabaseExtension);
+    type.assetKind = kPoseDatabaseKind;
     type.label = "Pose Database";
     type.group = "Animation";
     type.create = [](const std::string& path) { return CreateStarterPoseDatabase(MakeEditorIo(), PathFromUtf8(path)); };
@@ -894,8 +948,19 @@ bool RegisterEditor() {
     if (!ae::RegisterAssetType(std::move(type))) {
         return false;
     }
+    ae::AssetType schema;
+    schema.extension = std::string(kPoseSchemaExtension);
+    schema.assetKind = kPoseSchemaKind;
+    schema.label = "Pose Schema";
+    schema.group = "Animation";
+    schema.create = [](const std::string& path) { return CreateStarterPoseSchema(MakeEditorIo(), PathFromUtf8(path)); };
+    schema.open = [](const std::string& path) { return OpenSchemaInWindow(path); };
+    if (!ae::RegisterAssetType(std::move(schema))) {
+        return false;
+    }
     ae::AssetType router;
     router.extension = std::string(kPoseRouterExtension);
+    router.assetKind = kPoseRouterKind;
     router.label = "Pose Router";
     router.group = "Animation";
     router.create = [](const std::string& path) { return CreateStarterPoseRouter(MakeEditorIo(), PathFromUtf8(path)); };
@@ -905,6 +970,7 @@ bool RegisterEditor() {
     }
     ae::AssetType traversal;
     traversal.extension = std::string(kPoseTraversalExtension);
+    traversal.assetKind = kPoseTraversalKind;
     traversal.label = "Traversal Rules";
     traversal.group = "Animation";
     traversal.create = [](const std::string& path) { return CreateStarterTraversalRules(MakeEditorIo(), PathFromUtf8(path)); };
@@ -912,18 +978,21 @@ bool RegisterEditor() {
     if (!ae::RegisterAssetType(std::move(traversal))) {
         return false;
     }
-    ae::AssetType takedown;
-    takedown.extension = std::string(kPoseTakedownExtension);
-    takedown.label = "Takedown";
-    takedown.group = "Animation";
-    takedown.create = [](const std::string& path) { return CreateStarterTakedownSet(MakeEditorIo(), PathFromUtf8(path)); };
-    takedown.open = [](const std::string& path) { return OpenTakedownInWindow(path); };
-    if (!ae::RegisterAssetType(std::move(takedown))) {
+    ae::AssetType legacyInteraction;
+    legacyInteraction.extension = std::string(kLegacyInteractionExtension);
+    legacyInteraction.assetKind = kPoseTakedownKind;
+    legacyInteraction.label = "Legacy Interaction";
+    legacyInteraction.group = "Animation";
+    legacyInteraction.hideFromAdd = true;
+    legacyInteraction.create = [](const std::string& path) { return CreateStarterTakedownSet(MakeEditorIo(), PathFromUtf8(path)); };
+    legacyInteraction.open = [](const std::string& path) { return OpenLegacyInteractionInWindow(path); };
+    if (!ae::RegisterAssetType(std::move(legacyInteraction))) {
         return false;
     }
 
     ae::AssetType interaction;
     interaction.extension = std::string(kPoseInteractionExtension);
+    interaction.assetKind = kPoseInteractionKind;
     interaction.label = "Interaction";
     interaction.group = "Animation";
     interaction.create = [](const std::string& path) { return CreateStarterInteractionSet(MakeEditorIo(), PathFromUtf8(path)); };
@@ -933,6 +1002,7 @@ bool RegisterEditor() {
     }
     ae::AssetType environment;
     environment.extension = std::string(kPoseEnvironmentExtension);
+    environment.assetKind = kPoseEnvironmentKind;
     environment.label = "Environment Profile";
     environment.group = "Animation";
     environment.create = [](const std::string& path) { return CreateStarterEnvironmentProfile(MakeEditorIo(), PathFromUtf8(path)); };
@@ -940,12 +1010,15 @@ bool RegisterEditor() {
     if (!ae::RegisterAssetType(std::move(environment))) {
         return false;
     }
+    if (!ae::AddMenuItem("Window/Pose Search...", LaunchPoseSearch, {}, "search")) return false;
     // The entity's session ends with its Entity Editor; the tab and the slot go with it.
     return ae::RegisterEntitySessions([](ae::EntitySession& session) { EntityOpened(session); },
                                       [](const AeEntitySession id) { Entities().erase(id); });
 }
 
 void ShutdownEditor() {
+    ShutdownPoseSearchEditor();
+    ShutdownSchemaEditor();
     for (auto& [path, open] : Windows()) {
         open.window.Close();
     }
@@ -960,11 +1033,11 @@ void ShutdownEditor() {
     }
     TraversalWindows().clear();
     ClosedTraversals().clear();
-    for (auto& [path, open] : TakedownWindows()) {
+    for (auto& [path, open] : LegacyInteractionWindows()) {
         open.window.Close();
     }
-    TakedownWindows().clear();
-    ClosedTakedowns().clear();
+    LegacyInteractionWindows().clear();
+    ClosedLegacyInteractions().clear();
     for (auto& [path, open] : InteractionWindows()) {
         open.window.Close();
     }

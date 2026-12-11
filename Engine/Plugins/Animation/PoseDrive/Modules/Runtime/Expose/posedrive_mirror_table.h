@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "posedrive_api.h"
 #include "posedrive_database_builder.h"
 #include "posedrive_feature_vector.h"
 

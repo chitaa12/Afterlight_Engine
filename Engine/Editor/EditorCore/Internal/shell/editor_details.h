@@ -68,6 +68,7 @@ private:
         std::string title;                    ///< "Mesh", "Material", "Texture" ...
         std::vector<std::string> listed;      ///< project files shown, by extension
         std::vector<std::string> loadable;    ///< what Load... / Import... accept
+        std::vector<Asset::AssetKind> assetKinds; ///< envelope kinds accepted when several types share an extension
         bool shapes = false;                  ///< built-in shapes (a MeshInstance3D's mesh)
         bool newMaterial = false;
     };
@@ -83,7 +84,7 @@ private:
     };
     [[nodiscard]] static PickerSpec PickerSpecFor(const std::vector<std::string>& extensions);
     void ShowPicker(const PickerSpec& spec, PickerActions actions, prism::Rect anchor);
-    /// The asset a picked file becomes for a slot: a model source its .aemodel, an image its .aetex.
+    /// The asset a picked file becomes for a slot: a model source its typed .asset Mesh, an image its typed .asset Texture.
     [[nodiscard]] Asset::AssetGuid PublishPicked(const std::filesystem::path& absolute);
     /// The material that shows a shader graph (a .aematgraph picked into a Material slot): the one beside it that
     /// already uses it, or a new one made there.
@@ -147,7 +148,7 @@ private:
 /// Wraps an asset slot so a file dragged from the Asset Library onto it is used (`use`), when its
 /// extension is one of `kinds`. The slot highlights while a usable file is over it.
 [[nodiscard]] prism::Ref<prism::Widget> WithAssetDrop(std::function<std::filesystem::path()> contentRoot, prism::Ref<prism::Widget> slot,
-                                                         std::vector<std::string> kinds,
+                                                         std::vector<std::string> kinds, std::vector<Asset::AssetKind> assetKinds,
                                                          std::function<void(const std::filesystem::path&)> use);
 
 } // namespace AE::Editor

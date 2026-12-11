@@ -152,8 +152,6 @@ std::string MovementPane::Signature() const {
 
 ae::Widget MovementPane::Build() {
     const std::weak_ptr<MovementPane> weak = weak_from_this();
-    ae::Widget split = ae::SplitH();
-
     ae::Widget left = ae::VBox(4.0);
     left.Padding(8.0);
     ae::Widget header = ae::HBox(6.0);
@@ -166,7 +164,6 @@ ae::Widget MovementPane::Build() {
     left.Add(m_summary);
     m_cards = ae::VBox(6.0);
     left.Add(ae::Scroll().Add(m_cards), ae::Slot::Fill());
-    split.Add(left, ae::Slot::Pane(0.0F, 360.0F).Stretch(1.0F));
 
     ae::Widget right = ae::VBox(6.0);
     right.Padding(8.0);
@@ -179,8 +176,23 @@ ae::Widget MovementPane::Build() {
     right.Add(m_testResult);
     m_testClips = Dim("");
     right.Add(m_testClips);
-    split.Add(ae::Panel().Add(ae::Scroll().Add(right)), ae::Slot::Pane(340.0F, 260.0F));
+    auto test = ae::Panel().Add(ae::Scroll().Add(right));
+#ifdef __ANDROID__
+    auto pages = ae::Stack();
+    pages.Add(left);
+    pages.Add(test);
+    auto tabs = ae::Segmented({"Rules", "Test rules"}, 0);
+    tabs.OnChanged([pages](const ae::Event& e) mutable { pages.Selected(e.row); });
+    auto body = ae::VBox(4);
+    body.Add(tabs);
+    body.Add(pages, ae::Slot::Fill());
+    return body;
+#else
+    auto split = ae::SplitH();
+    split.Add(left, ae::Slot::Pane(0.0F, 360.0F).Stretch(1.0F));
+    split.Add(test, ae::Slot::Pane(340.0F, 260.0F));
     return split;
+#endif
 }
 
 void MovementPane::Refresh() {
@@ -315,11 +327,24 @@ ae::Widget MovementPane::BuildCard(const std::size_t index, const MovementCatego
         });
         from.On(AE_EVENT_COMMIT, [write](const ae::Event&) { write(true)(); });
         to.On(AE_EVENT_COMMIT, [write](const ae::Event&) { write(true)(); });
+#ifdef __ANDROID__
+        auto block = ae::VBox(2);
+        auto caption = ae::HBox(6);
+        caption.Add(use, Centre());
+        caption.Add(text, Centre());
+        block.Add(caption);
+#else
         row.Add(use, Centre());
+#endif
         row.Add(from, ae::Slot::Aligned(AE_ALIGN_FILL, AE_ALIGN_CENTER).Stretch(1.0F));
         row.Add(to, ae::Slot::Aligned(AE_ALIGN_FILL, AE_ALIGN_CENTER).Stretch(1.0F));
+#ifdef __ANDROID__
+        block.Add(row);
+        return block;
+#else
         row.Add(text, Centre());
         return row;
+#endif
     };
     column.Add(rangeRow("Speed", category.hasSpeed, category.speedMin, category.speedMax, 0.0, kSpeedSliderMaximum, "m/s",
                         [](MovementCategory& c, const bool use, const double a, const double b) {
@@ -339,7 +364,11 @@ ae::Widget MovementPane::BuildCard(const std::size_t index, const MovementCatego
         const MovementCondition& condition = category.conditions[c];
         ae::Widget row = ae::HBox(6.0);
         ae::Widget name = ae::Label(condition.parameter);
+#ifdef __ANDROID__
+        name.FixedWidth(90.0);
+#else
         name.FixedWidth(130.0);
+#endif
         row.Add(name, Centre());
         ae::Widget low = ae::TextInput(Num(condition.min), "from");
         ae::Widget high = ae::TextInput(Num(condition.max), "to");
@@ -387,7 +416,12 @@ ae::Widget MovementPane::BuildCard(const std::size_t index, const MovementCatego
 
     // The tags the category searches.
     ae::Widget tags = ae::HBox(8.0);
+#ifdef __ANDROID__
+    column.Add(Dim("Search tags"));
+    unsigned tagColumn = 0;
+#else
     tags.Add(Dim("Searches poses tagged"), Centre());
+#endif
     if (m_document.Schema().tags.empty()) {
         tags.Add(Dim("(the schema has no tags: add some in Database Details)"), Centre());
     }
@@ -409,7 +443,17 @@ ae::Widget MovementPane::BuildCard(const std::size_t index, const MovementCatego
                 });
             }
         });
+#ifdef __ANDROID__
+        box.MinHeight(34);
+        tags.Add(box, ae::Slot::Aligned(AE_ALIGN_FILL, AE_ALIGN_CENTER).Stretch(1));
+        if (++tagColumn == 2) {
+            column.Add(tags);
+            tags = ae::HBox(8.0);
+            tagColumn = 0;
+        }
+#else
         tags.Add(box, Centre());
+#endif
     }
     column.Add(tags);
     card.Add(column);

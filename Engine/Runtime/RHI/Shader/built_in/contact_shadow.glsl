@@ -18,7 +18,7 @@ void main() {
 in vec2 vTexCoord;
 out vec4 FragColor;
 
-uniform sampler2D uDepthTexture;
+uniform highp sampler2D uDepthTexture;
 uniform mat4 uProjection;
 uniform mat4 uInverseProjection;
 uniform int uOrthographic;

@@ -63,6 +63,180 @@ TEST(InteractionDocumentTest, TheStarterIsValidAndOpens) {
     EXPECT_TRUE(ValidateInteractionSet(rig.document.Set()).empty());
 }
 
+TEST(InteractionDocumentTest, EditingOneVariantRetainsOtherPairsAndDirectedSettings) {
+    Rig fixture;
+    InteractionSet first = fixture.document.Set();
+    first.id = "first";
+    InteractionSet second = fixture.document.Set();
+    second.id = "second";
+    DirectedInteractionProfile profile;
+    profile.initiator = "leader";
+    profile.recipient = "partner";
+    profile.completed.recipient.kind = InteractionExitKind::Clip;
+    profile.completed.recipient.clip = "follow-up";
+    const InteractionVariants original{"group", "Animations/moves.acast", {{first, profile}, {second, std::nullopt}}};
+    const std::string filename = "variants.asset";
+    fixture.files.files[filename] = WriteInteractionVariantsJson(original);
+    ASSERT_FALSE(fixture.files.files[filename].empty());
+    ASSERT_TRUE(fixture.document.Open(filename).IsOk());
+    EXPECT_FALSE(fixture.document.SelectVariant(10));
+    ASSERT_TRUE(fixture.document.SelectVariant(1));
+    EXPECT_FALSE(fixture.document.IsDirty());
+    EXPECT_EQ(fixture.document.Set().library, original.library);
+    EXPECT_EQ(fixture.document.SetRoleClip(0, "new-clip"), "");
+    ASSERT_TRUE(fixture.document.Undo());
+    EXPECT_EQ(fixture.document.Set(), (InteractionSet{second.id, original.library, second.leader,
+                                                      second.roles, second.links, second.start, second.correction}));
+    ASSERT_TRUE(fixture.document.Redo());
+    ASSERT_TRUE(fixture.document.Save().IsOk());
+    InteractionVariants saved;
+    ASSERT_TRUE(ParseInteractionVariants(fixture.files.files[filename], saved).IsValid());
+    EXPECT_EQ(saved.id, original.id);
+    EXPECT_EQ(saved.library, original.library);
+    ASSERT_EQ(saved.variants.size(), 2U);
+    EXPECT_EQ(saved.variants[0], original.variants[0]);
+    EXPECT_EQ(saved.variants[1].pair.roles[0].clip, "new-clip");
+}
+
+TEST(InteractionDocumentTest, AddingDirectedVariantExplicitlyUpgradesAndPreservesTheOriginal) {
+    Rig rig;
+    const std::string path = "handshake.aeinteraction";
+    const auto originalFile = rig.files.files[path];
+    const auto original = rig.document.Variants();
+    InteractionSet v1;
+    ASSERT_TRUE(ParseInteractionSet(originalFile, v1).IsValid());
+    EXPECT_NE(rig.document.AddDirectedVariant(v1.id), "");
+    EXPECT_FALSE(rig.document.IsDirty());
+    ASSERT_EQ(rig.document.AddDirectedVariant("paired"), "");
+    ASSERT_EQ(rig.document.Variants().variants.size(), 2U);
+    EXPECT_EQ(rig.document.SelectedVariant(), 1U);
+    EXPECT_EQ(rig.document.Variants().variants[0], original.variants.front());
+    EXPECT_EQ(rig.document.Set().id, "paired");
+    const auto& added = rig.document.Variants().variants[1];
+    ASSERT_TRUE(added.directed.has_value());
+    EXPECT_EQ(added.directed->initiator, "leader");
+    EXPECT_EQ(added.directed->recipient, "partner");
+    EXPECT_EQ(added.pair.roles, v1.roles);
+    EXPECT_EQ(rig.files.files[path], originalFile);
+
+    ASSERT_TRUE(rig.document.Undo());
+    EXPECT_EQ(rig.document.SelectedVariant(), 0U);
+    EXPECT_EQ(rig.document.Variants(), original);
+    EXPECT_FALSE(rig.document.IsDirty());
+    ASSERT_TRUE(rig.document.Save().IsOk());
+    EXPECT_TRUE(ParseInteractionSet(rig.files.files[path], v1).IsValid());
+    ASSERT_TRUE(rig.document.Redo());
+    EXPECT_EQ(rig.document.SelectedVariant(), 1U);
+    ASSERT_TRUE(rig.document.Save().IsOk());
+    EXPECT_FALSE(ParseInteractionSet(rig.files.files[path], v1).IsValid());
+    ASSERT_TRUE(rig.document.Open(path).IsOk());
+    EXPECT_EQ(rig.document.Variants().variants[0], original.variants.front());
+    EXPECT_EQ(rig.document.Variants().variants.size(), 2U);
+
+    EXPECT_EQ(rig.document.AddRole("third"), "");
+    EXPECT_NE(rig.document.AddDirectedVariant("too-many"), "");
+    ASSERT_TRUE(rig.document.SelectVariant(1U));
+    ASSERT_EQ(rig.document.AddDirectedVariant("paired-copy"), "");
+    EXPECT_EQ(rig.document.Variants().variants[2].directed, rig.document.Variants().variants[1].directed);
+}
+
+TEST(InteractionDocumentTest, DirectedSetupEditsOneVariantAndRenamesRoleReferences) {
+    Rig rig;
+    InteractionSet pair = rig.document.Set();
+    pair.id = "directed";
+    InteractionSet other = pair;
+    other.id = "ordinary";
+    DirectedInteractionProfile profile;
+    profile.initiator = "leader";
+    profile.recipient = "partner";
+    profile.completed.recipient.kind = InteractionExitKind::Clip;
+    profile.completed.recipient.clip = "exit-clip";
+    const InteractionVariants initial{"group", {}, {{pair, profile}, {other, std::nullopt}}};
+    const std::string path = "directed.asset";
+    rig.files.files[path] = WriteInteractionVariantsJson(initial);
+    ASSERT_TRUE(rig.document.Open(path).IsOk());
+
+    EXPECT_NE(rig.document.SetDirectedApproach("leader", "leader", InteractionAnchor::Between, 0.5F, 0.6F), "");
+    EXPECT_NE(rig.document.SetDirectedApproach("partner", "leader", InteractionAnchor::Recipient, -1.0F, 0.6F), "");
+    EXPECT_NE(rig.document.SetLeader("partner"), "");
+    EXPECT_FALSE(rig.document.IsDirty());
+    EXPECT_FALSE(rig.document.CanUndo());
+
+    ASSERT_EQ(rig.document.SetDirectedApproach("partner", "leader", InteractionAnchor::Recipient, 0.42F, 0.8F), "");
+    EXPECT_EQ(rig.document.Set().leader, "partner");
+    EXPECT_EQ(rig.document.Variants().variants[0].directed->completed, profile.completed);
+    ASSERT_EQ(rig.document.RenameRole(1, "initiating-role"), "");
+    EXPECT_EQ(rig.document.Variants().variants[0].directed->initiator, "initiating-role");
+    EXPECT_EQ(rig.document.Set().leader, "initiating-role");
+    EXPECT_EQ(rig.document.Variants().variants[1], initial.variants[1]);
+    ASSERT_TRUE(rig.document.Undo());
+    EXPECT_EQ(rig.document.Set().leader, "partner");
+    ASSERT_TRUE(rig.document.Undo());
+    EXPECT_EQ(rig.document.Variants(), initial);
+    ASSERT_TRUE(rig.document.Redo());
+    ASSERT_TRUE(rig.document.Redo());
+    ASSERT_TRUE(rig.document.Save().IsOk());
+    ASSERT_TRUE(rig.document.Open(path).IsOk());
+    const auto& saved = *rig.document.Variants().variants[0].directed;
+    EXPECT_EQ(saved.initiator, "initiating-role");
+    EXPECT_EQ(saved.recipient, "leader");
+    EXPECT_EQ(saved.anchor, InteractionAnchor::Recipient);
+    EXPECT_FLOAT_EQ(saved.approachDistanceTolerance, 0.42F);
+    EXPECT_FLOAT_EQ(saved.approachAngleTolerance, 0.8F);
+    EXPECT_EQ(saved.completed, profile.completed);
+    ASSERT_TRUE(rig.document.SelectVariant(1));
+    EXPECT_NE(rig.document.SetDirectedApproach("leader", "partner", InteractionAnchor::Between, 0.42F, 0.8F), "");
+    EXPECT_FALSE(rig.document.IsDirty());
+}
+
+TEST(InteractionDocumentTest, DirectedExitEditsArePerRoleAndPhaseAndPersist) {
+    Rig rig;
+    InteractionSet pair = rig.document.Set();
+    pair.id = "directed";
+    InteractionSet regular = pair;
+    regular.id = "regular";
+    DirectedInteractionProfile profile;
+    profile.initiator = "leader";
+    profile.recipient = "partner";
+    const InteractionVariants initial{"test-exits", {}, {{pair, profile}, {regular, std::nullopt}}};
+    const std::string path = "exits.asset";
+    rig.files.files[path] = WriteInteractionVariantsJson(initial);
+    ASSERT_TRUE(rig.document.Open(path).IsOk());
+    using Phase = DirectedExitPhase;
+    using Role = DirectedParticipant;
+
+    const InteractionExit followUp{InteractionExitKind::Clip, "finish", 0.45F, {}};
+    const InteractionExit ragdoll{InteractionExitKind::Ragdoll, {}, 0.1F, {0.0F, 0.2F, -0.2F}};
+    const InteractionExit release{InteractionExitKind::Release, {}, 0.85F, {}};
+    const InteractionExit otherClip{InteractionExitKind::Clip, "recover", 0.0F, {}};
+    EXPECT_NE(rig.document.SetDirectedExit(Phase::Completed, Role::Initiator,
+                                          {InteractionExitKind::Clip, {}, 0.5F, {}}), "");
+    EXPECT_NE(rig.document.SetDirectedExit(Phase::Interrupted, Role::Recipient,
+                                          {InteractionExitKind::Release, {}, -1.0F, {}}), "");
+    EXPECT_NE(rig.document.SetDirectedExit(static_cast<Phase>(14), Role::Initiator, followUp), "");
+    EXPECT_FALSE(rig.document.CanUndo());
+
+    ASSERT_EQ(rig.document.SetDirectedExit(Phase::Completed, Role::Initiator, followUp), "");
+    ASSERT_EQ(rig.document.SetDirectedExit(Phase::Completed, Role::Recipient, ragdoll), "");
+    ASSERT_EQ(rig.document.SetDirectedExit(Phase::Interrupted, Role::Initiator, release), "");
+    ASSERT_EQ(rig.document.SetDirectedExit(Phase::Interrupted, Role::Recipient, otherClip), "");
+    EXPECT_EQ(rig.document.Variants().variants[1], initial.variants[1]);
+    EXPECT_EQ(rig.document.Set(), pair);
+    ASSERT_TRUE(rig.document.SelectVariant(1));
+    EXPECT_NE(rig.document.SetDirectedExit(Phase::Completed, Role::Initiator, release), "");
+    ASSERT_TRUE(rig.document.Undo());
+    EXPECT_EQ(rig.document.SelectedVariant(), 0U);
+    EXPECT_EQ(rig.document.Variants().variants[0].directed->interrupted.recipient, profile.interrupted.recipient);
+    ASSERT_TRUE(rig.document.Redo());
+    ASSERT_TRUE(rig.document.Save().IsOk());
+    ASSERT_TRUE(rig.document.Open(path).IsOk());
+    const auto& saved = *rig.document.Variants().variants[0].directed;
+    EXPECT_EQ(saved.completed, (InteractionExits{followUp, ragdoll}));
+    EXPECT_EQ(saved.interrupted, (InteractionExits{release, otherClip}));
+    EXPECT_EQ(saved.approachDistanceTolerance, profile.approachDistanceTolerance);
+    EXPECT_EQ(rig.document.Variants().variants[1], initial.variants[1]);
+}
+
 TEST(InteractionDocumentTest, OpeningRefusesWhatIsNotAnInteractionSet) {
     MemoryFiles files;
     InteractionDocument document(files.Io());
@@ -75,11 +249,11 @@ TEST(InteractionDocumentTest, OpeningRefusesWhatIsNotAnInteractionSet) {
 
 TEST(InteractionDocumentTest, TheLibraryIsOneUndoStepAndIsSaved) {
     Rig rig;
-    EXPECT_EQ(rig.document.SetLibrary("Animations/moves.aeanimlib"), "");
-    EXPECT_NE(rig.document.SetLibrary("/abs.aeanimlib"), "");
-    EXPECT_EQ(rig.document.Set().library, "Animations/moves.aeanimlib") << "a refused one changes nothing";
+    EXPECT_EQ(rig.document.SetLibrary("Animations/moves.acast"), "");
+    EXPECT_NE(rig.document.SetLibrary("/abs.acast"), "");
+    EXPECT_EQ(rig.document.Set().library, "Animations/moves.acast") << "a refused one changes nothing";
     EXPECT_TRUE(rig.document.Save().IsOk());
-    EXPECT_NE(rig.files.files["handshake.aeinteraction"].find("Animations/moves.aeanimlib"), std::string::npos);
+    EXPECT_NE(rig.files.files["handshake.aeinteraction"].find("Animations/moves.acast"), std::string::npos);
     EXPECT_TRUE(rig.document.Undo());
     EXPECT_EQ(rig.document.Set().library, "");
 }
@@ -208,6 +382,21 @@ TEST(InteractionDocumentTest, TheTestSaysWhetherTheSetFitsWhyNotAndWhereTheClips
     result = rig.document.Test(leader, broken, kNoNumbers);
     EXPECT_FALSE(result.problem.empty());
     EXPECT_FALSE(result.fits);
+}
+
+TEST(InteractionDocumentTest, MovingThePreviewPartnerKeepsTheLeaderAtTheSameTestPose) {
+    Rig rig;
+    ASSERT_EQ(rig.document.SetLeader("partner"), ""); // The leader need not be first in the role list.
+    PlanarPose leader{Math::Vector3{2.0F, 0.0F, -1.0F}, 0.8F};
+    const PlanarPose near{Math::Vector3{2.0F, 0.0F, 0.0F}, 1.0F};
+    const PlanarPose far{Math::Vector3{4.0F, 0.0F, 4.0F}, -0.8F};
+    const InteractionSet& set = rig.document.Set();
+    EXPECT_EQ(InteractionTestPreviewPose(set, "partner", leader, near), leader);
+    EXPECT_EQ(InteractionTestPreviewPose(set, "partner", leader, far), leader);
+    EXPECT_EQ(InteractionTestPreviewPose(set, "leader", leader, near), near);
+    EXPECT_EQ(InteractionTestPreviewPose(set, "leader", leader, far), far);
+    EXPECT_FALSE(InteractionTestPreviewPose(set, "missing", leader, far).has_value());
+    EXPECT_FALSE(rig.document.Test(leader, far, kNoNumbers).fits) << "Preview remains placeable outside the match range";
 }
 
 TEST(InteractionDocumentTest, ANumberOfTheGraphCanBeAConditionAndIsReportedMissingWhenNotGiven) {

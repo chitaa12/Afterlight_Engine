@@ -123,7 +123,8 @@ void Editor::StopAnimationGraphPreview() {
 }
 
 bool Editor::EditAnimationGraph(const Scene::Entity tree,
-                                     const std::function<void(Scene::AnimationGraphComponent&)>& change) {
+                                const std::function<void(Scene::AnimationGraphComponent&)>& change,
+                                const GraphEditPlayback playback) {
     if (!IsAuthoringCommandAllowed()) {
         return false;
     }
@@ -150,7 +151,10 @@ bool Editor::EditAnimationGraph(const Scene::Entity tree,
         m_animGraph.status = problem.empty() ? std::string{"That change could not be recorded."} : problem;
         return false;
     }
-    UpdateAnimationGraphPlaybackAfterEdit(original, component);
+    // Keep upstream Blend Space preview edits and MotionRig settings edits from rewinding the clips.
+    if (playback == GraphEditPlayback::Reset) {
+        UpdateAnimationGraphPlaybackAfterEdit(original, component);
+    }
     const EditorSelectionSnapshot selection = CaptureSelectionSnapshot();
     const bool dirtyBefore = m_sceneDirty;
     m_sceneDirty = true;

@@ -196,6 +196,10 @@ public:
     /// snapshots empty too - keep the End result to show it).
     [[nodiscard]] DiagnosticCaptureBundle Snapshot() const;
 
+    /// Copies only the spans at the highest recorded frame number, in capture order.
+    /// Intended for the per-frame timeline, not for exporting a whole session.
+    [[nodiscard]] std::vector<DiagnosticSpan> SnapshotLatestFrameSpans() const;
+
     [[nodiscard]] bool IsActive() const noexcept {
         return m_activeAtomic.load(std::memory_order_acquire);
     }
@@ -218,6 +222,10 @@ private:
     bool m_active = false;
     DiagnosticCaptureLimits m_limits;
     mutable DiagnosticCaptureBundle m_bundle;
+    // Incrementally index accepted spans; fast writer rings can drain out of frame order.
+    mutable std::vector<std::size_t> m_latestFrameSpanIndices;
+    mutable std::size_t m_indexedSpanCount = 0U;
+    mutable std::uint64_t m_latestIndexedFrame = 0U;
     std::size_t m_nextBreadcrumbSequence = 0U;
 };
 

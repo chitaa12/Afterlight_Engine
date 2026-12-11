@@ -1,8 +1,11 @@
 // Copyright (c) 2026 Westward Studio. All Rights Reserved.
 
 #include "posedrive_async_build.h"
+#include "posedrive_build_key.h"
 
+#include <exception>
 #include <new>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -20,16 +23,38 @@ namespace {
 }
 
 std::mutex g_jobsMutex;
-std::condition_variable g_jobsIdle;
-std::size_t g_jobsRunning = 0U;
+std::mutex g_waitMutex;
+struct Worker final {
+    explicit Worker(std::shared_ptr<std::atomic<bool>> finished) : done(std::move(finished)) {}
+    Worker(Worker&&) noexcept = default;
+    Worker& operator=(Worker&&) noexcept = default;
+    ~Worker() { if (thread.joinable()) thread.join(); }
+    std::shared_ptr<std::atomic<bool>> done;
+    std::thread thread;
+};
+std::vector<Worker> g_workers;
+
+[[nodiscard]] BuildResult Stopped(const BuildCode code, const std::string_view message) noexcept {
+    BuildResult result;
+    result.code = code;
+    // Even a failed message allocation must leave a terminal job state.
+    try { result.message = message; } catch (...) {}
+    return result;
+}
+
+[[nodiscard]] BuildResult CancelledResult() noexcept {
+    return Stopped(BuildCode::Cancelled, "The build was cancelled.");
+}
 
 } // namespace
 
 std::shared_ptr<DatabaseBuildJob> DatabaseBuildJob::StartBuild(PoseSchema schema,
                                                                std::vector<AsyncClip> clips, BuildOptions options,
-                                                               std::optional<MirrorTable> mirror) {
+                                                               std::optional<MirrorTable> mirror,
+                                                               std::filesystem::path currentOutput) {
     std::shared_ptr<DatabaseBuildJob> job(new DatabaseBuildJob());
     job->m_schema = std::move(schema);
+    job->m_currentOutput = std::move(currentOutput);
     if (mirror) {
         job->m_mirror = std::move(*mirror);
         options.mirror = &job->m_mirror;
@@ -58,41 +83,62 @@ std::shared_ptr<DatabaseBuildJob> DatabaseBuildJob::StartUpdate(
 }
 
 void DatabaseBuildJob::Launch(const std::shared_ptr<DatabaseBuildJob>& job) {
-    {
+    try {
         std::lock_guard lock(g_jobsMutex);
-        ++g_jobsRunning;
-    }
-    // The thread owns a reference, so the job outlives its caller; it is counted so an unload can wait for it.
-    std::thread([job] {
-        job->Run();
-        std::lock_guard lock(g_jobsMutex);
-        if (--g_jobsRunning == 0U) {
-            g_jobsIdle.notify_all();
+        for (auto it = g_workers.begin(); it != g_workers.end();) {
+            if (it->done->load(std::memory_order_acquire)) {
+                it->thread.join();
+                it = g_workers.erase(it);
+            } else {
+                ++it;
+            }
         }
-    }).detach();
+        auto done = std::make_shared<std::atomic<bool>>(false);
+        // Allocate the registry entry before starting; a failed thread start must not leave
+        // a phantom job behind. The registry, not the window, owns the joinable thread.
+        g_workers.emplace_back(done);
+        try {
+            g_workers.back().thread = std::thread([job, done] {
+                job->Run();
+                done->store(true, std::memory_order_release);
+            });
+        } catch (...) {
+            g_workers.pop_back();
+            throw;
+        }
+    } catch (...) {
+        job->Finish(Stopped(BuildCode::NativeFailure, "The database build worker could not start."), {});
+    }
 }
 
 void DatabaseBuildJob::WaitForAllJobs() {
-    std::unique_lock lock(g_jobsMutex);
-    g_jobsIdle.wait(lock, [] { return g_jobsRunning == 0U; });
+    std::lock_guard waiting(g_waitMutex);
+    for (;;) {
+        std::vector<Worker> workers;
+        {
+            std::lock_guard lock(g_jobsMutex);
+            if (g_workers.empty()) return;
+            workers.swap(g_workers);
+        }
+        // Join actual thread exit, including destruction of captured clip/job handles.
+        // Do not hold the registry lock across a worker's last asset callback.
+        for (Worker& worker : workers) worker.thread.join();
+    }
 }
 
 void DatabaseBuildJob::Run() {
     {
         std::lock_guard lock(m_mutex);
-        if (m_control.cancel.load(std::memory_order_relaxed)) {
-            // Cancelled while queued: it never starts.
-            m_result.code = BuildCode::Cancelled;
-            m_result.message = "The build was cancelled.";
-            m_state = JobState::Cancelled;
-            m_finished.notify_all();
-            return;
-        }
         m_state = JobState::Running;
     }
     BuildResult result;
     PoseDatabase database;
+    bool upToDate = false;
     try {
+        if (m_control.cancel.load(std::memory_order_relaxed)) {
+            Finish(CancelledResult(), {});
+            return;
+        }
         const std::vector<BuildClip> view = ViewOf(m_clips);
         if (m_isUpdate) {
             if (m_existing == nullptr) {
@@ -102,22 +148,43 @@ void DatabaseBuildJob::Run() {
                 result = UpdatePoseDatabase(*m_existing, view, m_remove, m_options, database);
             }
         } else {
-            result = BuildPoseDatabase(m_schema, view, m_options, database);
+            if (!m_currentOutput.empty()) {
+                PoseDatabase existing;
+                if (PoseDatabase::Load(m_currentOutput, existing).IsOk() && existing.BuildKey() != 0U) {
+                    const BuildKeyResult key = ComputeBuildKey(m_schema, m_options, view);
+                    if (key.ok && key.key == existing.BuildKey()) {
+                        result.code = BuildCode::Ok;
+                        database = std::move(existing);
+                        upToDate = true;
+                    }
+                }
+            }
+            if (!upToDate && !m_control.cancel.load(std::memory_order_relaxed)) {
+                result = BuildPoseDatabase(m_schema, view, m_options, database);
+            }
+        }
+        if (m_control.cancel.load(std::memory_order_relaxed)) {
+            Finish(CancelledResult(), {});
+            return;
         }
     } catch (const std::bad_alloc&) {
-        result = BuildResult{};
-        result.code = BuildCode::NativeFailure;
-        result.message = "There is not enough memory to build the database.";
+        result = Stopped(BuildCode::NativeFailure, "There is not enough memory to build the database.");
+    } catch (const std::exception& error) {
+        result = Stopped(BuildCode::NativeFailure, error.what());
+    } catch (...) {
+        result = Stopped(BuildCode::NativeFailure, "The database build stopped unexpectedly.");
     }
-    Finish(std::move(result), std::move(database));
+    if (!result.IsOk()) database = {};
+    Finish(std::move(result), std::move(database), upToDate);
 }
 
-void DatabaseBuildJob::Finish(BuildResult result, PoseDatabase database) {
+void DatabaseBuildJob::Finish(BuildResult result, PoseDatabase database, const bool upToDate) {
     std::lock_guard lock(m_mutex);
     m_state = result.IsOk() ? JobState::Succeeded
                             : (result.code == BuildCode::Cancelled ? JobState::Cancelled : JobState::Failed);
     m_result = std::move(result);
     m_database = std::move(database);
+    m_upToDate = m_result.IsOk() && upToDate;
     // The inputs are not needed any more; let go of the clips and the old database.
     m_clips.clear();
     m_existing.reset();
@@ -151,13 +218,14 @@ void DatabaseBuildJob::Wait() {
     });
 }
 
-bool DatabaseBuildJob::Take(BuildResult& outResult, PoseDatabase& outDatabase) {
+bool DatabaseBuildJob::Take(BuildResult& outResult, PoseDatabase& outDatabase, bool* upToDate) {
     std::lock_guard lock(m_mutex);
     const bool finished = m_state == JobState::Succeeded || m_state == JobState::Failed || m_state == JobState::Cancelled;
     if (!finished || m_taken) {
         return false;
     }
     m_taken = true;
+    if (upToDate != nullptr) *upToDate = m_upToDate;
     outResult = std::move(m_result);
     outDatabase = std::move(m_database);
     return true;

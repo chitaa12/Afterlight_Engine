@@ -59,7 +59,7 @@ void RemoveFiles(const std::initializer_list<std::filesystem::path>& paths) {
 
 TEST(JpegImporterTest, Import_ValidJpgPublishesAeTexAndRegistersGuid) {
     const std::filesystem::path sourcePath = "ae_jpeg_importer_tests_red.jpg";
-    const std::filesystem::path destinationPath = "ae_jpeg_importer_tests_red.aetex";
+    const std::filesystem::path destinationPath = "ae_jpeg_importer_tests_red.asset";
     RemoveFiles({sourcePath, destinationPath});
     WriteBytes(sourcePath, MakeOneByOneJpeg());
 
@@ -90,7 +90,7 @@ TEST(JpegImporterTest, Import_ValidJpgPublishesAeTexAndRegistersGuid) {
 
 TEST(JpegImporterTest, Import_ValidProgressiveJpegPublishesThroughJpegExtension) {
     const std::filesystem::path sourcePath = "ae_jpeg_importer_tests_progressive.jpeg";
-    const std::filesystem::path destinationPath = "ae_jpeg_importer_tests_progressive.aetex";
+    const std::filesystem::path destinationPath = "ae_jpeg_importer_tests_progressive.asset";
     RemoveFiles({sourcePath, destinationPath});
     WriteBytes(sourcePath, MakeOneByOneJpeg(true));
 
@@ -111,7 +111,7 @@ TEST(JpegImporterTest, Import_ValidProgressiveJpegPublishesThroughJpegExtension)
 
 TEST(JpegImporterTest, Import_InvalidJpegPreservesExistingDestinationAndDoesNotRegister) {
     const std::filesystem::path sourcePath = "ae_jpeg_importer_tests_invalid.jpg";
-    const std::filesystem::path destinationPath = "ae_jpeg_importer_tests_existing.aetex";
+    const std::filesystem::path destinationPath = "ae_jpeg_importer_tests_existing.asset";
     RemoveFiles({sourcePath, destinationPath});
     WriteBytes(sourcePath, {std::byte{0xFF}, std::byte{0xD8}, std::byte{0x00}});
     TextureAsset original;
@@ -137,7 +137,7 @@ TEST(JpegImporterTest, Import_InvalidJpegPreservesExistingDestinationAndDoesNotR
 
 TEST(JpegImporterTest, Import_WrongDestinationExtensionFailsBeforePublish) {
     const std::filesystem::path sourcePath = "ae_jpeg_importer_tests_wrong_destination.jpg";
-    const std::filesystem::path destinationPath = "ae_jpeg_importer_tests_wrong_destination.aemodel";
+    const std::filesystem::path destinationPath = "ae_jpeg_importer_tests_wrong_destination.astd";
     RemoveFiles({sourcePath, destinationPath});
     WriteBytes(sourcePath, MakeOneByOneJpeg());
 

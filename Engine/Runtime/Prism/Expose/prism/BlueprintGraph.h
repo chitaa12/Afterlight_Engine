@@ -349,6 +349,7 @@ public:
   Vec2 measure(Vec2 avail) override;
   void arrange(Rect r) override;
   void paint(Canvas& c) override;
+  Widget* hitTest(Vec2 p) override;
   bool onMouseDown(const MouseEvent& e) override;
   bool onMouseMove(const MouseEvent& e) override;
   bool onMouseUp(const MouseEvent& e) override;

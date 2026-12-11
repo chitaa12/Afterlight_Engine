@@ -108,6 +108,22 @@ TEST(PluginGraphPoseService, AcceptsLegacyDescriptorWithoutReadingNewFields) {
     EXPECT_TRUE(type->Fields(node).empty());
     host.RunUnload();
 }
+TEST(PluginGraphPoseService, FlagsOnlyDescriptorNeverReadsTheAdjacentModifier) {
+    Plugins::PluginHostContext host("test.flags", {AE_CAPABILITY_RUNTIME_GRAPH}, nullptr, nullptr);
+    auto descriptor = Descriptor();
+    descriptor.typeName = "test.flags_only";
+    descriptor.structSize = offsetof(AeGraphNodeType, modifyPose);
+    descriptor.flags = AE_GRAPH_NODE_HIDE_FROM_PALETTE;
+    ASSERT_EQ(GraphServiceTable()->registerNodeType(host.Host(), &descriptor), AE_OK);
+    const auto type = Scene::AnimationExternalNodes().Find(descriptor.typeName);
+    ASSERT_NE(type, nullptr);
+    EXPECT_FALSE(type->OfferedInPalette());
+    EXPECT_FALSE(type->IsPoseModifier());
+    descriptor.typeName = "test.obsolete_experimental";
+    descriptor.flags = 0x100U; // reserved bits in the prefix, not a callable function
+    EXPECT_EQ(GraphServiceTable()->registerNodeType(host.Host(), &descriptor), AE_ERR_INVALID_ARGUMENT);
+    host.RunUnload();
+}
 TEST(PluginGraphPoseService, BoneFieldsRetainTextStorage) {
     const auto fields = Scene::ParseAnimationExternalFields("bone\tupper\tUpper arm\tSelect a bone\t\t\t\t\tarm\n");
     ASSERT_EQ(fields.size(), 1U);

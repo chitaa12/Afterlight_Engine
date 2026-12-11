@@ -26,8 +26,7 @@ namespace AE::Editor {
 // ---------------------------------------------------------------------------
 class EditorAssetDependencyIndex final {
 public:
-    /// Scans `projectRoot` for project assets (`.aescene`, `.aematerial`, `.aeprefab`,
-    /// `.aematgraph`, `.aeanim`, `.aefx`, `.json`) and indexes forward + reverse references.
+    /// Scans typed `.asset` and specialized native assets, plus project JSON, and indexes forward + reverse references.
     void RebuildFromProject(const std::filesystem::path& projectRoot);
 
     void RegisterEdge(const std::string& fromAsset, const std::string& toAsset);
@@ -39,6 +38,7 @@ public:
         const std::vector<std::string>& allAssets) const;
 
 private:
+    std::filesystem::path m_projectRoot;
     std::unordered_map<std::string, std::vector<std::string>> m_forward;
     std::unordered_map<std::string, std::vector<std::string>> m_reverse;
 };

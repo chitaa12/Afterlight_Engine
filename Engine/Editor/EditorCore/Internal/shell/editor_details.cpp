@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Westward Studio. All Rights Reserved.
+#include "asset_type_registry.h"
 #include "editor_details.h"
 #include "model_animations.h"
 
@@ -101,9 +102,9 @@ constexpr std::array<std::string_view, 3> kCustomDrawn{"component.name", "compon
 /// as if it were picked (in the document of the window it is dropped in).
 class AssetSlotDrop final : public prism::Border {
 public:
-    AssetSlotDrop(std::function<std::filesystem::path()> contentRoot, std::vector<std::string> kinds,
+    AssetSlotDrop(std::function<std::filesystem::path()> contentRoot, std::vector<std::string> kinds, std::vector<Asset::AssetKind> assetKinds,
                      std::function<void(const std::filesystem::path&)> use)
-        : m_contentRoot(std::move(contentRoot)), m_kinds(std::move(kinds)), m_use(std::move(use)) {}
+        : m_contentRoot(std::move(contentRoot)), m_kinds(std::move(kinds)), m_assetKinds(std::move(assetKinds)), m_use(std::move(use)) {}
     bool onDragEnter(const prism::DragDropEvent& e) override { return Hot(Accepts(e).has_value()); }
     bool onDragOver(const prism::DragDropEvent& e) override { return Hot(Accepts(e).has_value()); }
     void onDragLeave() override { static_cast<void>(Hot(false)); }
@@ -142,21 +143,30 @@ private:
         std::string extension = std::filesystem::path{*relative}.extension().string();
         std::transform(extension.begin(), extension.end(), extension.begin(),
                        [](const unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-        if (std::find(m_kinds.begin(), m_kinds.end(), extension) == m_kinds.end()) {
-            return std::nullopt;
+        const std::filesystem::path candidate =
+            (m_contentRoot ? m_contentRoot() : std::filesystem::path{}) / std::filesystem::path{*relative};
+        const auto allowsKind = [&](const Asset::AssetKind kind) {
+            return std::find(m_assetKinds.begin(), m_assetKinds.end(), kind) != m_assetKinds.end();
+        };
+        if (extension == ".asset" || extension == ".acast" || extension == ".arig" ||
+            extension == ".astd" || extension == ".aorm" || extension == ".ashd" || extension == ".acpp") {
+            const auto kind = Asset::ExpectedAssetKindForPath(candidate);
+            return kind.has_value() && allowsKind(*kind) ? std::optional<std::filesystem::path>{candidate} : std::nullopt;
         }
-        return (m_contentRoot ? m_contentRoot() : std::filesystem::path{}) / std::filesystem::path{*relative};
+        if (std::find(m_kinds.begin(), m_kinds.end(), extension) == m_kinds.end()) return std::nullopt;
+        return candidate;
     }
     std::function<std::filesystem::path()> m_contentRoot;
     std::vector<std::string> m_kinds;
+    std::vector<Asset::AssetKind> m_assetKinds;
     std::function<void(const std::filesystem::path&)> m_use;
     bool m_hot = false;
 };
 
 [[nodiscard]] prism::Ref<prism::Widget> MakeAssetDrop(std::function<std::filesystem::path()> contentRoot, prism::Ref<prism::Widget> slot,
-                                                         std::vector<std::string> kinds,
+                                                         std::vector<std::string> kinds, std::vector<Asset::AssetKind> assetKinds,
                                                          std::function<void(const std::filesystem::path&)> use) {
-    auto drop = prism::make<AssetSlotDrop>(std::move(contentRoot), std::move(kinds), std::move(use));
+    auto drop = prism::make<AssetSlotDrop>(std::move(contentRoot), std::move(kinds), std::move(assetKinds), std::move(use));
     drop->setChild(std::move(slot));
     return drop;
 }
@@ -165,13 +175,13 @@ private:
     const auto has = [&](const char* kind) {
         return std::find(extensions.begin(), extensions.end(), std::string(kind)) != extensions.end();
     };
-    if (has(".aemat") || has(".aematerial")) {
+    if (has(".material")) {
         return AssetThumbnail::Kind::Material;
     }
-    if (has(".aemodel")) {
+    if (has(".mesh")) {
         return AssetThumbnail::Kind::Mesh;
     }
-    if (has(".aetex") || has(".png")) {
+    if (has(".texture") || has(".aorm") || has(".png")) {
         return AssetThumbnail::Kind::Texture;
     }
     return std::nullopt;
@@ -264,8 +274,9 @@ public:
 } // namespace
 
 prism::Ref<prism::Widget> WithAssetDrop(std::function<std::filesystem::path()> contentRoot, prism::Ref<prism::Widget> slot,
-                                           std::vector<std::string> kinds, std::function<void(const std::filesystem::path&)> use) {
-    return MakeAssetDrop(std::move(contentRoot), std::move(slot), std::move(kinds), std::move(use));
+                                           std::vector<std::string> kinds, std::vector<Asset::AssetKind> assetKinds,
+                                           std::function<void(const std::filesystem::path&)> use) {
+    return MakeAssetDrop(std::move(contentRoot), std::move(slot), std::move(kinds), std::move(assetKinds), std::move(use));
 }
 
 EditorDetails::EditorDetails(Editor& editor) : m_editor(editor) {}
@@ -336,7 +347,7 @@ std::uint64_t EditorDetails::StructureSignature(const Scene::Entity entity) cons
                 property.getValue(instance, &value);
                 Hash(h, value.value);
             } else if (property.typeId == Scene::kPropertyTypeString && instance != nullptr &&
-                       (property.customDrawerId == "file:aemat" || property.customDrawerId == "file:aematerial")) {
+                       (property.customDrawerId == "file:material")) {
                 std::string value;
                 property.getValue(instance, &value);
                 Hash(h, value);
@@ -586,7 +597,7 @@ void EditorDetails::Rebuild(const Scene::Entity entity) {
     }
     // A model's own materials (one per surface), edited in place like a slot's.
     if (em.HasComponent<Scene::MeshComponent>(entity)) {
-        if (const std::optional<Asset::MeshAsset> mesh = m_editor.LoadEntityMeshAsset(entity); mesh.has_value()) {
+        if (const auto mesh = m_editor.LoadEntityMeshAsset(entity); mesh) {
             for (std::size_t i = 0; i < mesh->materialGuids.size(); ++i) {
                 const std::filesystem::path path = m_editor.m_services->GetAssetDatabase().Resolve(mesh->materialGuids[i]);
                 if (!path.empty()) {
@@ -1070,14 +1081,14 @@ void EditorDetails::AddProperty(const int category, const Entry& entry, const Pr
         // the project's files of those kinds, Load... and Import....
         constexpr std::string_view kFilePrefix = "file:";
         // The environment's sky is a slot too: Empty keeps the procedural sky, a panorama (a published
-        // .aetex or the source image) is sampled instead of it.
+        // typed .asset Texture or the source image) is sampled instead of it.
         const bool skySlot = property.customDrawerId == "sky:asset";
-        // The object's Blueprint, a slot too: a .aebp of the project, or Empty.
+        // The object's Blueprint, a slot too: a .acpp of the project, or Empty.
         const bool scriptSlot = property.customDrawerId == "script-slot";
         if (skySlot || scriptSlot || property.customDrawerId.rfind(kFilePrefix, 0U) == 0U) {
             std::vector<std::string> extensions;
-            std::string list = skySlot      ? std::string{"aetex,png,jpg,jpeg,bmp,tga"}
-                               : scriptSlot ? std::string{"aebp"}
+            std::string list = skySlot      ? std::string{"texture,png,jpg,jpeg,bmp,tga"}
+                               : scriptSlot ? std::string{"blueprint"}
                                             : property.customDrawerId.substr(kFilePrefix.size());
             for (std::size_t start = 0U; start <= list.size();) {
                 const std::size_t comma = list.find(',', start);
@@ -1111,7 +1122,7 @@ void EditorDetails::AddProperty(const int category, const Entry& entry, const Pr
             const std::function<void(const std::filesystem::path&)> useFile = [this, e, p, scriptSlot, skySlot](const std::filesystem::path& picked) {
                 // A shader graph picked for a material slot stands for the material made for it.
                 std::filesystem::path absolute = picked;
-                if (Lower(picked.extension().string()) == ".aematgraph") {
+                if (Lower(picked.extension().string()) == ".ashd") {
                     absolute = PathOfGuid(MaterialForGraph(picked));
                     if (absolute.empty()) {
                         return;
@@ -1231,7 +1242,8 @@ void EditorDetails::AddProperty(const int category, const Entry& entry, const Pr
             } else {
                 editor = pick;
             }
-            editor = WithAssetDrop([this] { return m_editor.m_services->GetProjectFileIndex().GetSnapshot().contentRoot; }, editor, PickerSpecFor(extensions).loadable, useFile);
+            const PickerSpec pickerSpec = PickerSpecFor(extensions);
+            editor = WithAssetDrop([this] { return m_editor.m_services->GetProjectFileIndex().GetSnapshot().contentRoot; }, editor, pickerSpec.loadable, pickerSpec.assetKinds, useFile);
         }
     } else if (property.typeId == Scene::kPropertyTypeBitMask32) {
         auto button = prism::make<prism::Button>("", prism::Icon::None, prism::ButtonStyle::Default);
@@ -1281,15 +1293,14 @@ void EditorDetails::AddProperty(const int category, const Entry& entry, const Pr
         editor = button;
     } else if (property.typeId == Scene::kPropertyTypeAssetGuid) {
         // Picking, never typing (as the Inspector): the registered assets of the kind the property
-        // declares - a material slot takes materials, "asset:<ext>" that extension.
+        // declares - a material slot takes materials, "asset:<kind>" selects a typed asset kind.
         const auto lower = [](std::string v) { return Lower(std::move(v)); };
-        const bool material = property.customDrawerId == "file:aemat" || property.customDrawerId == "file:aematerial" ||
-                              property.customDrawerId == "asset:aemat" || property.customDrawerId == "asset:aematerial" ||
+        const bool material = property.customDrawerId == "file:material" || property.customDrawerId == "asset:material" ||
                               lower(property.name).find("material") != std::string::npos ||
                               lower(property.displayName).find("material") != std::string::npos;
         std::vector<std::string> extensions;
         if (material) {
-            extensions = {".aemat", ".aematerial"};
+            extensions = {".material"};
         } else if (property.customDrawerId.rfind("asset:", 0U) == 0U) {
             extensions = {"." + property.customDrawerId.substr(6U)};
         }
@@ -1381,6 +1392,7 @@ void EditorDetails::AddProperty(const int category, const Entry& entry, const Pr
         std::function<void(const std::filesystem::path&)> useFile;
         if (meshSource) {
             useFile = [this](const std::filesystem::path& absolute) {
+                if (m_editor.TryQueueHeavyMeshAssignment(absolute)) return;
                 const Asset::AssetGuid guid = PublishPicked(absolute);
                 if (guid == Asset::AssetGuid{}) {
                     m_editor.m_contentStatusMessage = "Could not read " + absolute.filename().string() + " as a model.";
@@ -1460,7 +1472,8 @@ void EditorDetails::AddProperty(const int category, const Entry& entry, const Pr
         } else {
             editor = button;
         }
-        editor = WithAssetDrop([this] { return m_editor.m_services->GetProjectFileIndex().GetSnapshot().contentRoot; }, editor, PickerSpecFor(extensions).loadable, useFile);
+        const PickerSpec pickerSpec = PickerSpecFor(extensions);
+        editor = WithAssetDrop([this] { return m_editor.m_services->GetProjectFileIndex().GetSnapshot().contentRoot; }, editor, pickerSpec.loadable, pickerSpec.assetKinds, useFile);
     } else if (property.typeId == Scene::kPropertyTypeEntity) {
         auto button = prism::make<prism::Button>("Default", prism::Icon::None, prism::ButtonStyle::Default);
         std::weak_ptr<prism::Button> weak = button;

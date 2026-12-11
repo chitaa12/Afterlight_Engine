@@ -5,11 +5,13 @@
 #include "ae_plugin.hpp"
 #include "posedrive_clip.h"
 #include "posedrive_interaction_document.h"
+#include "posedrive_interaction_test_setup.h"
 
+#include <array>
 #include <chrono>
 #include <functional>
-#include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -18,9 +20,8 @@ namespace AE::PoseDrive {
 /// The Interaction editor, built out of the engine's widgets (ae.ui.v1) and shown by a window of its own.
 ///
 ///   [ Save | Undo Redo ]
-///   [ the roles: id, clip, anchor, contacts | when it fits, the links between contacts, the correction window ]
-///   [ preview: the roles' clips played together, with the library and the clips to pick | test | problems ]
-///   [ status ]
+///   [ viewport and transport | Details: Test / Clips ]
+///   [ optional dock: Roles / Rules / Problems ]
 ///
 /// A click on a cell opens a menu or a dialog for it. The document (`InteractionDocument`) holds every edit; this class
 /// shows it and sends edits to it. Every callback it gives a widget holds a weak reference to the editor, so a widget
@@ -41,7 +42,7 @@ public:
         return m_path;
     }
     [[nodiscard]] bool Dirty() const noexcept {
-        return m_document.IsDirty();
+        return m_document.IsDirty() || m_testSetup != m_savedTestSetup || HasInvalidTestInput();
     }
 
     [[nodiscard]] ae::Widget Body(bool toolbar = false);
@@ -64,6 +65,8 @@ private:
     [[nodiscard]] ae::Widget BuildRolesPane();
     [[nodiscard]] ae::Widget BuildRulesPane();
     [[nodiscard]] ae::Widget BuildPreviewPane();
+    [[nodiscard]] ae::Widget BuildClipsPane();
+    [[nodiscard]] ae::Widget BuildDetailsPane();
     [[nodiscard]] ae::Widget BuildTestPane();
     [[nodiscard]] ae::Widget BuildProblemsPane();
 
@@ -79,7 +82,9 @@ private:
     void Report(const std::string& refusal);
     /// The partner's pose from the three numbers the sliders hold, relative to the leader.
     void PlacePartner();
+    [[nodiscard]] bool HasInvalidTestInput() const noexcept;
     void TickPreview();
+    void FramePreview();
     void LoadPreviewClips();
     [[nodiscard]] std::vector<AeViewBone> PreviewBones();
 
@@ -90,8 +95,9 @@ private:
     void ShowRoleMenu(int row, float x, float y);
     void ShowClipMenu(int row, float x, float y);
     void ShowContactsMenu(int row, float x, float y);
-    void ShowConditionsMenu(float x, float y);
-    void ShowLinksMenu(float x, float y);
+    void ShowConditionMenu(int row, float x, float y);
+    void ShowLinkMenu(int row, float x, float y);
+    void ShowTestResult();
 
     void AskText(const std::string& title, const std::string& label, const std::string& initial, const std::string& accept,
                  std::function<void(const std::string&)> onAccepted);
@@ -100,6 +106,10 @@ private:
     void LinkDialog(int link);
     void ConditionDialog(int condition);
     void CorrectionDialog();
+    void AddDirectedVariantDialog();
+    void DirectedSetupDialog();
+    void ShowDirectedExitsMenu();
+    void DirectedExitDialog(DirectedExitPhase phase, DirectedParticipant participant);
 
     [[nodiscard]] std::vector<std::string> ProjectLibraries() const;
     /// The clip names of the animation library chosen (empty when none).
@@ -123,12 +133,12 @@ private:
 
     // Where the two characters stand for the test (x to the right, z ahead, yaw in radians): the leader by numbers, the
     // partner by how far, which way (radians from the leader's facing) and which way it faces.
-    PlanarPose m_leader;
+    std::filesystem::path m_testSetupPath;
+    InteractionTestSetup m_testSetup;
+    InteractionTestSetup m_savedTestSetup;
     PlanarPose m_partner;
-    float m_distance = 1.0F;
-    float m_bearing = 0.0F;
-    float m_facing = 3.14159265F;
-    std::map<std::string, double> m_graphNumbers;
+    std::array<bool, 3> m_invalidLeaderFields{};
+    std::set<std::string> m_invalidGraphNumbers;
     InteractionTestResult m_test;
     std::vector<InteractionProblem> m_problemList;
     std::vector<std::string> m_libraries;
@@ -139,6 +149,7 @@ private:
     std::shared_ptr<const PoseClip> m_previewClips[kMaximumPreviewRoles];
     std::string m_previewKey;
     int m_previewTicks = 0;
+    bool m_previewMatched = false;
     bool m_playing = true;
     bool m_seeking = false;
     double m_time = 0.0;
@@ -151,18 +162,30 @@ private:
     ae::Table m_roles;
     ae::Table m_conditions;
     ae::Table m_links;
+    ae::Widget m_conditionsHint;
+    ae::Widget m_linksHint;
     ae::Widget m_correctionLabel;
+    ae::Widget m_directedSetupButton;
+    ae::Widget m_directedExitsButton;
     ae::Widget m_numberRows;
     ae::Widget m_clipRows;
     std::vector<ae::Widget> m_clipCombos;
+    ae::Widget m_variantCombo;
+    ae::Widget m_variantLabel;
+    ae::Widget m_addDirectedVariantButton;
+    std::vector<std::string> m_variantNames;
+    bool m_syncingVariants = false;
     ae::Widget m_libraryCombo;
     ae::Widget m_testResult;
+    ae::Widget m_testState;
     ae::Table m_problems;
     ae::Widget m_problemSummary;
     ae::Widget m_playButton;
     ae::Widget m_scrubber;
     ae::Widget m_clock;
     ae::Widget m_previewNote;
+    ae::Widget m_detailsPane;
+    ae::Widget m_authoringDock;
     ae::Widget m_distanceLabel;
     ae::Widget m_bearingLabel;
     ae::Widget m_facingLabel;

@@ -117,7 +117,7 @@ struct AnimationClipAsset final {
 /// Validates the bounded serialized animation payload without performing runtime sampling.
 [[nodiscard]] bool IsAnimationClipAssetValid(const AnimationClipAsset& clip) noexcept;
 
-/// Loads a `.aeanim` envelope: the `ae-animation-v3` JSON payload (v2 plus the rest skeleton and
+/// Loads a `.acast` envelope: the `ae-animation-v3` JSON payload (v2 plus the rest skeleton and
 /// the conformed flag), the `ae-animation-v2` one, or the older `ae-animation-v1` (an object track
 /// with no bones). Saving writes v3 only when the clip has a rest skeleton or is conformed, so a
 /// clip with neither is byte-for-byte what it always was.
@@ -136,14 +136,21 @@ struct AnimationClipSummary final {
     bool hasBones = false;
     double durationSeconds = 0.0;
     std::string clipId;
+    /// Counts read from top-level JSON arrays by the SAX scanner; no keyframe objects are allocated.
+    std::size_t objectSampleCount = 0U;
+    std::size_t eventCount = 0U;
+    std::size_t boneTrackCount = 0U;
+    std::size_t objectTrackCount = 0U;
+    std::size_t restBoneCount = 0U;
+    std::size_t morphTrackCount = 0U;
 };
 
 /// Inspects a serialized clip payload via streaming SAX without allocating DOM nodes or keyframe arrays.
 [[nodiscard]] AnimationClipSummary InspectAnimationClipSummary(std::span<const std::byte> payload);
-/// Inspects a `.aeanim` file or `<model>.aemodel#<take>` path without parsing keyframe curves.
+/// Inspects a `.acast` file or `<model>.asset#<take>` path without parsing keyframe curves.
 [[nodiscard]] AnimationClipSummary InspectAnimationClipFileSummary(const std::filesystem::path& path);
 
-/// A clip's payload (the JSON a .aeanim file's envelope holds), in memory: what a model keeps
+/// A clip's payload (the JSON a .acast file's envelope holds), in memory: what a model keeps
 /// for each of its takes. False for an invalid or oversized clip.
 [[nodiscard]] bool SerializeAnimationClipPayload(const AnimationClipAsset& clip, std::vector<std::byte>& outPayload);
 [[nodiscard]] bool ParseAnimationClipPayload(const std::vector<std::byte>& payload, AnimationClipAsset& outClip);

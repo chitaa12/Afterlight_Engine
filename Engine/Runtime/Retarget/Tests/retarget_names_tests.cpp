@@ -242,7 +242,17 @@ TEST(RetargetNamesTest, EveryReferenceNameKeysBackToItself) {
     for (std::size_t index = 0U; index < reference.skeleton.bones.size(); ++index) {
         const std::string& name = reference.skeleton.bones[index].name;
         EXPECT_EQ(MakeBoneKey(name), reference.info[index].key) << name;
-        EXPECT_EQ(MakeHumanoidBoneName(reference.info[index].key), name) << name;
+        AfterlightBoneRole role = AfterlightBoneRole::Normal;
+        switch (reference.info[index].kind) {
+            case HumanoidBoneKind::IK: role = AfterlightBoneRole::IK; break;
+            case HumanoidBoneKind::Socket: role = AfterlightBoneRole::Socket; break;
+            case HumanoidBoneKind::Twist:
+            case HumanoidBoneKind::Corrective: role = AfterlightBoneRole::Helper; break;
+            case HumanoidBoneKind::Root:
+            case HumanoidBoneKind::Body:
+            case HumanoidBoneKind::Finger: role = AfterlightBoneRole::Normal; break;
+        }
+        EXPECT_EQ(MakeAfterlightBoneName(reference.info[index].key, role), name) << name;
     }
 }
 

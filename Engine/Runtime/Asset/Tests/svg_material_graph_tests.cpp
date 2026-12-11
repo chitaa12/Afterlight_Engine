@@ -49,7 +49,7 @@ TEST(MaterialGraphCompilerTest, CompilesGraphDetectsCyclesAndRoundTripsFile) {
 
     // Save and reload round-trip.
     const std::filesystem::path tmp =
-        std::filesystem::temp_directory_path() / "ae_test_matgraph.aematgraph";
+        std::filesystem::temp_directory_path() / "ae_test_matgraph.ashd";
     ASSERT_TRUE(SaveMaterialGraphAsset(graph, tmp));
     MaterialGraphAsset reloaded{};
     ASSERT_TRUE(LoadMaterialGraphAsset(tmp, reloaded));

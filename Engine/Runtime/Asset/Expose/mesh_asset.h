@@ -18,7 +18,7 @@ namespace AE::Asset {
 
 /// One vertex of a MeshAsset: position, normal, one UV set, and a tangent-space basis
 /// direction. `tangent`/`tangentHandedness` are runtime-derived rather than serialized in the
-/// current `.aemodel` payload, preserving compatibility with existing meshes while providing the
+/// current `.asset` payload, preserving compatibility with existing meshes while providing the
 /// canonical material shader the TBN data normal mapping needs. Skinned meshes/LODs remain
 /// future-increment work.
 struct MeshVertex {
@@ -41,7 +41,7 @@ inline constexpr std::size_t kMaxJointInfluences = 4U;
 /// Parallel to MeshAsset::vertices rather than a member of MeshVertex, deliberately. A
 /// skinned mesh is the exception, not the rule: folding 32 bytes of joint data into every vertex
 /// of every static mesh in the engine would cost memory on the common case to serve the rare one,
-/// and the existing `.aemodel` payload writes MeshVertex field by field - growing that struct
+/// and the existing `.asset` payload writes MeshVertex field by field - growing that struct
 /// would change the serialized vertex stride for files that contain no skinning at all.
 ///
 /// Weights are stored as they were authored, NOT silently renormalized. A weight set that does
@@ -126,7 +126,7 @@ inline constexpr std::uint32_t kInvalidMeshSurfaceMaterialSlot = 0xFFFFFFFFU;
 
 /// One drawable range of a mesh: a run of triangles in the index buffer, shaded by one material.
 ///
-/// WHY THIS EXISTS. A `.aemodel` historically held ONE index buffer and a list of material
+/// WHY THIS EXISTS. A `.asset` historically held ONE index buffer and a list of material
 /// references, which was enough to say which materials a model carried but not which triangles
 /// used them - every draw had to assume the whole buffer belonged to the first material. A model
 /// authored with several material slots (a glTF mesh with several primitives, a car body whose
@@ -159,7 +159,7 @@ struct MeshSurface {
 /// thousands of material slots is a corrupted import, not authored content.
 inline constexpr std::size_t kMaximumMeshSurfaces = 4096U;
 
-/// The CPU-side, engine-native representation of a `.aemodel` asset (Part 2's file-format
+/// The CPU-side, engine-native representation of a `.asset` asset (Part 2's file-format
 /// table): triangle vertex/index data plus a precomputed local-space bounding box (used for
 /// frustum culling once `MeshRenderer` exists, Increment 13). Purely CPU-side data — turning
 /// this into GPU buffers is a future increment's concern (Renderer3D's resource cache); this

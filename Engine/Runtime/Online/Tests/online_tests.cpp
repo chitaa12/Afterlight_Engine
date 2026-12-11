@@ -24,6 +24,8 @@
 #include "application_runtime.h"
 #include "engine_library.h"
 #include "engine_release_feed.h"
+#include "extension_catalog.h"
+#include "extension_installer.h"
 #include "process_launcher.h"
 #include "sha256.h"
 #include "tar_gz_archive.h"
@@ -87,15 +89,18 @@ public:
     std::map<std::string, HttpResponse> responses;
     std::map<std::string, std::filesystem::path> files;
     std::vector<HttpRequest> requests;
+    std::shared_ptr<std::vector<HttpRequest>> observedRequests;
 
     HttpResponse Get(const HttpRequest& request) override {
         requests.push_back(request);
+        if (observedRequests) observedRequests->push_back(request);
         const auto found = responses.find(request.url);
         return found == responses.end() ? HttpResponse{false, 0, {}, "unreachable"} : found->second;
     }
     HttpResponse Download(const HttpRequest& request, const std::filesystem::path& file,
                                 const HttpProgress& progress) override {
         requests.push_back(request);
+        if (observedRequests) observedRequests->push_back(request);
         const auto found = files.find(request.url);
         if (found == files.end()) {
             return {false, 0, {}, "unreachable"};
@@ -528,6 +533,304 @@ TEST(EngineLibraryTest, DownloadJobReportsOffline) {
     }
     EXPECT_EQ(job.GetState(), EngineDownload::State::Failed);
     EXPECT_NE(job.Message().find("Offline"), std::string::npos);
+    std::filesystem::remove_all(root);
+}
+
+
+TEST(ExtensionCatalogTest, FiltersPackagesToTheRunningPlatformAndRejectsUnsafeEntries) {
+    const std::string digest(64U, 'a');
+    const std::string json = R"({"format":"aeextensioncatalog","schemaVersion":1,"extensions":[
+      {"id":"ae.animation.fbx","displayName":"FBX Animation Importer","version":"1.2.0","category":"Animation",
+       "description":"Imports animation clips.","packages":[
+         {"platform":"android-arm64-v8a","url":"https://cdn.example/fbx-android.aepkg","sha256":")" + digest + R"(","bytes":1024},
+         {"platform":"android-x86_64","url":"https://cdn.example/fbx-android-x64.aepkg","sha256":")" + digest + R"(","bytes":1536},
+         {"platform":"windows","url":"https://cdn.example/fbx-win.aepkg","sha256":")" + digest + R"(","bytes":2048}]},
+      {"id":"Bad ID","displayName":"Unsafe","version":"1.0.0","packages":[]},
+      {"id":"ae.bad-url","displayName":"Bad URL","version":"1.0.0","packages":[
+         {"platform":"android-arm64-v8a","url":"http://cdn.example/bad","sha256":")" + digest + R"(","bytes":1024}]}
+    ]})";
+    std::string error;
+    const auto android = ParseExtensionCatalog(json, "android-arm64-v8a", &error);
+    ASSERT_TRUE(error.empty()) << error;
+    ASSERT_EQ(android.size(), 1U);
+    EXPECT_EQ(android.front().id, "ae.animation.fbx");
+    ASSERT_EQ(android.front().packages.size(), 3U);
+    const auto androidX64 = ParseExtensionCatalog(json, "android-x86_64", &error);
+    ASSERT_EQ(androidX64.size(), 1U);
+    EXPECT_EQ(androidX64.front().packages.size(), 3U);
+    EXPECT_TRUE(ParseExtensionCatalog(json, "linux").empty());
+}
+
+TEST(ExtensionCatalogTest, RejectsWrongSchemaAndOversizedCatalog) {
+    std::string error;
+    EXPECT_TRUE(ParseExtensionCatalog(R"({"format":"aeextensioncatalog","schemaVersion":99,"extensions":[]})",
+                                      "linux", &error).empty());
+    EXPECT_FALSE(error.empty());
+    error.clear();
+    EXPECT_TRUE(ParseExtensionCatalog(std::string(kMaximumExtensionCatalogBytes + 1U, ' '),
+                                      "linux", &error).empty());
+    EXPECT_FALSE(error.empty());
+}
+
+TEST(ExtensionCatalogTest, FetchesPublicCatalogAndReportsOfflineAndInvalidUrl) {
+    const std::string digest(64U, 'b');
+    const std::string json = R"({"format":"aeextensioncatalog","schemaVersion":1,"extensions":[
+      {"id":"ae.pose-tools","displayName":"Pose Tools","version":"1.0.0","packages":[
+       {"platform":"linux","url":"https://cdn.example/pose.aepkg","sha256":")" + digest + R"(","bytes":4096}]}]})";
+    FakeHttpClient online;
+    online.responses["https://catalog.example/extensions.json"] = {true, 200, json, {}};
+    const auto result = FetchExtensionCatalog(online, {"https://catalog.example/extensions.json"}, "linux");
+    EXPECT_EQ(result.state, ExtensionCatalogState::Online);
+    ASSERT_EQ(result.extensions.size(), 1U);
+    ASSERT_EQ(online.requests.size(), 1U);
+    EXPECT_EQ(online.requests.front().headers.end(), std::find_if(
+        online.requests.front().headers.begin(), online.requests.front().headers.end(),
+        [](const HttpHeader& header) { return header.name == "Authorization"; }));
+
+    FakeHttpClient offline;
+    EXPECT_EQ(FetchExtensionCatalog(offline, {"https://catalog.example/extensions.json"}, "linux").state,
+              ExtensionCatalogState::Offline);
+    EXPECT_EQ(FetchExtensionCatalog(online, {"http://catalog.example/extensions.json"}, "linux").state,
+              ExtensionCatalogState::Failed);
+}
+
+
+TEST(ExtensionInstallerTest, VerifiesAndAtomicallyInstallsAPlatformPlugin) {
+    const std::filesystem::path root = ::AE::Tests::MakeTestCaseDirectory("extensioninstall");
+    const std::filesystem::path plugins = root / "Plugins";
+    std::filesystem::create_directories(plugins);
+    TarGzWriter writer;
+    const std::string manifest =
+        R"({"id":"ae.pose-tools","displayName":"Pose Tools","version":"1.2.0","platforms":["linux"],"libraries":{"linux":"libpose.so"}})";
+    writer.AddFile("plugin.plugin", manifest);
+    writer.AddFile("libpose.so", "native-plugin-binary");
+    const std::filesystem::path archive = root / "pose.aepkg";
+    writer.Write(archive);
+
+    ExtensionListing listing;
+    listing.id = "ae.pose-tools";
+    listing.displayName = "Pose Tools";
+    listing.version = "1.2.0";
+    ExtensionPackage package;
+    package.platform = "linux";
+    package.url = "https://cdn.example/pose.aepkg";
+    package.bytes = std::filesystem::file_size(archive);
+    const auto digest = HashFileSha256(archive);
+    ASSERT_TRUE(digest.has_value());
+    package.sha256 = ToHex(*digest);
+    listing.packages.push_back(package);
+
+    const ExtensionInstallOutcome result = InstallExtensionPackage(archive, listing, package, plugins);
+    ASSERT_TRUE(result.installed) << result.message;
+    EXPECT_TRUE(result.verified);
+    EXPECT_TRUE(std::filesystem::is_regular_file(plugins / listing.id / "plugin.plugin"));
+    EXPECT_EQ(ReadText(plugins / listing.id / "libpose.so"), "native-plugin-binary");
+    std::filesystem::remove_all(root);
+}
+
+TEST(ExtensionInstallerTest, RejectsTamperedPackagesAndManifestIdentityMismatch) {
+    const std::filesystem::path root = ::AE::Tests::MakeTestCaseDirectory("extensionreject");
+    const std::filesystem::path plugins = root / "Plugins";
+    std::filesystem::create_directories(plugins);
+    TarGzWriter writer;
+    writer.AddFile("plugin.plugin",
+        R"({"id":"ae.other-plugin","displayName":"Other","version":"1.0.0","platforms":["linux"],"libraries":{"linux":"libother.so"}})");
+    writer.AddFile("libother.so", "binary");
+    const std::filesystem::path archive = root / "other.aepkg";
+    writer.Write(archive);
+
+    ExtensionListing listing;
+    listing.id = "ae.pose-tools";
+    listing.version = "1.0.0";
+    ExtensionPackage package;
+    package.platform = "linux";
+    package.url = "https://cdn.example/other.aepkg";
+    package.bytes = std::filesystem::file_size(archive);
+    package.sha256 = std::string(64U, '0');
+    listing.packages.push_back(package);
+    EXPECT_FALSE(InstallExtensionPackage(archive, listing, package, plugins).installed);
+
+    const auto digest = HashFileSha256(archive);
+    ASSERT_TRUE(digest.has_value());
+    package.sha256 = ToHex(*digest);
+    listing.packages.front() = package;
+    const ExtensionInstallOutcome mismatch = InstallExtensionPackage(archive, listing, package, plugins);
+    EXPECT_FALSE(mismatch.installed);
+    EXPECT_FALSE(std::filesystem::exists(plugins / listing.id));
+    std::filesystem::remove_all(root);
+}
+
+TEST(ExtensionInstallerTest, RequiresDeclaredPlatformLibraryAndPreservesExistingInstallOnFailure) {
+    const std::filesystem::path root = ::AE::Tests::MakeTestCaseDirectory("extensionrollback");
+    const std::filesystem::path plugins = root / "Plugins";
+    std::filesystem::create_directories(plugins / "ae.pose-tools");
+    std::ofstream(plugins / "ae.pose-tools" / "keep.txt") << "previous";
+    TarGzWriter writer;
+    writer.AddFile("plugin.plugin",
+        R"({"id":"ae.pose-tools","displayName":"Pose Tools","version":"1.0.0","platforms":["windows"],"libraries":{"windows":"pose.dll"}})");
+    writer.AddFile("pose.dll", "binary");
+    const std::filesystem::path archive = root / "unsupported.aepkg";
+    writer.Write(archive);
+
+    ExtensionListing listing;
+    listing.id = "ae.pose-tools";
+    listing.version = "1.0.0";
+    ExtensionPackage package;
+    package.platform = "linux";
+    package.url = "https://cdn.example/unsupported.aepkg";
+    package.bytes = std::filesystem::file_size(archive);
+    const auto digest = HashFileSha256(archive);
+    ASSERT_TRUE(digest.has_value());
+    package.sha256 = ToHex(*digest);
+    listing.packages.push_back(package);
+
+    const ExtensionInstallOutcome result = InstallExtensionPackage(archive, listing, package, plugins);
+    EXPECT_FALSE(result.installed);
+    EXPECT_EQ(ReadText(plugins / "ae.pose-tools" / "keep.txt"), "previous");
+    std::filesystem::remove_all(root);
+}
+
+
+TEST(ExtensionDownloadTest, DownloadsWithoutCredentialsAndInstallsOnWorkerThread) {
+    const std::filesystem::path root = ::AE::Tests::MakeTestCaseDirectory("extensiondownload");
+    const std::filesystem::path plugins = root / "Plugins";
+    std::filesystem::create_directories(plugins);
+    TarGzWriter writer;
+    writer.AddFile("plugin.plugin",
+        R"({"id":"ae.pose-tools","displayName":"Pose Tools","version":"1.0.0","platforms":["linux"],"libraries":{"linux":"libpose.so"}})");
+    writer.AddFile("libpose.so", "binary");
+    const std::filesystem::path archive = root / "source.aepkg";
+    writer.Write(archive);
+
+    ExtensionListing listing;
+    listing.id = "ae.pose-tools";
+    listing.displayName = "Pose Tools";
+    listing.version = "1.0.0";
+    ExtensionPackage package;
+    package.platform = "linux";
+    package.url = "https://cdn.example/pose.aepkg";
+    package.bytes = std::filesystem::file_size(archive);
+    const auto digest = HashFileSha256(archive);
+    ASSERT_TRUE(digest.has_value());
+    package.sha256 = ToHex(*digest);
+    listing.packages.push_back(package);
+
+    auto observedRequests = std::make_shared<std::vector<HttpRequest>>();
+    auto client = std::make_unique<FakeHttpClient>();
+    client->observedRequests = observedRequests;
+    client->files[package.url] = archive;
+    ExtensionDownload download(std::move(client), listing, package, plugins);
+    download.Wait();
+
+    EXPECT_EQ(download.GetState(), ExtensionDownload::State::Installed) << download.Message();
+    ASSERT_EQ(observedRequests->size(), 1U);
+    EXPECT_EQ(observedRequests->front().url, package.url);
+    EXPECT_EQ(observedRequests->front().headers.end(), std::find_if(
+        observedRequests->front().headers.begin(), observedRequests->front().headers.end(),
+        [](const HttpHeader& header) { return header.name == "Authorization"; }));
+    EXPECT_TRUE(std::filesystem::is_regular_file(plugins / listing.id / "libpose.so"));
+    std::filesystem::remove_all(root);
+}
+
+TEST(ExtensionInstallerTest, RejectsAndroidLibrariesWithTheWrongElfAbi) {
+    const std::filesystem::path root = ::AE::Tests::MakeTestCaseDirectory("extensionabi");
+    const std::filesystem::path plugins = root / "Plugins";
+    std::filesystem::create_directories(plugins);
+    TarGzWriter writer;
+    writer.AddFile("plugin.plugin",
+        R"({"id":"ae.pose-tools","displayName":"Pose Tools","version":"1.0.0","platforms":["android"],"libraries":{"android":"libpose.so"}})");
+    writer.AddFile("libpose.so", "not-an-elf-library");
+    const std::filesystem::path archive = root / "wrong-abi.aepkg";
+    writer.Write(archive);
+
+    ExtensionListing listing;
+    listing.id = "ae.pose-tools";
+    listing.version = "1.0.0";
+    ExtensionPackage package;
+    package.platform = "android-arm64-v8a";
+    package.url = "https://cdn.example/wrong-abi.aepkg";
+    package.bytes = std::filesystem::file_size(archive);
+    const auto digest = HashFileSha256(archive);
+    ASSERT_TRUE(digest.has_value());
+    package.sha256 = ToHex(*digest);
+    listing.packages.push_back(package);
+
+    const ExtensionInstallOutcome result = InstallExtensionPackage(archive, listing, package, plugins);
+    EXPECT_FALSE(result.installed);
+    EXPECT_FALSE(std::filesystem::exists(plugins / listing.id));
+    std::filesystem::remove_all(root);
+}
+
+
+TEST(ExtensionDownloadTest, StopsWhenTheServerExceedsTheCatalogDeclaredSize) {
+    const std::filesystem::path root = ::AE::Tests::MakeTestCaseDirectory("extensionoversize");
+    const std::filesystem::path plugins = root / "Plugins";
+    std::filesystem::create_directories(plugins);
+    TarGzWriter writer;
+    writer.AddFile("plugin.plugin",
+        R"({"id":"ae.pose-tools","displayName":"Pose Tools","version":"1.0.0","platforms":["linux"],"libraries":{"linux":"libpose.so"}})");
+    writer.AddFile("libpose.so", "binary");
+    const std::filesystem::path archive = root / "oversize.aepkg";
+    writer.Write(archive);
+
+    ExtensionListing listing;
+    listing.id = "ae.pose-tools";
+    listing.version = "1.0.0";
+    ExtensionPackage package;
+    package.platform = "linux";
+    package.url = "https://cdn.example/oversize.aepkg";
+    package.bytes = std::filesystem::file_size(archive) - 1U;
+    const auto digest = HashFileSha256(archive);
+    ASSERT_TRUE(digest.has_value());
+    package.sha256 = ToHex(*digest);
+    listing.packages.push_back(package);
+
+    auto client = std::make_unique<FakeHttpClient>();
+    client->files[package.url] = archive;
+    ExtensionDownload download(std::move(client), listing, package, plugins);
+    download.Wait();
+    EXPECT_EQ(download.GetState(), ExtensionDownload::State::Failed);
+    EXPECT_NE(download.Message().find("exceeded"), std::string::npos);
+    EXPECT_FALSE(std::filesystem::exists(plugins / listing.id));
+    std::filesystem::remove_all(root);
+}
+
+
+TEST(ExtensionInstallerTest, AcceptsAndroidArm64PluginLibrariesWithMatchingElfHeaders) {
+    const std::filesystem::path root = ::AE::Tests::MakeTestCaseDirectory("extensionarm64");
+    const std::filesystem::path plugins = root / "Plugins";
+    std::filesystem::create_directories(plugins);
+    std::string elf(20U, '\0');
+    elf[0] = static_cast<char>(0x7f);
+    elf[1] = 'E';
+    elf[2] = 'L';
+    elf[3] = 'F';
+    elf[4] = 2;
+    elf[5] = 1;
+    elf[18] = static_cast<char>(183);
+    elf[19] = 0;
+    TarGzWriter writer;
+    writer.AddFile("plugin.plugin",
+        R"({"id":"ae.pose-tools","displayName":"Pose Tools","version":"1.0.0","platforms":["android"],"libraries":{"android":"libpose.so"}})");
+    writer.AddFile("libpose.so", elf);
+    const std::filesystem::path archive = root / "arm64.aepkg";
+    writer.Write(archive);
+
+    ExtensionListing listing;
+    listing.id = "ae.pose-tools";
+    listing.version = "1.0.0";
+    ExtensionPackage package;
+    package.platform = "android-arm64-v8a";
+    package.url = "https://cdn.example/arm64.aepkg";
+    package.bytes = std::filesystem::file_size(archive);
+    const auto digest = HashFileSha256(archive);
+    ASSERT_TRUE(digest.has_value());
+    package.sha256 = ToHex(*digest);
+    listing.packages.push_back(package);
+
+    const ExtensionInstallOutcome result = InstallExtensionPackage(archive, listing, package, plugins);
+    EXPECT_TRUE(result.installed) << result.message;
+    EXPECT_TRUE(result.verified);
     std::filesystem::remove_all(root);
 }
 

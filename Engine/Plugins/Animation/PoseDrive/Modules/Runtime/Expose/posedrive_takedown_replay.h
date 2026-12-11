@@ -38,5 +38,7 @@ struct ReplayResult final {
 /// The recording as lines a person can read: what was asked, then each frame's orders, one line each, and how it ended.
 /// At most `maximumLines` lines (the rest is summed up in the last).
 [[nodiscard]] std::vector<std::string> ExplainTakedown(const TakedownRecording& recording, std::size_t maximumLines = 200U);
+/// Same recording, using the canonical Interaction command vocabulary.
+[[nodiscard]] std::vector<std::string> ExplainInteraction(const TakedownRecording& recording, std::size_t maximumLines = 200U);
 
 } // namespace AE::PoseDrive

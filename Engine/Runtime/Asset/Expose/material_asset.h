@@ -111,7 +111,7 @@ enum class MaterialMap : std::uint8_t {
     Count = 7,
 };
 
-/// The CPU-side, engine-native representation of a `.aemat` asset (Part 2's file-format table):
+/// The CPU-side, engine-native representation of a `.astd` asset (Part 2's file-format table):
 /// a PBR material — Albedo, Normal, Metallic, Roughness, AO, Emissive (Part 7.2's
 /// `MaterialSystem` workflow). Textures and shaders are referenced by `AssetGuid`, never a
 /// file path — matching the master spec's "No file path dependencies in scenes" rule
@@ -210,7 +210,7 @@ struct MaterialAsset {
     /// Advanced custom shader code injection and texture overrides
     bool useCustomShaderCode = false;
     AssetGuid customShader;
-    /// A material graph (`.aematgraph`): when set, the graph decides the surface (colour, metal, rough, glow, opacity, occlusion) in the lit shader.
+    /// A material graph (`.ashd`): when set, the graph decides the surface (colour, metal, rough, glow, opacity, occlusion) in the lit shader.
     AssetGuid shaderGraph;
     /// What this material sets for the graph's named values (a node's parameter name) and its texture slots; a name not listed
     /// keeps what the graph holds. Four numbers each (a float uses the first, a colour or vector the first three).

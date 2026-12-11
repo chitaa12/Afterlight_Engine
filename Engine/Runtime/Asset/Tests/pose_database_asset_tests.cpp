@@ -48,7 +48,7 @@ TEST(PoseDatabaseAssetTest, ARegisteredExtensionMapsToItsKind) {
 }
 
 TEST(PoseDatabaseAssetTest, SaveThenLoadRoundTripsEverything) {
-    const std::filesystem::path path = TestPath("ae_pose_database_round_trip.aeposedb");
+    const std::filesystem::path path = TestPath("ae_pose_database_round_trip.asset");
     std::filesystem::remove(path);
     const PoseDatabaseAsset original = MakeAsset();
     ASSERT_TRUE(SavePoseDatabaseAsset(original, path));
@@ -94,7 +94,7 @@ TEST(PoseDatabaseAssetTest, CopiesAndMirrorPairsAreBounded) {
 }
 
 TEST(PoseDatabaseAssetTest, AFileWithNoCopiesLoadsAsBefore) {
-    const std::filesystem::path path = TestPath("ae_pose_database_plain.aeposedb");
+    const std::filesystem::path path = TestPath("ae_pose_database_plain.asset");
     std::filesystem::remove(path);
     PoseDatabaseAsset plain = MakeAsset();
     plain.clipRules[0].mirrored = false;
@@ -137,7 +137,7 @@ TEST(PoseDatabaseAssetTest, ValidationRefusesWhatCannotBeStored) {
 }
 
 TEST(PoseDatabaseAssetTest, AnInvalidAssetIsNotWritten) {
-    const std::filesystem::path path = TestPath("ae_pose_database_invalid.aeposedb");
+    const std::filesystem::path path = TestPath("ae_pose_database_invalid.asset");
     std::filesystem::remove(path);
     PoseDatabaseAsset bad = MakeAsset();
     bad.index = "nope";
@@ -146,7 +146,7 @@ TEST(PoseDatabaseAssetTest, AnInvalidAssetIsNotWritten) {
 }
 
 TEST(PoseDatabaseAssetTest, ALoadRefusesAnotherKindAndLeavesTheOutputAlone) {
-    const std::filesystem::path path = TestPath("ae_pose_database_wrong_kind.aeanimlib");
+    const std::filesystem::path path = TestPath("ae_pose_database_wrong_kind.acast");
     std::filesystem::remove(path);
     AnimationLibraryAsset library;
     library.libraryId = "lib";
@@ -155,7 +155,7 @@ TEST(PoseDatabaseAssetTest, ALoadRefusesAnotherKindAndLeavesTheOutputAlone) {
     const PoseDatabaseAsset before = out;
     EXPECT_FALSE(LoadPoseDatabaseAsset(path, out));
     EXPECT_EQ(out, before);
-    EXPECT_FALSE(LoadPoseDatabaseAsset(TestPath("ae_pose_database_missing.aeposedb"), out));
+    EXPECT_FALSE(LoadPoseDatabaseAsset(TestPath("ae_pose_database_missing.asset"), out));
     std::filesystem::remove(path);
 }
 

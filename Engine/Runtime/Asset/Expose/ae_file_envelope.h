@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <iosfwd>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -13,22 +14,22 @@
 
 namespace AE::Asset {
 
-/// The `assetType` field of the universal .ae* binary envelope below — one global numbering
-/// shared by every `.ae*` file on disk, so no two asset kinds can ever collide on the same
+/// The `assetType` field of the native asset envelope below — one global numbering
+/// shared by every native asset file on disk, so no two asset kinds can ever collide on the same
 /// value. `Scene`/`Prefab` are consumed by `Scene::SceneSerializer`; `Blob` is the reference
 /// "raw bytes" asset kind `AssetManager`'s tests/demonstration loader uses; `Bundle` is
 /// `AssetBundle`'s packed-multi-asset format (a variable-length name-indexed entry table);
 /// `Mesh`/`Texture`/`Shader`/`Material` are `MeshAsset`/`TextureAsset`/`ShaderAsset`/
-/// `MaterialAsset`'s native `.ae*` formats (Part 7.2's rendering-facing asset types); `Save`
+/// `MaterialAsset`'s native asset formats (Part 7.2's rendering-facing asset types); `Save`
 /// is `Save::SaveGameSystem`'s `.aesave` format (Part 17) — a *fixed* two-section payload
 /// (a length-prefixed metadata JSON section, then a length-prefixed embedded world-state JSON
 /// section), deliberately distinct in shape from `Bundle`'s variable-length entry table, since a
 /// save file always has exactly these two sections, never a variable named set. `DataTable` is the
 /// envelope-backed typed data-table asset format. `Audio` is the bounded
-/// interleaved PCM16-derived normalized sample envelope used by `.aeaudio` importer output. `Animation`
-/// is the bounded JSON transform-sample/event envelope used by `.aeanim` importer output.
-/// `AnimationLibrary` is the bounded JSON clip-reference envelope used by `.aeanimlib` output.
-/// `Font` is the bounded raw-sfnt-bytes envelope used by `.aefont` importer output. The
+/// interleaved PCM16-derived normalized sample envelope used by typed `.asset` audio output. `Animation`
+/// is the bounded JSON transform-sample/event envelope used by `.acast` importer output.
+/// `AnimationLibrary` is the bounded JSON clip-reference envelope stored as a typed `.asset`.
+/// `Font` is the bounded raw-sfnt-bytes envelope used by typed `.asset` font output. The
 /// `assetType` value is never reused.
 inline constexpr std::size_t kMaximumAeFilePayloadBytes = 512U * 1024U * 1024U;
 
@@ -56,27 +57,29 @@ enum class AssetKind : std::uint32_t {
     AnimationLibrary = 14,
     Font = 15,
     MotionMontage = 16,
-    /// `.aemontagelib`: a named list of montages a MontageSequencer can link to.
+    /// A named list of montages stored in `.acast` that MontageSequencers can link to.
     MontageLibrary = 17,
-    /// `.aebp`: a Blueprint Class, an object's gameplay as a graph (runs as Blueprint).
+    /// `.acpp`: a C++-implemented Blueprint graph.
     Blueprint = 18,
-    /// `.aefx`: a Particle System asset defining emitters, module graphs, curves and renderers.
+    /// A Particle System asset stored in `.asset`, defining emitters, module graphs, curves and renderers.
     ParticleSystem = 19,
-    /// `.aeposedb`: a Pose Database definition (the animation library it is built from, its schema and per-clip rules).
+    /// `.asset`: a Pose Database definition (the animation library it is built from, its schema and per-clip rules).
     PoseDatabase = 20,
-    /// `.aeposerouter`: a Pose Router, the table that says which pose database a character searches from its state.
+    /// `.asset`: a Pose Router, the table that says which pose database a character searches from its state.
     PoseRouter = 21,
-    /// `.aetraversal`: a Traversal Rule set, the table that says which obstacle shapes a vault, a mantle or a climb fits.
+    /// `.asset`: a Traversal Rule set, the table that says which obstacle shapes a vault, a mantle or a climb fits.
     PoseTraversal = 22,
-    /// `.aeenvironment`: an Environment Profile, the distances a character's probes look with and a test scene to try them on.
+    /// `.asset`: an Environment Profile, the distances a character's probes look with and a test scene to try them on.
     PoseEnvironment = 23,
-    /// `.aeinteraction`: an Interaction Set, what two characters do together: the roles, the clip and anchor of each, the contacts and when it can start.
+    /// `.asset`: an Interaction Set, what two characters do together: the roles, the clip and anchor of each, the contacts and when it can start.
     PoseInteraction = 24,
-    /// `.aetakedown`: a Takedown Set, what one character does to another that cannot answer: rows chosen by where the two stand, each a pair of clips, an anchor and what happens at an end.
+    /// `.asset`: a Takedown Set, what one character does to another that cannot answer: rows chosen by where the two stand, each a pair of clips, an anchor and what happens at an end.
     PoseTakedown = 25,
+    /// `.asset`: a reusable PoseDrive feature schema shared by pose databases.
+    PoseSchema = 26,
 };
 
-/// The fixed-size portion of a `.ae*` file's header, returned by ReadAeFile() alongside the
+/// The fixed-size portion of a native asset file's header, returned by ReadAeFile() alongside the
 /// payload bytes so callers can inspect `assetType`/`version` without re-parsing the file.
 struct AeFileHeader {
     std::uint32_t version = 0;
@@ -84,10 +87,10 @@ struct AeFileHeader {
     std::uint32_t compressionMethod = 0;
 };
 
-/// Returns whether a payload can be represented by the bounded universal `.ae*` envelope contract.
+/// Returns whether a payload can be represented by the bounded native asset envelope contract.
 [[nodiscard]] bool IsAeFilePayloadSizeValid(std::size_t payloadBytes) noexcept;
 
-/// Encodes `payload` as a universal `.ae*` binary envelope in memory: magic "AE\0\0",
+/// Encodes `payload` as a native asset envelope in memory: magic "AE\0\0",
 /// `version uint32` (the current payload schema version), `assetType uint32`,
 /// `compressionMethod uint32` (always `0 = None`), `payloadLength uint64`, then `payload`
 /// verbatim. All header integers are little-endian. It is the authoritative byte layout used by
@@ -117,6 +120,13 @@ DecodeAeFileEnvelope(const std::vector<std::byte>& envelope,
 /// value, or an unsupported compression method — never throws and never crashes. It does not validate
 /// `assetType` against any specific expected value; callers that care (e.g. `SceneSerializer` rejecting
 /// a Bundle file, or vice versa) check `AeFileHeader::assetType` themselves.
+/// Reads and validates only the fixed envelope header; does not load the asset payload.
+[[nodiscard]] std::optional<AeFileHeader> ReadAeFileHeader(const std::filesystem::path& path);
+
+/// Inspect an opened binary, seekable stream from its start. On success leaves it at the first
+/// payload byte and returns the validated declared byte count, without allocating the payload.
+[[nodiscard]] std::optional<AeFileHeader> ReadAeFileHeader(std::istream& stream, std::uint64_t& payloadBytes);
+
 [[nodiscard]] std::optional<std::pair<AeFileHeader, std::vector<std::byte>>>
 ReadAeFile(const std::filesystem::path& path);
 

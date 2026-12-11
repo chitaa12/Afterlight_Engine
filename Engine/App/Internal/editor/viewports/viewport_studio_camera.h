@@ -46,6 +46,7 @@ public:
 
 private:
     ae::camera::OrbitCamera m_camera;
+    ae::math::Vec3 m_appliedFollowOffset{};
     std::uint32_t m_appliedStudioFramingSerial = 0U;
 };
 

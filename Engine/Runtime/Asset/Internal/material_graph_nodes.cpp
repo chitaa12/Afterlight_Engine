@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Westward Studio. All Rights Reserved.
 //
 // The material graph's node catalogue (the pins and words of every kind), its structural validation,
-// and the `.aematgraph` text file.
+// and the `.ashd` text file.
 
 #include "material_graph_asset.h"
 

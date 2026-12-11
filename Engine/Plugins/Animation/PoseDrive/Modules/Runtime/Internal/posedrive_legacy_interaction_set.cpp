@@ -206,7 +206,7 @@ std::string ValidateTakedownSet(const TakedownSet& set) {
         return problem;
     }
     if (set.rows.empty() || set.rows.size() > kMaximumTakedownRows) {
-        return "a takedown set has 1 to " + std::to_string(kMaximumTakedownRows) + " rows";
+        return "an interaction set has 1 to " + std::to_string(kMaximumTakedownRows) + " rows";
     }
     for (std::size_t r = 0U; r < set.rows.size(); ++r) {
         const TakedownRow& row = set.rows[r];
@@ -229,7 +229,7 @@ std::string ValidateTakedownSet(const TakedownSet& set) {
             return where + ".pair: " + problem;
         }
         if (row.pair.roles.size() != 2U) {
-            return where + ".pair: a takedown is two roles";
+            return where + ".pair: an interaction needs two roles";
         }
         if (FindRole(row.pair, row.attacker) == nullptr || FindRole(row.pair, row.victim) == nullptr) {
             return where + ": the attacker and the victim must be roles of the pair";
@@ -255,11 +255,11 @@ std::string ValidateTakedownSet(const TakedownSet& set) {
 
 InteractionResult ParseTakedownSet(const std::string_view jsonText, TakedownSet& out) {
     if (jsonText.size() > kMaximumTakedownFileBytes) {
-        return Fail(InteractionCode::FileTooLarge, {}, "The takedown set is larger than " + std::to_string(kMaximumTakedownFileBytes) + " bytes.");
+        return Fail(InteractionCode::FileTooLarge, {}, "The legacy Interaction set is larger than " + std::to_string(kMaximumTakedownFileBytes) + " bytes.");
     }
     const Json::Value root = Json::Value::parse(jsonText.begin(), jsonText.end(), nullptr, /*allow_exceptions=*/false);
     if (root.is_discarded()) {
-        return Fail(InteractionCode::ParseError, {}, "The takedown set is not valid JSON.");
+        return Fail(InteractionCode::ParseError, {}, "The legacy Interaction set is not valid JSON.");
     }
     if (!root.is_object()) {
         return Fail(InteractionCode::WrongType, {}, "Expected a JSON object at the top level.");
@@ -274,7 +274,7 @@ InteractionResult ParseTakedownSet(const std::string_view jsonText, TakedownSet&
         return result;
     }
     if (version != kTakedownSchemaVersion) {
-        return Fail(InteractionCode::OutOfRange, "schemaVersion", "Only takedown schema version 1 is supported.");
+        return Fail(InteractionCode::OutOfRange, "schemaVersion", "Only version 1 of the legacy Interaction schema is supported.");
     }
     TakedownSet set;
     const Json::Value* rows = nullptr;

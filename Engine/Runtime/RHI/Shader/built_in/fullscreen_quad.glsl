@@ -16,7 +16,7 @@ in vec2 vTexCoord;
 out vec4 FragColor;
 
 uniform sampler2D uSourceTexture;
-uniform sampler2D uSceneDepthTexture;
+uniform highp sampler2D uSceneDepthTexture;
 #if !defined(AE_TM_LEAN)
 // shadow maps (volumetric fog only)
 uniform sampler2D uShadowMapTextures[3];

@@ -109,14 +109,14 @@ bool ReadSharedShelvesText(std::string_view text, ContentShelves& shelves, std::
 [[nodiscard]] bool DoesContentNameMatch(std::string_view name, std::string_view query) noexcept;
 
 /// The entries the item area shows for a folder, as indices into `entries`: with no query, the
-/// folder's direct children; with one, every file and folder anywhere under it whose name
-/// matches. Folders come first, then everything by name, ignoring case.
+/// folder's direct children; with one, every file and folder anywhere under it whose relative
+/// path (including parent folders and extension) matches. Folders come first, then by name.
 [[nodiscard]] std::vector<std::size_t> ListContentFolder(std::span<const Asset::ProjectFileEntry> entries,
                                                             const std::filesystem::path& directory,
                                                             std::string_view query);
 
-/// Everything anywhere under `directory` (files and folders), matching `query` when given, in
-/// the same order. What the Board and Recent modes start from.
+/// Everything anywhere under `directory` (files and folders), matching `query` against the full
+/// relative path when given, in the same order. What the Board and Recent modes start from.
 [[nodiscard]] std::vector<std::size_t> ListContentTree(std::span<const Asset::ProjectFileEntry> entries,
                                                           const std::filesystem::path& directory, std::string_view query);
 

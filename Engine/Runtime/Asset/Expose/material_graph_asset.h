@@ -120,7 +120,7 @@ struct MaterialGraphSettings final {
     [[nodiscard]] bool operator==(const MaterialGraphSettings&) const = default;
 };
 
-/// Visual Material / Shader Graph asset (`.aematgraph`) storing nodes and typed links
+/// Visual Material / Shader Graph asset (`.ashd`) storing nodes and typed links
 /// compiled into a PBR surface shader.
 struct MaterialGraphAsset final {
     std::string name = "NewMaterialGraph";
@@ -218,7 +218,7 @@ struct MaterialGraphCompileResult final {
 [[nodiscard]] MaterialGraphCompileResult CompileMaterialGraphToGlsl(
     const MaterialGraphAsset& graph);
 
-/// Serializes / deserializes `.aematgraph` in a human-readable, VCS-diffable text format. Saving writes
+/// Serializes / deserializes `.ashd` in a human-readable, VCS-diffable text format. Saving writes
 /// the one file, completely or not at all (a temporary beside it, then renamed over it). Loading changes
 /// `outGraph` only for a file that parsed and validated.
 [[nodiscard]] bool SaveMaterialGraphAsset(const MaterialGraphAsset& graph,

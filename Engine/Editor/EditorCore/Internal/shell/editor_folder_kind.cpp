@@ -29,7 +29,7 @@ struct NameRule {
     std::array<const char*, 12> words;
 };
 
-constexpr std::array<NameRule, 13> kNameRules{{
+constexpr std::array<NameRule, 14> kNameRules{{
     {FolderKind::Blueprints, {"blueprint", "blueprints", "bp", "bps", "graphs", "gameplay", nullptr}},
     {FolderKind::Widgets, {"ui", "widget", "widgets", "hud", "interface", "menus", "umg", nullptr}},
     {FolderKind::Code, {"c++", "cpp", "source", "sources", "src", "code", "scripts", "script", "native", nullptr}},
@@ -43,6 +43,7 @@ constexpr std::array<NameRule, 13> kNameRules{{
     {FolderKind::Shaders, {"shader", "shaders", nullptr}},
     {FolderKind::Fonts, {"font", "fonts", "typography", nullptr}},
     {FolderKind::Plugins, {"plugin", "plugins", "extensions", nullptr}},
+    {FolderKind::Assets, {"asset", "assets", "content", nullptr}},
 }};
 
 } // namespace
@@ -70,38 +71,22 @@ FolderKind FolderKindForExtension(const std::string_view extension) noexcept {
         FolderKind kind;
     };
     static constexpr Entry kExtensions[]{
-        {".aebp", FolderKind::Blueprints}, {".abp", FolderKind::Blueprints},
-        {".aewbp", FolderKind::Widgets}, {".awbp", FolderKind::Widgets},
+        {".asset", FolderKind::Assets},
+        {".arig", FolderKind::Animation}, {".acast", FolderKind::Animation},
+        {".astd", FolderKind::Materials}, {".aorm", FolderKind::Textures},
+        {".ashd", FolderKind::Shaders}, {".acpp", FolderKind::Blueprints},
+        {".plugin", FolderKind::Plugins},
         {".cpp", FolderKind::Code}, {".cc", FolderKind::Code}, {".cxx", FolderKind::Code},
         {".h", FolderKind::Code}, {".hpp", FolderKind::Code}, {".inl", FolderKind::Code},
         {".cs", FolderKind::Code}, {".py", FolderKind::Code}, {".lua", FolderKind::Code},
-        {".aetex", FolderKind::Textures}, {".atex", FolderKind::Textures},
         {".png", FolderKind::Textures}, {".jpg", FolderKind::Textures}, {".jpeg", FolderKind::Textures},
         {".bmp", FolderKind::Textures}, {".tga", FolderKind::Textures},
-        {".aemat", FolderKind::Materials}, {".aematerial", FolderKind::Materials}, {".amat", FolderKind::Materials},
-        {".aemodel", FolderKind::Models}, {".amdl", FolderKind::Models},
         {".fbx", FolderKind::Models}, {".obj", FolderKind::Models}, {".gltf", FolderKind::Models},
         {".glb", FolderKind::Models}, {".dae", FolderKind::Models},
-        {".aeanim", FolderKind::Animation}, {".aanm", FolderKind::Animation},
-        {".aeskel", FolderKind::Animation}, {".askl", FolderKind::Animation},
-        {".aeanimlib", FolderKind::Animation}, {".aanl", FolderKind::Animation},
-        {".aemontage", FolderKind::Animation}, {".amnt", FolderKind::Animation},
-        {".aemontagelib", FolderKind::Animation},
-        {".aeposedb", FolderKind::Animation}, {".apdb", FolderKind::Animation},
-        {".aeposerouter", FolderKind::Animation}, {".aprtr", FolderKind::Animation},
-        {".aetraversal", FolderKind::Animation}, {".atrv", FolderKind::Animation},
-        {".aeenvironment", FolderKind::Animation}, {".aenv", FolderKind::Animation},
-        {".aeinteraction", FolderKind::Animation}, {".aint", FolderKind::Animation},
-        {".aetakedown", FolderKind::Animation}, {".atkd", FolderKind::Animation},
         {".wav", FolderKind::Audio}, {".ogg", FolderKind::Audio}, {".mp3", FolderKind::Audio},
-        {".flac", FolderKind::Audio}, {".aeaudio", FolderKind::Audio}, {".aaud", FolderKind::Audio},
-        {".aescene", FolderKind::Levels}, {".ascn", FolderKind::Levels},
-        {".aefx", FolderKind::Effects}, {".avfx", FolderKind::Effects},
-        {".aeshader", FolderKind::Shaders}, {".ashd", FolderKind::Shaders},
+        {".flac", FolderKind::Audio},
         {".glsl", FolderKind::Shaders}, {".vert", FolderKind::Shaders}, {".frag", FolderKind::Shaders},
         {".ttf", FolderKind::Fonts}, {".otf", FolderKind::Fonts},
-        {".aefont", FolderKind::Fonts}, {".afnt", FolderKind::Fonts},
-        {".aeplugin", FolderKind::Plugins},
     };
     for (const Entry& entry : kExtensions) {
         if (ext == entry.extension) {
@@ -112,7 +97,7 @@ FolderKind FolderKindForExtension(const std::string_view extension) noexcept {
 }
 
 FolderKind FolderKindForContents(const std::span<const std::string> extensions, const float minShare) noexcept {
-    std::array<std::size_t, 14> counts{};
+    std::array<std::size_t, 15> counts{};
     std::size_t withKind = 0U;
     for (const std::string& extension : extensions) {
         const FolderKind kind = FolderKindForExtension(extension);
@@ -157,6 +142,7 @@ std::string_view FolderKindLabel(const FolderKind kind) noexcept {
         case FolderKind::Shaders: return "Shader";
         case FolderKind::Fonts: return "Font";
         case FolderKind::Plugins: return "Plugin";
+        case FolderKind::Assets: return "Asset";
     }
     return "Folder";
 }

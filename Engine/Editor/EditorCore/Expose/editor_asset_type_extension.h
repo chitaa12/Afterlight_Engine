@@ -6,6 +6,7 @@
 #include "prism/Icons.h"
 #include "prism/Widget.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -22,8 +23,10 @@ class EditorHost;
 /// how to open one in the plugin's editor. The Asset Table's "Add" menu, its "Open" actions and a double click go
 /// through these, so EditorCore never links the plugin.
 struct EditorAssetTypeExtension final {
-    /// The file extension with its dot, lower case (".aeposedb").
+    /// The file extension with its dot, lower case (".asset" + AssetKind).
     std::string extension;
+    /// Envelope AssetKind; zero denotes a non-envelope extension-only type.
+    std::uint32_t assetKind = 0U;
     /// The name the Add menu and the type column show ("Pose Database").
     std::string label;
     /// The Add menu submenu the entry goes under ("Animation").
@@ -32,6 +35,8 @@ struct EditorAssetTypeExtension final {
     std::function<bool(const std::filesystem::path& absolutePath)> create;
     /// Opens `absolutePath` in the plugin's editor; false when it could not.
     std::function<bool(const std::filesystem::path& absolutePath)> open;
+    /// Still readable and openable for compatibility; never offered for creation in the Asset Table.
+    bool hideFromAdd = false;
 };
 
 /// A plugin's editor windows. The editor shell calls it once a frame: `Sync` before the frame begins (open, close and
@@ -87,11 +92,12 @@ public:
     /// False when the extension is empty, not dotted lower case, or already registered.
     [[nodiscard]] bool Register(EditorAssetTypeExtension extension);
     /// Removes the extension's entry; false when there is none.
-    bool Unregister(const std::string& extension);
+    bool Unregister(const std::string& extension, std::uint32_t assetKind = 0U);
     /// A copy of the entry, or an entry with an empty extension when none is registered.
-    [[nodiscard]] EditorAssetTypeExtension Find(const std::string& extension) const;
+    [[nodiscard]] EditorAssetTypeExtension Find(const std::string& extension, std::uint32_t assetKind = 0U) const;
     /// All entries, in registration order.
     [[nodiscard]] std::vector<EditorAssetTypeExtension> List() const;
+    [[nodiscard]] std::vector<EditorAssetTypeExtension> ListCreatable() const;
     [[nodiscard]] std::size_t Count() const;
 
     /// Adds a window host; false for a null one or one that is already added.

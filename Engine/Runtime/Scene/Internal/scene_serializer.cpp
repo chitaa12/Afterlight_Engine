@@ -39,6 +39,7 @@
 
 #include "asset_guid.h"
 #include "ae_file_envelope.h"
+#include "asset_type_registry.h"
 #include "scene_content_upgrade.h"
 #include "logging_macros.h"
 #include "unresolved_components_component.h"
@@ -872,6 +873,22 @@ void ResolveParallelTargets(std::vector<Key>& keys, Entity Key::*member,
                     parameter.value = entry.value("value", 0.0F);
                     parameter.text = entry.value("text", std::string{});
                     object.externalParameters.push_back(std::move(parameter));
+                }
+            }
+            // PoseDrive's former Traversal Search node is now the main Pose Search node with
+            // traversal-only filtering enabled. Normalize old scene assets while loading so projects
+            // keep their authored traversal behavior without requiring a manual graph rewrite.
+            if (object.externalType == "posedrive.traversal_search") {
+                object.externalType = "posedrive.pose_search";
+                auto only = std::ranges::find(object.externalParameters, std::string("traversal.only"),
+                                               &AnimationExternalParameter::name);
+                if (only == object.externalParameters.end()) {
+                    object.externalParameters.push_back(AnimationExternalParameter{
+                        "traversal.only", AnimationExternalValueKind::Bool, 1.0F, {}});
+                } else {
+                    only->kind = AnimationExternalValueKind::Bool;
+                    only->value = 1.0F;
+                    only->text.clear();
                 }
             }
             if (const auto names = item.find("stateNames"); names != item.end() && names->is_array()) {
@@ -4850,7 +4867,8 @@ bool CanonicalizeComponentKeys(nlohmann::json& components) {
                            [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return extension == ".aescene" || extension == ".ascn" || extension == ".aeprefab" ||
            extension == ".apfb" || extension == ".aentity" || extension == ".aent" ||
-           extension == ".aewbp" || extension == ".awbp";
+           extension == ".aewbp" || extension == ".awbp" ||
+           (extension == ".asset" && Asset::IsEntityAssetPath(path));
 }
 
 } // namespace

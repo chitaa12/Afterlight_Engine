@@ -46,9 +46,10 @@ using AnimationClipResolver = std::function<const Asset::AnimationClipAsset*(Ass
 /// start) whenever the graph's shape changes. Triggers are consumed by the object or transition that
 /// uses them. Returns true when `target` was written: an inactive tree, an invalid graph, or one
 /// whose clips are all missing writes nothing.
+/// Only the running game supplies `liveOwner`; previews leave it invalid.
 [[nodiscard]] bool StepAnimationGraph(AnimationGraphComponent& tree, const AnimationClipResolver& clips,
                                         float deltaSeconds, TransformComponent& target,
-                                        const AnimationDriverComponent& mixer = {});
+                                        const AnimationDriverComponent& mixer = {}, Entity liveOwner = kInvalidEntity);
 
 /// Advances the graph by `deltaSeconds` and writes the Output object's pose into `skeleton.pose`: every
 /// bone takes its track in each clip (its rest pose where a clip has none), and the graph's blends,
@@ -60,9 +61,10 @@ using AnimationClipResolver = std::function<const Asset::AnimationClipAsset*(Ass
 /// - Clip events passed by the clips that count at least half go to `tree.firedEvents`.
 /// Returns true when the pose was written; false for an inactive tree, an invalid graph, a skeleton
 /// with no bones, or a graph none of whose clips is loaded.
+/// Only the running game supplies `liveOwner`; previews leave it invalid.
 [[nodiscard]] bool StepSkeletalAnimationGraph(AnimationGraphComponent& tree, const AnimationClipResolver& clips,
                                                 float deltaSeconds, Skeleton3DComponent& skeleton,
-                                                const AnimationDriverComponent& mixer = {});
+                                                const AnimationDriverComponent& mixer = {}, Entity liveOwner = kInvalidEntity);
 
 /// A Blend Space 1D's weight for each of its (rising) points at `at`: the two either side share it
 /// by distance; before the first or past the last, that end takes everything.

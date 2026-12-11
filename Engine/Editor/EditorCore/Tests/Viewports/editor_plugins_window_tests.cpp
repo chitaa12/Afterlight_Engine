@@ -31,7 +31,7 @@ std::vector<Plugins::PluginInfo> Sample() {
     Plugins::PluginInfo off = Make("ae.motion", "Motion Matching", Plugins::PluginState::Disabled, "Animation", "project");
     off.enabled = false;
     Plugins::PluginInfo broken = Make("ae.broken", "Broken", Plugins::PluginState::Failed, "Input", "project");
-    broken.reason = "plugin.json: it has no \"id\"";
+    broken.reason = "<name>.plugin: it has no \"id\"";
     Plugins::PluginInfo nolib = Make("ae.nolib", "No Library", Plugins::PluginState::NoLibrary, "Tools");
     Plugins::PluginInfo other = Make("ae.mac", "Mac Only", Plugins::PluginState::Unsupported, "Tools");
     return {touch, off, broken, nolib, other};
@@ -44,7 +44,7 @@ TEST(EditorPluginsWindowTest, EveryPluginIsARowWithItsStateReasonAndHealth) {
     // By name: Broken, Mac Only, Motion Matching, No Library, Touch Controls.
     EXPECT_EQ(rows[0].name, "Broken");
     EXPECT_EQ(rows[0].health, PluginHealth::Error);
-    EXPECT_EQ(rows[0].reason, "plugin.json: it has no \"id\"");
+    EXPECT_EQ(rows[0].reason, "<name>.plugin: it has no \"id\"");
     EXPECT_EQ(rows[1].status, "Other platform");
     EXPECT_EQ(rows[1].health, PluginHealth::Off) << "another platform is nothing wrong";
     EXPECT_EQ(rows[2].status, "Switched off");
@@ -188,7 +188,7 @@ protected:
     void TearDown() override { std::filesystem::remove_all(root); }
     void Write(const std::string& folder, const std::string& manifest) {
         std::filesystem::create_directories(root / folder);
-        std::ofstream(root / folder / "plugin.json") << manifest;
+        std::ofstream(root / folder / "<name>.plugin") << manifest;
     }
     std::filesystem::path root;
     Plugins::PluginManager manager;

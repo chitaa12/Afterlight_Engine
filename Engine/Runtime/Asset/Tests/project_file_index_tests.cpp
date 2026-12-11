@@ -12,6 +12,8 @@
 #include <gtest/gtest.h>
 
 #include "asset_database.h"
+#include "ae_file_envelope.h"
+#include <chrono>
 
 namespace AE::Asset::Tests {
 namespace {
@@ -71,6 +73,39 @@ TEST(ProjectFileIndexTest, GetSnapshot_UsesCachedTreeUntilExplicitRefresh) {
     EXPECT_EQ(refreshedSnapshot.refreshGeneration, firstSnapshot.refreshGeneration + 1U);
     EXPECT_EQ(SnapshotPaths(refreshedSnapshot), std::vector<std::string>({"first.txt", "second.txt"}));
 
+    std::filesystem::remove_all(root);
+}
+
+TEST(ProjectFileIndexTest, RefreshCachesTypedEntityChoicesAndReclassifiesChangedHeaders) {
+    const std::filesystem::path root = "ae_project_file_index_tests_entities";
+    std::filesystem::remove_all(root);
+    ASSERT_TRUE(std::filesystem::create_directories(root));
+    ASSERT_TRUE(WriteAeFile(root / "New.aentity", AssetKind::Prefab, {}));
+    ASSERT_TRUE(WriteAeFile(root / "Old.asset", AssetKind::Prefab, {}));
+    ASSERT_TRUE(WriteAeFile(root / "Texture.asset", AssetKind::Texture, {}));
+    ASSERT_TRUE(WriteAeFile(root / "Fake.aentity", AssetKind::Scene, {}));
+
+    AssetDatabase db;
+    ProjectFileIndex index(root);
+    const auto entityFiles = [&index] {
+        std::vector<std::string> result;
+        for (const ProjectFileEntry& entry : index.GetSnapshot().entries) {
+            if (entry.entityPrefab) result.push_back(entry.relativePath.generic_string());
+        }
+        return result;
+    };
+    ASSERT_TRUE(index.Refresh(db));
+    EXPECT_EQ(entityFiles(), (std::vector<std::string>{"New.aentity", "Old.asset"}));
+    ASSERT_TRUE(index.Refresh(db));
+    EXPECT_EQ(entityFiles(), (std::vector<std::string>{"New.aentity", "Old.asset"}));
+
+    const auto previous = std::filesystem::last_write_time(root / "Old.asset");
+    ASSERT_TRUE(WriteAeFile(root / "Old.asset", AssetKind::Texture, {}));
+    std::filesystem::last_write_time(root / "Old.asset", previous + std::chrono::seconds(2));
+    EXPECT_EQ(entityFiles(), (std::vector<std::string>{"New.aentity", "Old.asset"}))
+        << "opening the Add menu uses the published metadata, not disk";
+    ASSERT_TRUE(index.Refresh(db));
+    EXPECT_EQ(entityFiles(), (std::vector<std::string>{"New.aentity"}));
     std::filesystem::remove_all(root);
 }
 

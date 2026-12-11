@@ -26,8 +26,8 @@ constexpr std::string_view kObjTemporarySuffix = ".ae_obj_tmp";
                                       const std::filesystem::path& destinationPath,
                                       IAssetDatabase& assetDatabase,
                                       const AssetImportSettings& /*settings*/) {
-    if (destinationPath.extension() != ".aemodel" && destinationPath.extension() != ".amdl") {
-        AE_ERROR("ObjImporter: destination \"{}\" must use the .aemodel extension",
+    if (destinationPath.extension() != ".asset") {
+        AE_ERROR("ObjImporter: destination \"{}\" must use the .asset extension",
                   destinationPath.string());
         return false;
     }
@@ -48,7 +48,7 @@ constexpr std::string_view kObjTemporarySuffix = ".ae_obj_tmp";
         return false;
     }
     // Materials and their textures are published BEFORE the mesh so a failure never leaves a
-    // .aemodel pointing at materials that do not exist. Recoverable material problems leave the
+    // .asset pointing at materials that do not exist. Recoverable material problems leave the
     // geometry intact; only the asset database refusing a published file aborts.
     if (!Detail::ImportObjMaterials(source, sourcePath, destinationPath, assetDatabase, mesh,
                                        surfaceRanges)) {
@@ -63,7 +63,7 @@ constexpr std::string_view kObjTemporarySuffix = ".ae_obj_tmp";
 
 void RegisterObjImporter(IAssetImporter& importer) {
     // Database-aware: the importer publishes the OBJ's MTL materials and textures beside the model
-    // and needs their GUIDs before it writes the .aemodel that references them.
+    // and needs their GUIDs before it writes the .asset that references them.
     importer.RegisterDatabaseAwareImporter("obj", &ImportObjSource);
 }
 

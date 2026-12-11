@@ -119,7 +119,6 @@ const InteractionRole& LeaderOf(const InteractionSet& set) noexcept {
 }
 
 std::string LibraryPathProblem(const std::string& path) {
-    constexpr std::string_view kExtension = ".aeanimlib";
     if (path.empty()) {
         return {};
     }
@@ -141,8 +140,13 @@ std::string LibraryPathProblem(const std::string& path) {
         }
         start = end + 1U;
     }
-    if (path.size() <= kExtension.size() || path.compare(path.size() - kExtension.size(), kExtension.size(), kExtension) != 0) {
-        return "the library must be an animation library (.aeanimlib)";
+    const std::string_view libraryPath{path};
+    constexpr std::string_view kNativeSuffix = ".asset";
+    constexpr std::string_view kOlderSuffix = ".acast";
+    // The host verifies the native envelope kind when it reads the library. An older
+    // saved .acast path remains valid; do not rewrite it or guess a new asset path.
+    if (libraryPath.size() <= kNativeSuffix.size() || (!libraryPath.ends_with(kNativeSuffix) && !libraryPath.ends_with(kOlderSuffix))) {
+        return "the library must be an Animation Library asset";
     }
     return {};
 }

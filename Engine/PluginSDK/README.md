@@ -61,9 +61,9 @@ One module, shared by the runtime and the editor; it sits beside `Runtime/` and 
 | `native_plugin_host.{h,cpp}` | Loads a native plugin (a shared library with the `AeNativePluginEntry` C entry point) and calls its initialize / shutdown. |
 | `plugin_host_context.{h,cpp}` | The `AeHost` table made for one loaded plugin: its capabilities, the services it may find, and the cleanups that run when it unloads. |
 | `plugin_service_registry.{h,cpp}` | The engine's services by id (`ae.assets.v1`), each with the capability it needs. |
-| `plugin_manager.{h,cpp}` | Finds `plugin.json` folders, keeps which plugins are on, and loads the enabled ones. |
+| `plugin_manager.{h,cpp}` | Finds `.plugin` folders, keeps which plugins are on, and loads the enabled ones. |
 | `plugin_registry.{h,cpp}` | Manifest registry and registration scopes for native plugins. |
 | `plugin_manifest_validation.{h,cpp}` | ABI negotiation and capability policy checks for native plugin manifests. |
-| `blueprint_plugin_api.{h,cpp}` | Blueprint extensions: API versioning, `IBlueprintPluginExtension`, `.aebpplugin` manifests, dependency-ordered loading and custom node registration. |
+| `blueprint_plugin_api.{h,cpp}` | Blueprint extensions: API versioning, `IBlueprintPluginExtension`, `.plugin` manifests, dependency-ordered loading and custom node registration. |
 
 `Tests/` holds the tests; `Tests/Fixtures/` the test plugin libraries built by `aebt.py`.

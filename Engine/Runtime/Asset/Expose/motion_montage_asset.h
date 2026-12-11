@@ -12,7 +12,7 @@
 
 namespace AE::Asset {
 
-/// An Motion Montage (`.aemontage`), the standard montage: a timed piece of animation a character
+/// An Motion Montage (`.acast`), the standard montage: a timed piece of animation a character
 /// plays on top of what it is doing - an attack, a reload, an emote.
 ///
 ///   time ->   0 ........................................................ length
@@ -183,7 +183,7 @@ struct MotionMontageAsset final {
 
 [[nodiscard]] bool IsMotionMontageAssetValid(const MotionMontageAsset& montage) noexcept;
 
-/// Loads a `.aemontage` envelope (AssetKind::MotionMontage, JSON payload). Output is
+/// Loads a `.acast` envelope (AssetKind::MotionMontage, JSON payload). Output is
 /// published only after the payload parses and validates.
 [[nodiscard]] bool LoadMotionMontageAsset(const std::filesystem::path& path, MotionMontageAsset& outMontage);
 

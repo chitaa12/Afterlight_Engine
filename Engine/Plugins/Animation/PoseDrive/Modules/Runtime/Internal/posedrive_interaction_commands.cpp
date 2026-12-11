@@ -78,9 +78,20 @@ const char* const* TakedownCommands::Names(std::size_t& count) noexcept {
 }
 
 std::string TakedownCommands::Run(const std::string& command, const std::string& argumentsJson) {
+    return RunWithNames(command, argumentsJson, false);
+}
+
+std::string TakedownCommands::RunInteraction(const std::string& command, const std::string& argumentsJson) {
+    return RunWithNames(command, argumentsJson, true);
+}
+
+std::string TakedownCommands::RunWithNames(const std::string& command, const std::string& argumentsJson, const bool interaction) {
     if (!m_sessions) {
-        return Failure("takedowns are not set up");
+        return Failure(interaction ? "interactions are not set up" : "takedowns are not set up");
     }
+    const char* initiatorKey = interaction ? "initiator" : "attacker";
+    const char* recipientKey = interaction ? "recipient" : "victim";
+    const char* variantKey = interaction ? "variant" : "row";
     if (argumentsJson.size() > kMaximumArgumentBytes) {
         return Failure("the arguments are too large");
     }
@@ -93,9 +104,9 @@ std::string TakedownCommands::Run(const std::string& command, const std::string&
     if (command == "start") {
         StartRequest request;
         std::string library;
-        if (!ReadText(arguments, "set", request.set, problem) || !ReadText(arguments, "row", request.row, problem) ||
-            !ReadText(arguments, "library", library, problem) || !ReadCharacter(arguments, "attacker", request.attacker, problem) ||
-            !ReadCharacter(arguments, "victim", request.victim, problem)) {
+        if (!ReadText(arguments, "set", request.set, problem) || !ReadText(arguments, variantKey, request.row, problem) ||
+            !ReadText(arguments, "library", library, problem) || !ReadCharacter(arguments, initiatorKey, request.attacker, problem) ||
+            !ReadCharacter(arguments, recipientKey, request.victim, problem)) {
             return Failure(problem);
         }
         if (request.set.empty()) {
@@ -112,7 +123,7 @@ std::string TakedownCommands::Run(const std::string& command, const std::string&
         }
         answer["ok"] = true;
         answer["id"] = start.id;
-        answer["row"] = start.row;
+        answer[variantKey] = start.row;
         return answer.dump();
     }
     if (command == "interrupt") {
@@ -122,7 +133,7 @@ std::string TakedownCommands::Run(const std::string& command, const std::string&
             return Failure(problem);
         }
         if (!m_sessions->Interrupt(id, reason)) {
-            return Failure("no takedown is running with that id");
+            return Failure(interaction ? "no interaction is running with that id" : "no takedown is running with that id");
         }
         answer["ok"] = true;
         return answer.dump();
@@ -139,13 +150,13 @@ std::string TakedownCommands::Run(const std::string& command, const std::string&
         }
         const std::optional<SessionInfo> info = m_sessions->Info(id);
         if (!info) {
-            return Failure("no takedown has that id");
+            return Failure(interaction ? "no interaction has that id" : "no takedown has that id");
         }
         answer["id"] = info->id;
         answer["set"] = info->set;
-        answer["row"] = info->row;
-        answer["attacker"] = info->attacker;
-        answer["victim"] = info->victim;
+        answer[variantKey] = info->row;
+        answer[initiatorKey] = info->attacker;
+        answer[recipientKey] = info->victim;
         answer["state"] = FlowStateName(info->state);
         answer["finished"] = info->finished;
         answer["reason"] = info->reason;
@@ -159,11 +170,11 @@ std::string TakedownCommands::Run(const std::string& command, const std::string&
         }
         const std::shared_ptr<const TakedownRecording> recording = m_sessions->Recording(id);
         if (!recording) {
-            return Failure("no recording is kept for that takedown");
+            return Failure(interaction ? "no recording is kept for that interaction" : "no recording is kept for that takedown");
         }
         answer["ok"] = true;
         if (command == "explain") {
-            answer["lines"] = ExplainTakedown(*recording);
+            answer["lines"] = interaction ? ExplainInteraction(*recording) : ExplainTakedown(*recording);
             return answer.dump();
         }
         const std::string text = WriteTakedownRecordingJson(*recording);

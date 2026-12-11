@@ -17,6 +17,8 @@ ViewportStudioCamera::ViewportStudioCamera() {
 
 void ViewportStudioCamera::ApplyStudioFraming(const Editor::Editor::ViewportOverlayState& overlayState) {
     m_camera.SetOrthographic(false);
+    const ae::math::Vec3 follow{overlayState.studioFollowOffset[0], overlayState.studioFollowOffset[1],
+                               overlayState.studioFollowOffset[2]};
     if (overlayState.studioFramingSerial != m_appliedStudioFramingSerial) {
         m_appliedStudioFramingSerial = overlayState.studioFramingSerial;
         // Front-facing (+Z) and slightly elevated to present characters and effects clearly.
@@ -24,10 +26,14 @@ void ViewportStudioCamera::ApplyStudioFraming(const Editor::Editor::ViewportOver
         constexpr float kStudioPitch = 0.10F;
         m_camera.CancelAnimation();
         m_camera.Focus(ae::math::Vec3{overlayState.studioTarget[0], overlayState.studioTarget[1],
-                                          overlayState.studioTarget[2]},
+                                          overlayState.studioTarget[2]} + follow,
                        overlayState.studioRadius);
         m_camera.SetYawPitch(kFrontYaw, kStudioPitch);
+    } else {
+        // Move eye and pivot together; keep any user orbit, pan and zoom during scrubbing.
+        m_camera.Translate(follow - m_appliedFollowOffset);
     }
+    m_appliedFollowOffset = follow;
 }
 
 void ViewportStudioCamera::HandleWheelDolly(const Editor::EditorViewportInput& input) {

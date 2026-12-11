@@ -14,7 +14,7 @@ void RegisterPluginBlueprintNodes(std::vector<Asset::BlueprintNodeType>& out) {
     b.ValuedAction("plugin_call_command", "Call Plugin Command", "Plugins",
                    {Pin{"Command", T::String, ""}, Pin{"Arguments", T::String, "{}"}},
                    {Pin{"Ok", T::Bool, ""}, Pin{"Answer", T::String, ""}, Pin{"Error", T::String, ""}},
-                   {"plugin.call({1}, {2})", "plugin.answer()", "plugin.error()"}, "plugin command json takedown call",
+                   {"plugin.call({1}, {2})", "plugin.answer()", "plugin.error()"}, "plugin command json interaction call",
                    "Calls a command a plugin offers by its name (\"plugin.command\") with a JSON object as the arguments; Answer is the JSON it replied");
     b.Pure("plugin_answer_int", "Answer Int", "Plugins", {Pin{"Key", T::String, "id"}}, {Pin{"Value", T::Int, ""}}, {"plugin.answer_int({0})"},
            "plugin command answer json number", "A whole number of the last command's answer (0 when it has none)");

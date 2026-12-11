@@ -69,6 +69,7 @@ public class CoreTestsModule : ModuleRules
             ".",
             "Support",
             "../Runtime/Asset/Internal",
+            "../Editor/Viewport/Expose",
             "../Runtime/RHI/Shader/Internal",
             "../Runtime/Entity/Internal",
             "../Runtime/Retarget/Tests",
@@ -131,6 +132,7 @@ public class CoreTestsModule : ModuleRules
             "../Runtime/Window/Tests",
             "../Runtime/World/Tests",
             "../Editor/EditorCore/Blueprint/Testing",
+            "../Editor/Viewport/Tests",
             "../Editor/EditorCore/Tests/Viewports"
             // Note: ../Editor/EditorCore/Tests root is intentionally excluded here, matching
             // the pre-relocation ExcludedFiles entry for Test/Editor/.

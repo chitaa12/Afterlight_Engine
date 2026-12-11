@@ -13,7 +13,7 @@ TakedownFlow::Started TakedownFlow::Begin(std::shared_ptr<const TakedownSet> set
                                           const TakedownFlowOptions& options) {
     Started out;
     if (set == nullptr || row >= set->rows.size()) {
-        out.problem = "there is no such takedown row";
+        out.problem = "there is no such interaction row";
         return out;
     }
     if (std::string problem = ValidateTakedownSet(*set); !problem.empty()) {
@@ -21,7 +21,7 @@ TakedownFlow::Started TakedownFlow::Begin(std::shared_ptr<const TakedownSet> set
         return out;
     }
     if (attacker.empty() || victim.empty() || attacker == victim) {
-        out.problem = "a takedown needs two different characters";
+        out.problem = "an interaction needs two different characters";
         return out;
     }
     if (!std::isfinite(now)) {

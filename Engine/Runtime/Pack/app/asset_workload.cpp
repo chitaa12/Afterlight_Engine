@@ -40,12 +40,12 @@ void Fixture(const std::filesystem::path& directory, bool small) {
     Scene::PrimitiveMeshComponent primitive; primitive.baseColor={0.2F,0.5F,0.9F};
     entities.AddComponent<Scene::PrimitiveMeshComponent>(cube,primitive);
     Scene::SceneSerializer serializer;
-    Require(serializer.Save(entities,{camera,cube},directory/"content/main.aescene",Scene::SceneAssetType::Scene));
+    Require(serializer.Save(entities,{camera,cube},directory/"content/main.asset",Scene::SceneAssetType::Scene));
     Platform::EditorProjectPackage package; package.revision=1; package.projectId="asset-workload";
     package.displayName="Asset Workload"; package.productMetadata.name="Asset Workload";
     package.productMetadata.shortName="asset-workload"; package.contentRoot="content";
     package.applicationSettings.portableUserData=true;
-    package.startupScenePath="main.aescene"; package.assetDatabasePath=".aeassetdb"; package.settingsPath="project.aesettings";
+    package.startupScenePath="main.asset"; package.assetDatabasePath=".aeassetdb"; package.settingsPath="project.aesettings";
     Require(Platform::EditorProjectPackageCodec::Save(directory/"sample.aeproject",package).IsAccepted());
     Asset::AssetDatabase db;
     for(unsigned i=0;i<(small ? 0U : 8U);++i) {
@@ -56,7 +56,7 @@ void Fixture(const std::filesystem::path& directory, bool small) {
             texture.pixels[j+1]=static_cast<std::byte>((j/8192)%256);
             texture.pixels[j+2]=std::byte{128};texture.pixels[j+3]=std::byte{255};
         }
-        const auto relative=std::filesystem::path("content")/("texture-"+std::to_string(i)+".aetex");
+        const auto relative=std::filesystem::path("content")/("texture-"+std::to_string(i)+".asset");
         Require(Asset::SaveTextureAsset(texture,directory/relative));
         static_cast<void>(db.Register(relative));
     }
@@ -66,11 +66,11 @@ void Fixture(const std::filesystem::path& directory, bool small) {
         surface.pixels[j]=std::byte{64};surface.pixels[j+1]=std::byte{128};
         surface.pixels[j+2]=std::byte{255};surface.pixels[j+3]=std::byte{255};
     }
-    Require(Asset::SaveTextureAsset(surface,directory/"content/surface.aetex"));
-    Asset::MaterialAsset material;material.albedoTexture=db.Register("content/surface.aetex");
-    Require(Asset::SaveMaterialAsset(material,directory/"content/surface.aemat"));
-    entities.GetComponent<Scene::PrimitiveMeshComponent>(cube).materialGuid=db.Register("content/surface.aemat");
-    Require(serializer.Save(entities,{camera,cube},directory/"content/main.aescene",Scene::SceneAssetType::Scene));
+    Require(Asset::SaveTextureAsset(surface,directory/"content/surface.asset"));
+    Asset::MaterialAsset material;material.albedoTexture=db.Register("content/surface.asset");
+    Require(Asset::SaveMaterialAsset(material,directory/"content/surface.astd"));
+    entities.GetComponent<Scene::PrimitiveMeshComponent>(cube).materialGuid=db.Register("content/surface.astd");
+    Require(serializer.Save(entities,{camera,cube},directory/"content/main.asset",Scene::SceneAssetType::Scene));
     Require(db.Save(directory/".aeassetdb"));
     std::ofstream(directory/"content/authoring.png") << "source excluded";
     engine.Shutdown();
@@ -92,7 +92,8 @@ int main(int argc,char** argv) {
         const auto begin=std::chrono::steady_clock::now();
         Require(manager.GetLoadedAssetCount()==0);
         for(const auto& record:db.GetRegisteredAssets()) {
-            if(record.path.extension()!=".aetex") continue;
+            const auto envelope = Asset::ReadAeFile(record.path);
+            if (!envelope || envelope->first.assetType != Asset::AssetKind::Texture) continue;
             const auto start=std::chrono::steady_clock::now();
             {
                 auto h=manager.Load<Asset::TextureAsset>(record.guid,db);

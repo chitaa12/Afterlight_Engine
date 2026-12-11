@@ -36,8 +36,9 @@ pass a modifier's input through. Bone selections use exact, case-sensitive names
 - `Runtime/Expose`: public settings and solver entry point.
 - `Runtime/Internal`: analytic two-bone solve and transform calculations.
 - `Library/Internal`: plugin registration, graph parameters and editor field descriptions.
-- SDK `ae.graph.v1` minor 2 appends a size-checked pose-modifier callback. Older playback
-  descriptors remain supported. New plugins check host support before registering.
+- SDK `ae.graph.v1` minor 3 appends a size-checked pose-modifier callback after the existing
+  palette flags. Older playback descriptors remain supported. Rebuild early experimental
+  MotionRig binaries for this layout; new binaries check host support before registering.
 - At most 256 parent-first bones. The arm must contain three distinct contiguous joints.
 - No heap allocation during `ApplyArm` or its normal plugin evaluation path. Scratch
   space is bounded stack storage. Instances do not share mutable solver state.

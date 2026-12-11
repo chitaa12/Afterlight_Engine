@@ -24,6 +24,7 @@ public:
 
     bool Refresh(const IAssetDatabase& assetDatabase) override;
     [[nodiscard]] ProjectFileSnapshot GetSnapshot() const override;
+    [[nodiscard]] std::filesystem::path GetContentRoot() const override;
     [[nodiscard]] std::uint64_t GetRefreshGeneration() const override;
 
 private:

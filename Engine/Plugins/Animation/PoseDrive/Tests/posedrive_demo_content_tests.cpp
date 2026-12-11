@@ -102,16 +102,16 @@ TEST(PoseDriveDemoContent, WritesAProjectToLookAt) {
     Asset::AnimationLibraryAsset library;
     library.libraryId = "Locomotion";
     for (const Spec& spec : specs) {
-        const std::filesystem::path file = std::filesystem::path("assets") / "Animations" / (std::string(spec.name) + ".aeanim");
+        const std::filesystem::path file = std::filesystem::path("assets") / "Animations" / (std::string(spec.name) + ".acast");
         ASSERT_TRUE(Asset::SaveAnimationClipAsset(MakeCycle(spec.name, spec.speed, spec.swing, spec.duration), file));
         const Asset::AssetGuid guid = database.Register(file);
         ASSERT_FALSE(guid == Asset::AssetGuid{});
         library.entries.push_back(Asset::AnimationLibraryEntry{guid, spec.name});
     }
-    const std::filesystem::path libraryFile = std::filesystem::path("assets") / "Animations" / "Locomotion.aeanimlib";
+    const std::filesystem::path libraryFile = std::filesystem::path("assets") / "Animations" / "Locomotion.acast";
     ASSERT_TRUE(Asset::SaveAnimationLibraryAsset(library, libraryFile));
     (void)database.Register(libraryFile);
-    const std::filesystem::path databaseFile = std::filesystem::path("assets") / "Locomotion.aeposedb";
+    const std::filesystem::path databaseFile = std::filesystem::path("assets") / "Locomotion.asset";
     Asset::PoseDatabaseAsset starter;
     starter.databaseId = "Locomotion";
     starter.schemaJson = SerializePoseSchema(Api::MakeStarterSchema());

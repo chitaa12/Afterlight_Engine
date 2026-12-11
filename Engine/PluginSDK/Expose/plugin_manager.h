@@ -35,7 +35,7 @@ struct PluginDependency {
     [[nodiscard]] bool operator==(const PluginDependency&) const = default;
 };
 
-/// One plugin folder: what its .uplugin (or legacy plugin.json) descriptor says and what became of it.
+/// One plugin folder: what its .plugin descriptor says and what became of it.
 struct PluginInfo {
     /// "ae.touch-controls": the id the author switches it on and off by.
     std::string id;
@@ -74,11 +74,10 @@ struct PluginInfo {
 /// Finds the plugins in the engine's and the project's `Plugins` folders, loads the ones that are
 /// switched on, and keeps every outcome for the editor's Plugins window.
 ///
-/// A plugin is a folder `Plugins/<name>/` holding a `<name>.uplugin` JSON descriptor, or the legacy
-/// `plugin.json` descriptor:
+/// A plugin is a folder `Plugins/<name>/` holding a `<name>.plugin` JSON descriptor:
 ///   { "id": "ae.touch-controls", "displayName": "Touch Controls", "version": "1.0.0",
 ///     "description": "...", "libraries": { "linux": "libtouch.so", "windows": "touch.dll", "android": "libtouch.so" } }
-/// The .uplugin descriptor takes precedence when both are present. The shared library it names is a native
+/// The descriptor carries native library and optional editor-extension metadata. The shared library it names is a native
 /// plugin (the host's protocol 1); the library's own descriptor must agree with the descriptor's id.
 ///
 /// Which plugins are switched off is the author's choice per project, kept as `{"disabled": [ids]}`
@@ -91,7 +90,7 @@ public:
     PluginManager(const PluginManager&) = delete;
     PluginManager& operator=(const PluginManager&) = delete;
 
-    /// Looks through the subfolders of root for .uplugin descriptors, with plugin.json as a legacy fallback.
+    /// Looks through the subfolders of root for .plugin descriptors.
     /// `source` is shown in the window ("engine" / "project"); `platform` picks the library from the
     /// manifest. A missing `root` is no plugins, not an error. A folder whose manifest is wrong is
     /// listed as Failed with the reason, so nothing is silently left out.
@@ -150,7 +149,7 @@ public:
         /// Why nothing was made (empty when it was).
         std::string message;
     };
-    /// Starts a plugin: the folder `<root>/<slug>/` holding a `plugin.json` (id `local.<slug>`, version
+    /// Starts a plugin: the folder `<root>/<slug>/` holding a `<slug>.plugin` (id `local.<slug>`, version
     /// 0.1.0, the category and description given, no library yet), where the slug is `displayName` in
     /// lower case with letters and digits kept and the rest turned into '-'. Refuses an empty name, a
     /// folder that already exists and a root that cannot be written; nothing is changed then.
@@ -159,7 +158,7 @@ public:
     /// The id and folder name a display name turns into ("My Tool!" is "my-tool"); empty when it has no letters or digits.
     [[nodiscard]] static std::string SlugOf(std::string_view displayName);
 
-    /// The platform name `plugin.json` uses for this build: "windows", "linux", "android" or "macos".
+    /// The platform name used for this build: "windows", "linux", "android" or "macos".
     [[nodiscard]] static std::string_view CurrentPlatform() noexcept;
     /// Reads and writes the switched-off list. A missing or unreadable file is an empty list.
     [[nodiscard]] static std::set<std::string> ReadDisabledIds(const std::filesystem::path& file);

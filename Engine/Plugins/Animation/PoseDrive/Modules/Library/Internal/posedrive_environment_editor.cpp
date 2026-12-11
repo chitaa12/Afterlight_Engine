@@ -2,6 +2,7 @@
 
 #include "posedrive_environment_editor.h"
 
+#include "posedrive_compact_workbench.h"
 #include "posedrive_editor_io.h"
 
 #include <algorithm>
@@ -179,17 +180,27 @@ ae::Widget EnvironmentEditor::Body(const bool toolbar) {
         bar.Add(BuildToolbar());
         window.Add(bar);
     }
-    ae::Widget top = ae::SplitH();
-    top.Add(ae::Panel().Add(BuildDistancesPane()), ae::Slot::Pane(0.0F, 380.0F).Stretch(1.0F));
-    top.Add(ae::Panel().Add(BuildViewPane()), ae::Slot::Pane(0.0F, 420.0F).Stretch(1.0F));
-    top.Add(ae::Panel().Add(BuildBoxesPane()), ae::Slot::Pane(360.0F, 260.0F));
-    ae::Widget bottom = ae::SplitH();
-    bottom.Add(ae::Panel().Add(BuildTestPane()), ae::Slot::Pane(0.0F, 300.0F).Stretch(1.0F));
-    bottom.Add(ae::Panel().Add(BuildProblemsPane()), ae::Slot::Pane(0.0F, 300.0F).Stretch(1.0F));
-    ae::Widget body = ae::SplitV();
-    body.Add(top, ae::Slot::Pane(0.0F, 300.0F).Stretch(1.0F));
-    body.Add(bottom, ae::Slot::Pane(250.0F, 160.0F));
-    window.Add(body, ae::Slot::Fill());
+    if constexpr (kCompactPoseWorkbench) {
+        window.Add(CompactPoseWorkbench({
+            {"Distances", BuildDistancesPane()},
+            {"Scene", BuildViewPane()},
+            {"Boxes", BuildBoxesPane()},
+            {"Test", BuildTestPane()},
+            {"Problems", BuildProblemsPane()},
+        }), ae::Slot::Fill());
+    } else {
+        ae::Widget top = ae::SplitH();
+        top.Add(ae::Panel().Add(BuildDistancesPane()), ae::Slot::Pane(0.0F, 380.0F).Stretch(1.0F));
+        top.Add(ae::Panel().Add(BuildViewPane()), ae::Slot::Pane(0.0F, 420.0F).Stretch(1.0F));
+        top.Add(ae::Panel().Add(BuildBoxesPane()), ae::Slot::Pane(360.0F, 260.0F));
+        ae::Widget bottom = ae::SplitH();
+        bottom.Add(ae::Panel().Add(BuildTestPane()), ae::Slot::Pane(0.0F, 300.0F).Stretch(1.0F));
+        bottom.Add(ae::Panel().Add(BuildProblemsPane()), ae::Slot::Pane(0.0F, 300.0F).Stretch(1.0F));
+        ae::Widget body = ae::SplitV();
+        body.Add(top, ae::Slot::Pane(0.0F, 300.0F).Stretch(1.0F));
+        body.Add(bottom, ae::Slot::Pane(250.0F, 160.0F));
+        window.Add(body, ae::Slot::Fill());
+    }
 
     m_status = Dim("");
     ae::Widget footer = ae::HBox(8.0);

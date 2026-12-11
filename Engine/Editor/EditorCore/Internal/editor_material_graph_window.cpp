@@ -10,7 +10,7 @@ namespace AE::Editor {
 
 bool Editor::OpenMaterialGraphEditor(const std::filesystem::path& path) {
     std::error_code error;
-    if (path.empty() || path.extension() != ".aematgraph" || !std::filesystem::is_regular_file(path, error)) {
+    if (path.empty() || path.extension() != ".ashd" || !std::filesystem::is_regular_file(path, error)) {
         m_contentStatusMessage = "There is no material graph at " + path.string() + ".";
         return false;
     }

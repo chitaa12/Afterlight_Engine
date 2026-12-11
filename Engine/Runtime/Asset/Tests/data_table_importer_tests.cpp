@@ -33,10 +33,10 @@ public:
             ::AE::Tests::ScratchRoot() / "ae_data_table_importer.csv",
             ::AE::Tests::ScratchRoot() / "ae_data_table_importer.tsv",
             ::AE::Tests::ScratchRoot() / "ae_data_table_importer.json",
-            ::AE::Tests::ScratchRoot() / "ae_data_table_importer_csv.aetable",
-            ::AE::Tests::ScratchRoot() / "ae_data_table_importer_tsv.aetable",
-            ::AE::Tests::ScratchRoot() / "ae_data_table_importer_json.aetable",
-            ::AE::Tests::ScratchRoot() / "ae_data_table_importer_bad.aetable",
+            ::AE::Tests::ScratchRoot() / "ae_data_table_importer_csv.asset",
+            ::AE::Tests::ScratchRoot() / "ae_data_table_importer_tsv.asset",
+            ::AE::Tests::ScratchRoot() / "ae_data_table_importer_json.asset",
+            ::AE::Tests::ScratchRoot() / "ae_data_table_importer_bad.asset",
             ::AE::Tests::ScratchRoot() / "ae_data_table_importer_wrong.txt",
         };
         for (const std::filesystem::path& path : m_paths) {

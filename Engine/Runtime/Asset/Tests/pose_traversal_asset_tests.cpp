@@ -34,7 +34,7 @@ TEST(PoseTraversalAssetTest, ARegisteredExtensionMapsToItsKind) {
 }
 
 TEST(PoseTraversalAssetTest, SaveThenLoadRoundTripsTheText) {
-    const std::filesystem::path path = TestPath("ae_pose_traversal_round_trip.aetraversal");
+    const std::filesystem::path path = TestPath("ae_pose_traversal_round_trip.asset");
     std::filesystem::remove(path);
     const PoseTraversalAsset original = MakeAsset();
     ASSERT_TRUE(SavePoseTraversalAsset(original, path));
@@ -62,7 +62,7 @@ TEST(PoseTraversalAssetTest, ValidationRefusesWhatCannotBeStored) {
 }
 
 TEST(PoseTraversalAssetTest, AnInvalidAssetIsNotWritten) {
-    const std::filesystem::path path = TestPath("ae_pose_traversal_invalid.aetraversal");
+    const std::filesystem::path path = TestPath("ae_pose_traversal_invalid.asset");
     std::filesystem::remove(path);
     PoseTraversalAsset bad = MakeAsset();
     bad.json = "nope";
@@ -71,7 +71,7 @@ TEST(PoseTraversalAssetTest, AnInvalidAssetIsNotWritten) {
 }
 
 TEST(PoseTraversalAssetTest, ALoadRefusesAnotherKindAndLeavesTheOutputAlone) {
-    const std::filesystem::path path = TestPath("ae_pose_traversal_wrong_kind.aeanimlib");
+    const std::filesystem::path path = TestPath("ae_pose_traversal_wrong_kind.acast");
     std::filesystem::remove(path);
     AnimationLibraryAsset library;
     library.libraryId = "lib";
@@ -80,7 +80,7 @@ TEST(PoseTraversalAssetTest, ALoadRefusesAnotherKindAndLeavesTheOutputAlone) {
     const PoseTraversalAsset before = out;
     EXPECT_FALSE(LoadPoseTraversalAsset(path, out));
     EXPECT_EQ(out, before);
-    EXPECT_FALSE(LoadPoseTraversalAsset(TestPath("ae_pose_traversal_missing.aetraversal"), out));
+    EXPECT_FALSE(LoadPoseTraversalAsset(TestPath("ae_pose_traversal_missing.asset"), out));
     std::filesystem::remove(path);
 }
 

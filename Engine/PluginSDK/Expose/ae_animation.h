@@ -55,6 +55,20 @@ typedef struct AeClipEvent {
     const char* id; /* valid until the clip is released */
 } AeClipEvent;
 
+typedef struct AeClipFileSummary {
+    uint32_t structSize;
+    double durationSeconds;
+    int32_t conformed;
+    int32_t hasRest;
+    int32_t hasBoneTracks;
+    uint32_t objectSampleCount;
+    uint32_t eventCount;
+    uint32_t boneTrackCount;
+    uint32_t objectTrackCount;
+    uint32_t restBoneCount;
+    uint32_t morphTrackCount;
+} AeClipFileSummary;
+
 typedef struct AeAnimationService {
     AeServiceHeader header;
 
@@ -73,6 +87,9 @@ typedef struct AeAnimationService {
      * `header.structSize` covers these members) before calling them. */
     uint32_t (*eventCount)(const AeHost* host, AeClip clip);
     AeResult (*clipEvent)(const AeHost* host, AeClip clip, uint32_t index, AeClipEvent* event);
+    /* Version 3. Inspects a UTF-8 clip file or model.asset#Take without making a handle or loading tracks.
+     * On failure the summary is untouched. Metadata inspection does not replace full clip validation. */
+    AeResult (*inspectClipFile)(const AeHost* host, const char* path, AeClipFileSummary* summary);
 } AeAnimationService;
 
 #ifdef __cplusplus

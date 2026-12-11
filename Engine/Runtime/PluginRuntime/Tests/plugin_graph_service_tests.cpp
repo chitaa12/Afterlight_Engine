@@ -2,6 +2,7 @@
 
 #include "animation_external_node.h"
 #include "animation_graph_component.h"
+#include "ae_plugin.hpp"
 #include "native_plugin_host.h"
 #include "plugin_services_runtime.h"
 
@@ -68,9 +69,19 @@ TEST(PluginGraphService, APluginSuppliesAGraphNodeTypeTheEngineStepsAndRemovesOn
 
     const auto type = Scene::AnimationExternalNodes().Find("test.fixture_graph");
     ASSERT_NE(type, nullptr);
+    EXPECT_TRUE(type->OfferedInPalette()) << "older prefix had no flags";
+    const auto legacy = Scene::AnimationExternalNodes().Find("test.legacy_graph");
+    ASSERT_NE(legacy, nullptr);
+    EXPECT_FALSE(legacy->OfferedInPalette());
+    auto saved = FixtureNode();
+    saved.externalType = "test.legacy_graph";
+    EXPECT_EQ(legacy->Validate(saved), "");
+    EXPECT_EQ(Scene::DescribeAnimationExternalNode(saved).size(), 2U);
+    { const auto oldInstance = legacy->Create(saved); EXPECT_NE(oldInstance, nullptr); }
     EXPECT_EQ(Scene::AnimationExternalNodes().Find("test.incomplete"), nullptr);
 
     Scene::AnimationGraphNode node = FixtureNode();
+    node.id = 17U;
     EXPECT_EQ(type->Validate(node), "");
     node.externalParameters[1].text = "bad";
     EXPECT_EQ(type->Validate(node), "mode bad is not allowed");
@@ -121,11 +132,14 @@ TEST(PluginGraphService, APluginSuppliesAGraphNodeTypeTheEngineStepsAndRemovesOn
     EXPECT_TRUE(playback->loop);
     EXPECT_FLOAT_EQ(playback->fadeSeconds, 0.25F);
     EXPECT_EQ(instance->Explain(), "steps 1");
+    EXPECT_TRUE(Noted("preview owner: absent"));
 
     // Playing the clip it chose, it carries on.
     context.playingClip = Asset::AssetGuid{7U};
     context.playing = true;
+    context.liveOwner = Scene::Entity{23U, 7U};
     EXPECT_FALSE(instance->Step(context).has_value());
+    EXPECT_TRUE(Noted("live owner 23:7 node 17"));
 
     // A copy is independent.
     const auto copy = instance->Clone();
@@ -140,6 +154,7 @@ TEST(PluginGraphService, APluginSuppliesAGraphNodeTypeTheEngineStepsAndRemovesOn
     EXPECT_TRUE(host.Unload("ae.test-graph"));
     EXPECT_EQ(std::ranges::count(Notes(), "destroy"), 2) << "both live instances, destroyed by the plugin";
     EXPECT_EQ(Scene::AnimationExternalNodes().Find("test.fixture_graph"), nullptr);
+    EXPECT_EQ(Scene::AnimationExternalNodes().Find("test.legacy_graph"), nullptr);
     EXPECT_TRUE(type->Fields(node).empty()) << "a type whose plugin is gone describes nothing";
     EXPECT_FALSE(instance->Step(context).has_value());
     EXPECT_EQ(instance->Explain(), "");
@@ -147,6 +162,20 @@ TEST(PluginGraphService, APluginSuppliesAGraphNodeTypeTheEngineStepsAndRemovesOn
     instance.reset();
     EXPECT_FALSE(Noted("destroy")) << "no call into the unloaded library";
     UnregisterRuntimePluginServices(services);
+}
+
+TEST(PluginGraphService, ShortStepsHaveNoLiveGraphOwner) {
+    AeGraphStep step{};
+    step.structSize = static_cast<std::uint32_t>(offsetof(AeGraphStep, graphNodeId));
+    step.isLive = 1;
+    step.ownerIndex = 23U;
+    step.ownerGeneration = 7U;
+    step.graphNodeId = 17U;
+    EXPECT_FALSE(ae::GraphLiveOwner(step));
+    step.structSize = sizeof(step);
+    EXPECT_EQ(ae::GraphLiveOwner(step), (ae::LiveGraphOwner{23U, 7U, 17U}));
+    step.isLive = 0;
+    EXPECT_FALSE(ae::GraphLiveOwner(step));
 }
 
 } // namespace

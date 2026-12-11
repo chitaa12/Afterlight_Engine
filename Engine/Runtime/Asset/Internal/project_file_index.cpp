@@ -9,14 +9,51 @@
 #include <optional>
 #include <string>
 #include <system_error>
+#include <unordered_map>
 #include <utility>
 
 #include "project_tree_helpers.h"
 
 #include "i_asset_database.h"
+#include "asset_type_registry.h"
 
 namespace AE::Asset {
 namespace {
+
+struct EntityFileStamp final {
+    std::filesystem::file_time_type modified;
+    std::uintmax_t bytes;
+    bool prefab;
+};
+
+using EntityFileCache = std::unordered_map<std::string, EntityFileStamp>;
+
+[[nodiscard]] bool CachedEntityPrefab(const std::filesystem::path& absolutePath,
+                                      const std::filesystem::path& relativePath,
+                                      const std::string& key,
+                                      const EntityFileCache* prior, EntityFileCache& next) {
+    const std::string extension = NormalizeAssetPathExtension(relativePath);
+    if (extension != "asset" && ExpectedAssetKindForExtension(extension) != AssetKind::Prefab) {
+        return false;
+    }
+    std::error_code timeError;
+    std::error_code sizeError;
+    const auto modified = std::filesystem::last_write_time(absolutePath, timeError);
+    const auto bytes = std::filesystem::file_size(absolutePath, sizeError);
+    if (!timeError && !sizeError && prior != nullptr) {
+        const auto found = prior->find(key);
+        if (found != prior->end() && found->second.modified == modified && found->second.bytes == bytes) {
+            next.emplace(key, found->second);
+            return found->second.prefab;
+        }
+    }
+    const auto header = ReadAeFileHeader(absolutePath);
+    const bool prefab = header && header->assetType == AssetKind::Prefab;
+    if (!timeError && !sizeError && header) {
+        next.emplace(key, EntityFileStamp{modified, bytes, prefab});
+    }
+    return prefab;
+}
 
 [[nodiscard]] bool ProjectFileEntryLess(const ProjectFileEntry& left, const ProjectFileEntry& right) {
     if (left.kind != right.kind) {
@@ -36,6 +73,7 @@ struct ProjectFileIndex::Impl {
     std::filesystem::path contentRoot;
     mutable std::mutex mutex;
     ProjectFileSnapshot snapshot;
+    std::shared_ptr<const EntityFileCache> entityFiles;
 };
 
 ProjectFileIndex::ProjectFileIndex(std::filesystem::path contentRoot)
@@ -54,6 +92,7 @@ bool ProjectFileIndex::Refresh(const IAssetDatabase& assetDatabase) {
         std::lock_guard<std::mutex> lock(m_impl->mutex);
         refreshedSnapshot.refreshGeneration = m_impl->snapshot.refreshGeneration + 1U;
         m_impl->snapshot = std::move(refreshedSnapshot);
+        m_impl->entityFiles.reset();
         return true;
     }
 
@@ -73,6 +112,7 @@ bool ProjectFileIndex::Refresh(const IAssetDatabase& assetDatabase) {
         std::lock_guard<std::mutex> lock(m_impl->mutex);
         refreshedSnapshot.refreshGeneration = m_impl->snapshot.refreshGeneration + 1U;
         m_impl->snapshot = std::move(refreshedSnapshot);
+        m_impl->entityFiles.reset();
         return true;
     }
     if (std::filesystem::is_symlink(rootStatus) || !std::filesystem::is_directory(rootStatus)) {
@@ -86,20 +126,28 @@ bool ProjectFileIndex::Refresh(const IAssetDatabase& assetDatabase) {
     // The traversal itself - iterator lifecycle, symlink fencing, root-boundary checks - is
     // shared with ProjectChangeWatcher (Detail::WalkProjectContentTree); the index keeps
     // its historical silent-failure contract and discards the diagnostic.
+    std::shared_ptr<const EntityFileCache> priorEntities;
+    {
+        const std::lock_guard<std::mutex> lock(m_impl->mutex);
+        priorEntities = m_impl->entityFiles;
+    }
+    auto nextEntities = std::make_shared<EntityFileCache>();
     std::string walkDiagnostic;
-    const auto indexOneEntry = [&refreshedSnapshot, &registeredAssetsByRelativePath](
-                                   const std::filesystem::path& /*absoluteEntryPath*/,
+    const auto indexOneEntry = [&refreshedSnapshot, &registeredAssetsByRelativePath, &priorEntities, &nextEntities](
+                                   const std::filesystem::path& absoluteEntryPath,
                                    const std::filesystem::path& relativePath,
                                    const ProjectFileEntryKind kind) {
         ProjectFileEntry indexedEntry;
         indexedEntry.relativePath = relativePath;
         indexedEntry.kind = kind;
         if (kind == ProjectFileEntryKind::File) {
-            const auto registeredIt =
-                registeredAssetsByRelativePath.find(relativePath.generic_string());
+            const auto key = relativePath.generic_string();
+            const auto registeredIt = registeredAssetsByRelativePath.find(key);
             if (registeredIt != registeredAssetsByRelativePath.end()) {
                 indexedEntry.registeredAssetGuid = registeredIt->second;
             }
+            indexedEntry.entityPrefab = CachedEntityPrefab(absoluteEntryPath, relativePath, key,
+                                                          priorEntities.get(), *nextEntities);
         }
         refreshedSnapshot.entries.push_back(std::move(indexedEntry));
         return true;
@@ -113,6 +161,7 @@ bool ProjectFileIndex::Refresh(const IAssetDatabase& assetDatabase) {
         std::lock_guard<std::mutex> lock(m_impl->mutex);
         refreshedSnapshot.refreshGeneration = m_impl->snapshot.refreshGeneration + 1U;
         m_impl->snapshot = std::move(refreshedSnapshot);
+        m_impl->entityFiles = std::move(nextEntities);
     }
     return true;
 }
@@ -120,6 +169,10 @@ bool ProjectFileIndex::Refresh(const IAssetDatabase& assetDatabase) {
 ProjectFileSnapshot ProjectFileIndex::GetSnapshot() const {
     const std::lock_guard<std::mutex> lock(m_impl->mutex);
     return m_impl->snapshot;
+}
+
+std::filesystem::path ProjectFileIndex::GetContentRoot() const {
+    return m_impl->contentRoot;
 }
 
 std::uint64_t ProjectFileIndex::GetRefreshGeneration() const {

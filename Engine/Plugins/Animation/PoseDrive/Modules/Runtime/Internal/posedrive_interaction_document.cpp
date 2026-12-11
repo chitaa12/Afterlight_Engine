@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Westward Studio. All Rights Reserved.
 
 #include "posedrive_interaction_document.h"
+#include "posedrive_takedown_document.h"
 
 #include <algorithm>
 #include <cmath>
@@ -55,59 +56,178 @@ bool CreateStarterInteractionSet(const DocumentIo& io, const std::filesystem::pa
     return io.write && ValidateInteractionSet(set).empty() && io.write(PathToUtf8(path), kPoseInteractionKind, WriteInteractionSetJson(set));
 }
 
+DocumentResult ExportLegacyInteractionCopy(const DocumentIo& io, const std::filesystem::path& source,
+                                           const std::function<bool(const std::string&)>& interactionIdInUse,
+                                           std::filesystem::path* const createdPath) {
+    if (createdPath != nullptr) {
+        createdPath->clear();
+    }
+    namespace fs = std::filesystem;
+    if (!source.is_absolute() || source.extension() != ".asset" || !io.read) {
+        return Fail(DocumentCode::CannotRead, "Choose a saved legacy .asset to export.");
+    }
+    if (!interactionIdInUse || !io.write) {
+        return Fail(DocumentCode::CannotWrite, "Interaction asset services are unavailable.");
+    }
+    const auto legacy = io.read(PathToUtf8(source), kPoseTakedownKind);
+    if (!legacy) {
+        return Fail(DocumentCode::CannotRead, "Could not read the saved legacy asset.");
+    }
+    InteractionVariants asset;
+    if (const auto result = ImportLegacyDirectedInteraction(*legacy, asset); !result.IsValid()) {
+        return Fail(DocumentCode::InvalidSchema,
+                    result.field.empty() ? result.message : result.field + ": " + result.message);
+    }
+    if (interactionIdInUse(asset.id)) {
+        return Fail(DocumentCode::CannotWrite, "An Interaction already uses the ID \"" + asset.id + "\".");
+    }
+    const std::string payload = WriteInteractionVariantsJson(asset);
+    if (payload.empty()) {
+        return Fail(DocumentCode::InvalidSchema, "Could not encode the converted Interaction.");
+    }
+
+    const fs::path parent = source.parent_path();
+    const fs::path destination = parent / PathFromUtf8(PathToUtf8(source.stem()) + ".interaction.asset");
+    std::error_code ec;
+    fs::path staging;
+    for (int i = 0; i < 32; ++i) {
+        const fs::path candidate = parent / (".posedrive-export-" + std::to_string(i));
+        if (fs::create_directory(candidate, ec)) {
+            staging = candidate;
+            break;
+        }
+        if (ec && ec != std::errc::file_exists) {
+            break;
+        }
+    }
+    if (staging.empty()) {
+        return Fail(DocumentCode::CannotWrite, "Could not stage the Interaction beside the original.");
+    }
+    const fs::path staged = staging / "staged.asset";
+    struct Cleanup final {
+        const fs::path& path;
+        const fs::path& folder;
+        ~Cleanup() {
+            std::error_code ignored;
+            fs::remove(path, ignored);
+            fs::remove(folder, ignored);
+        }
+    } cleanup{staged, staging};
+
+    if (!io.write(PathToUtf8(staged), kPoseInteractionKind, payload) ||
+        io.read(PathToUtf8(staged), kPoseInteractionKind) != std::optional<std::string>{payload}) {
+        return Fail(DocumentCode::CannotWrite, "Could not write and verify the typed Interaction copy.");
+    }
+    // WriteAssetFile replaces files. Publish only the completed file, using a filesystem operation that never replaces
+    // the destination (including a link or a file created after validation).
+    fs::create_hard_link(staged, destination, ec);
+    if (ec == std::errc::file_exists) {
+        return Fail(DocumentCode::CannotWrite, "The Interaction copy already exists; it was not replaced.");
+    }
+    if (ec) {
+        return Fail(DocumentCode::CannotWrite, "This folder could not publish the Interaction without replacing files.");
+    }
+    if (createdPath != nullptr) {
+        *createdPath = destination;
+    }
+    return {DocumentCode::Ok, "Created " + PathToUtf8(destination.filename()) + ". The original was kept."};
+}
+
 InteractionDocument::InteractionDocument(DocumentIo io) : m_io(std::move(io)) {}
 
 DocumentResult InteractionDocument::Open(const std::filesystem::path& path) {
     const std::optional<std::string> payload = m_io.read ? m_io.read(PathToUtf8(path), kPoseInteractionKind) : std::nullopt;
-    InteractionSet set;
     if (!payload.has_value()) {
         return Fail(DocumentCode::CannotRead, PathToUtf8(path.filename()) + " is not a readable interaction set.");
     }
-    if (const InteractionResult parsed = ParseInteractionSet(*payload, set); !parsed.IsValid()) {
-        return Fail(DocumentCode::CannotRead, PathToUtf8(path.filename()) + ": " + (parsed.field.empty() ? parsed.message : parsed.field + ": " + parsed.message));
+    InteractionVariants asset;
+    // Keep v1 files in v1 until their runtime consumer has migrated; v2 files must retain every variant.
+    const bool isV1 = ImportSingleInteraction(*payload, asset).IsValid();
+    if (!isV1) {
+        if (const auto parsed = ParseInteractionVariants(*payload, asset); !parsed.IsValid()) {
+            return Fail(DocumentCode::CannotRead, PathToUtf8(path.filename()) + ": " +
+                        (parsed.field.empty() ? parsed.message : parsed.field + ": " + parsed.message));
+        }
     }
     m_open = true;
+    m_versionTwo = m_savedVersionTwo = !isV1;
     m_path = path;
-    m_set = set;
-    m_saved = std::move(set);
+    m_asset = std::move(asset);
+    m_saved = m_asset;
+    m_selected = 0U;
+    RefreshSelected();
     m_undo.clear();
     m_redo.clear();
     return {};
+}
+
+void InteractionDocument::RefreshSelected() {
+    m_set = m_asset.variants[m_selected].pair;
+    m_set.library = m_asset.library;
+}
+
+bool InteractionDocument::SelectVariant(const std::size_t index) {
+    if (!m_open || index >= m_asset.variants.size() || index == m_selected) {
+        return false;
+    }
+    m_selected = index;
+    RefreshSelected();
+    return true;
 }
 
 DocumentResult InteractionDocument::Save() {
     if (!m_open) {
         return Fail(DocumentCode::CannotWrite, "There is no interaction set open.");
     }
-    if (const std::string problem = ValidateInteractionSet(m_set); !problem.empty()) {
+    if (const std::string problem = ValidateInteractionVariants(m_asset); !problem.empty()) {
         return Fail(DocumentCode::InvalidSchema, "The set is not valid, so it is not saved: " + problem);
     }
-    if (!m_io.write || !m_io.write(PathToUtf8(m_path), kPoseInteractionKind, WriteInteractionSetJson(m_set))) {
+    const std::string payload = m_versionTwo ? WriteInteractionVariantsJson(m_asset) : WriteInteractionSetJson(m_set);
+    if (payload.empty() || !m_io.write || !m_io.write(PathToUtf8(m_path), kPoseInteractionKind, payload)) {
         return Fail(DocumentCode::CannotWrite, "Could not write " + PathToUtf8(m_path.filename()) + ".");
     }
-    m_saved = m_set;
+    m_saved = m_asset;
+    m_savedVersionTwo = m_versionTwo;
     return {};
 }
 
 std::string InteractionDocument::Apply(const std::function<std::string(InteractionSet&)>& edit) {
+    return ApplyVariant([&](InteractionVariant& variant) { return edit(variant.pair); });
+}
+
+std::string InteractionDocument::ApplyVariant(const std::function<std::string(InteractionVariant&)>& edit) {
     if (!m_open) {
         return "There is no interaction set open.";
     }
-    InteractionSet copy = m_set;
-    if (std::string problem = edit(copy); !problem.empty()) {
+    InteractionVariants copy = m_asset;
+    InteractionVariant& variant = copy.variants[m_selected];
+    variant.pair.library = m_asset.library;
+    if (std::string problem = edit(variant); !problem.empty()) {
         return problem;
     }
-    if (std::string problem = ValidateInteractionSet(copy); !problem.empty()) {
-        return problem;
+    if (!m_versionTwo) {
+        copy.id = variant.pair.id;
     }
-    if (copy == m_set) {
+    copy.library = std::move(variant.pair.library);
+    variant.pair.library.clear();
+    return CommitVariantEdit(std::move(copy), m_selected, m_versionTwo);
+}
+
+std::string InteractionDocument::CommitVariantEdit(InteractionVariants copy, const std::size_t selected, const bool versionTwo) {
+    if (copy == m_asset && versionTwo == m_versionTwo) {
         return {};
     }
-    m_undo.push_back(std::move(m_set));
+    if (std::string problem = ValidateInteractionVariants(copy); !problem.empty()) {
+        return problem;
+    }
+    m_undo.push_back({std::move(m_asset), m_selected, m_versionTwo});
     if (m_undo.size() > kMaximumUndoSteps) {
         m_undo.erase(m_undo.begin());
     }
-    m_set = std::move(copy);
+    m_asset = std::move(copy);
+    m_selected = selected;
+    m_versionTwo = versionTwo;
+    RefreshSelected();
     m_redo.clear();
     return {};
 }
@@ -116,9 +236,12 @@ bool InteractionDocument::Undo() {
     if (m_undo.empty()) {
         return false;
     }
-    m_redo.push_back(std::move(m_set));
-    m_set = std::move(m_undo.back());
+    m_redo.push_back({std::move(m_asset), m_selected, m_versionTwo});
+    m_asset = std::move(m_undo.back().asset);
+    m_selected = m_undo.back().selected;
+    m_versionTwo = m_undo.back().versionTwo;
     m_undo.pop_back();
+    RefreshSelected();
     return true;
 }
 
@@ -126,9 +249,12 @@ bool InteractionDocument::Redo() {
     if (m_redo.empty()) {
         return false;
     }
-    m_undo.push_back(std::move(m_set));
-    m_set = std::move(m_redo.back());
+    m_undo.push_back({std::move(m_asset), m_selected, m_versionTwo});
+    m_asset = std::move(m_redo.back().asset);
+    m_selected = m_redo.back().selected;
+    m_versionTwo = m_redo.back().versionTwo;
     m_redo.pop_back();
+    RefreshSelected();
     return true;
 }
 
@@ -149,9 +275,72 @@ std::string InteractionDocument::SetLibrary(const std::string& path) {
     });
 }
 
+std::string InteractionDocument::AddDirectedVariant(const std::string& id) {
+    if (!m_open) {
+        return "There is no interaction set open.";
+    }
+    if (m_set.roles.size() != 2U) {
+        return "A directed variant needs exactly two roles.";
+    }
+    InteractionVariants copy = m_asset;
+    InteractionVariant added = copy.variants[m_selected];
+    added.pair.id = id;
+    if (!added.directed) {
+        DirectedInteractionProfile profile;
+        profile.initiator = LeaderOf(added.pair).id;
+        profile.recipient = added.pair.roles[0].id == profile.initiator ? added.pair.roles[1].id : added.pair.roles[0].id;
+        added.pair.leader = profile.initiator;
+        added.directed = std::move(profile);
+    }
+    const std::size_t selected = copy.variants.size();
+    copy.variants.push_back(std::move(added));
+    return CommitVariantEdit(std::move(copy), selected, true);
+}
+
+std::string InteractionDocument::SetDirectedApproach(const std::string& initiator, const std::string& recipient,
+                                                       const InteractionAnchor anchor, const float distanceTolerance,
+                                                       const float angleTolerance) {
+    return ApplyVariant([&](InteractionVariant& variant) -> std::string {
+        if (!variant.directed) {
+            return "The selected variant is not directed.";
+        }
+        if (initiator == recipient || FindRole(variant.pair, initiator) == nullptr ||
+            FindRole(variant.pair, recipient) == nullptr) {
+            return "Choose two different roles for the directed variant.";
+        }
+        variant.directed->initiator = initiator;
+        variant.directed->recipient = recipient;
+        variant.directed->anchor = anchor;
+        variant.directed->approachDistanceTolerance = distanceTolerance;
+        variant.directed->approachAngleTolerance = angleTolerance;
+        variant.pair.leader = initiator;
+        return {};
+    });
+}
+
+std::string InteractionDocument::SetDirectedExit(const DirectedExitPhase phase, const DirectedParticipant participant,
+                                                   const InteractionExit& value) {
+    return ApplyVariant([&](InteractionVariant& variant) -> std::string {
+        if (!variant.directed) {
+            return "The selected variant is not directed.";
+        }
+        if ((phase != DirectedExitPhase::Completed && phase != DirectedExitPhase::Interrupted) ||
+            (participant != DirectedParticipant::Initiator && participant != DirectedParticipant::Recipient)) {
+            return "Choose a directed exit slot.";
+        }
+        auto& exits = phase == DirectedExitPhase::Completed ? variant.directed->completed : variant.directed->interrupted;
+        auto& exit = participant == DirectedParticipant::Initiator ? exits.initiator : exits.recipient;
+        exit = value;
+        return {};
+    });
+}
+
 std::string InteractionDocument::SetLeader(const std::string& roleId) {
-    return Apply([&](InteractionSet& set) -> std::string {
-        set.leader = roleId;
+    return ApplyVariant([&](InteractionVariant& variant) -> std::string {
+        if (variant.directed && variant.directed->initiator != roleId) {
+            return "Use Directed Setup to change which role initiates this variant.";
+        }
+        variant.pair.leader = roleId;
         return {};
     });
 }
@@ -185,7 +374,8 @@ std::string InteractionDocument::RemoveRole(const std::size_t role) {
 }
 
 std::string InteractionDocument::RenameRole(const std::size_t role, const std::string& id) {
-    return Apply([&](InteractionSet& set) -> std::string {
+    return ApplyVariant([&](InteractionVariant& variant) -> std::string {
+        InteractionSet& set = variant.pair;
         if (role >= set.roles.size()) {
             return OutOfRange(role, set.roles.size(), "role");
         }
@@ -206,6 +396,14 @@ std::string InteractionDocument::RenameRole(const std::size_t role, const std::s
         }
         if (set.leader == old) {
             set.leader = id;
+        }
+        if (variant.directed) {
+            if (variant.directed->initiator == old) {
+                variant.directed->initiator = id;
+            }
+            if (variant.directed->recipient == old) {
+                variant.directed->recipient = id;
+            }
         }
         return {};
     });
@@ -376,6 +574,14 @@ std::vector<InteractionProblem> InteractionDocument::Problems(const std::functio
         }
     }
     return problems;
+}
+
+std::optional<PlanarPose> InteractionTestPreviewPose(const InteractionSet& set, const std::string_view role,
+                                                    const PlanarPose& leader, const PlanarPose& partner) {
+    if (set.roles.size() != 2U || FindRole(set, role) == nullptr) {
+        return std::nullopt;
+    }
+    return role == LeaderOf(set).id ? leader : partner;
 }
 
 InteractionTestResult InteractionDocument::Test(const PlanarPose& leader, const PlanarPose& partner, const TraversalNumberFn& graphNumbers) const {

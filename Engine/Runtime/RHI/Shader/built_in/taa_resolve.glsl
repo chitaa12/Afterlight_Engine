@@ -20,7 +20,7 @@ out vec4 FragColor;
 
 uniform sampler2D uCurrentColorTexture;
 uniform sampler2D uHistoryColorTexture;
-uniform sampler2D uDepthTexture;
+uniform highp sampler2D uDepthTexture;
 
 uniform mat4 uInverseViewProjection;
 uniform mat4 uPreviousViewProjection;

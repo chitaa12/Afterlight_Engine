@@ -10,7 +10,7 @@ namespace AE::Editor {
 class Editor;
 class EditorHost;
 
-/// The Material Graph Editor: an open `.aematgraph` in a window of its own.
+/// The Material Graph Editor: an open `.ashd` in a window of its own.
 ///
 ///   [logo] [File Edit Help | document tab | window buttons]
 ///   [ Save | Undo Redo | Add... | Auto Layout | Fit | compile result                    ]

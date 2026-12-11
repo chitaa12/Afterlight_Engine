@@ -541,21 +541,13 @@ void EditorDockPanels::FeedTimeline(const bool shown, const float gpuMs) {
                                        diagnostics.decalTrianglesExtracted +
                                        diagnostics.vfxInstancesDrawn * 2U);
     if (m_editor.m_profilerCapture.IsActive()) {
-        const Core::DiagnosticCaptureBundle live = m_editor.m_profilerCapture.Snapshot();
-        std::uint64_t latest = 0U;
-        for (const Core::DiagnosticSpan& span : live.spans) {
-            latest = std::max(latest, span.frameNumber);
-        }
+        const auto spans = m_editor.m_profilerCapture.SnapshotLatestFrameSpans();
         std::uint64_t start = ~std::uint64_t{0};
-        for (const Core::DiagnosticSpan& span : live.spans) {
-            if (span.frameNumber == latest) {
-                start = std::min(start, span.beginTimestampNanoseconds);
-            }
+        for (const Core::DiagnosticSpan& span : spans) {
+            start = std::min(start, span.beginTimestampNanoseconds);
         }
-        for (const Core::DiagnosticSpan& span : live.spans) {
-            if (span.frameNumber != latest || span.endTimestampNanoseconds < span.beginTimestampNanoseconds) {
-                continue;
-            }
+        frame.scopes.reserve(spans.size());
+        for (const Core::DiagnosticSpan& span : spans) {
             prism::ProfileScope scope;
             scope.name = span.name;
             scope.track = (span.category == Core::DiagnosticCategory::Gpu)
@@ -566,8 +558,11 @@ void EditorDockPanels::FeedTimeline(const bool shown, const float gpuMs) {
             frame.scopes.push_back(std::move(scope));
         }
     }
-    // Recorded always, repainted only on screen: a hidden Timeline otherwise redraws the whole UI every frame.
-    m_timeline->pushFrame(std::move(frame), shown);
+    // Keep every sample (also while hidden), but let the visible chart follow the existing
+    // profiler refresh cadence. Invalidating it for each sample rebuilds the entire PRISM shell,
+    // including on an otherwise idle level. Clicks, scrub and pause invalidate independently.
+    const bool refreshChart = shown && now - m_lastProfilerRefresh >= kProfilerRefresh;
+    m_timeline->pushFrame(std::move(frame), refreshChart);
 }
 
 void EditorDockPanels::Refresh(const bool consoleShown, const bool profilerShown, const float gpuMs) {

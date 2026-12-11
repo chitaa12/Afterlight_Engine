@@ -44,8 +44,8 @@ namespace {
 
 class TemporaryDataTableAsset final {
 public:
-    TemporaryDataTableAsset() : m_valid("ae_data_table_manager_valid.aetable"),
-                                   m_wrongKind("ae_data_table_manager_wrong_kind.aetable") {
+    TemporaryDataTableAsset() : m_valid("ae_data_table_manager_valid.asset"),
+                                   m_wrongKind("ae_data_table_manager_wrong_kind.asset") {
         static_cast<void>(std::filesystem::remove(m_valid));
         static_cast<void>(std::filesystem::remove(m_wrongKind));
     }

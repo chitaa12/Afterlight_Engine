@@ -135,6 +135,12 @@ public:
         step.playingClip = context.playingClip.value;
         step.playingTimeSeconds = context.playingTimeSeconds;
         step.playing = context.playing ? 1 : 0;
+        step.graphNodeId = context.node.id;
+        if (context.liveOwner != Scene::kInvalidEntity) {
+            step.ownerIndex = context.liveOwner.index;
+            step.ownerGeneration = context.liveOwner.generation;
+            step.isLive = 1;
+        }
         AeGraphPlayback out{};
         out.structSize = sizeof(out);
         if (m_binding->type.step(m_binding->type.user, m_handle, &view, &step, &out) == 0) {
@@ -228,6 +234,9 @@ public:
     [[nodiscard]] std::string_view TypeName() const noexcept override {
         return m_binding->name;
     }
+    [[nodiscard]] bool OfferedInPalette() const noexcept override {
+        return (m_binding->type.flags & AE_GRAPH_NODE_HIDE_FROM_PALETTE) == 0U;
+    }
     [[nodiscard]] std::string Validate(const Scene::AnimationGraphNode& node) const override {
         std::shared_lock callGuard(m_binding->calls);
         if (!m_binding->alive.load()) {
@@ -289,9 +298,23 @@ AeResult RegisterNodeType(const AeHost* host, const AeGraphNodeType* type) {
         return AE_ERR_INVALID_ARGUMENT;
     }
     auto binding = std::make_shared<Binding>();
-    std::memcpy(&binding->type, type, std::min<std::size_t>(type->structSize, sizeof(AeGraphNodeType)));
-    if (type->structSize < DescribeEnd()) binding->type.describe = nullptr;
-    if (type->structSize < offsetof(AeGraphNodeType, modifyPose) + sizeof(type->modifyPose)) binding->type.modifyPose = nullptr;
+    // Older plugins may only provide the original prefix. Read only complete advertised fields.
+    std::memcpy(&binding->type, type, kRequiredTypeSize);
+    if (type->structSize >= DescribeEnd()) {
+        binding->type.describe = type->describe;
+    }
+    constexpr auto flagsEnd = offsetof(AeGraphNodeType, flags) + sizeof(AeGraphNodeType::flags);
+    if (type->structSize >= flagsEnd) {
+        binding->type.flags = type->flags;
+    }
+    constexpr auto modifyPoseEnd = offsetof(AeGraphNodeType, modifyPose) + sizeof(AeGraphNodeType::modifyPose);
+    if (type->structSize >= modifyPoseEnd) {
+        binding->type.modifyPose = type->modifyPose;
+    } else if ((binding->type.flags & ~std::uint64_t{AE_GRAPH_NODE_HIDE_FROM_PALETTE}) != 0U) {
+        // The pre-merge experimental descriptor put a callback in the upstream flags slot.
+        // Refuse reserved flags in that old layout instead of registering an inert playback node.
+        return AE_ERR_INVALID_ARGUMENT;
+    }
     binding->name = type->typeName;
     // Whatever the plugin passed by pointer stays its own; the name is ours.
     binding->type.typeName = binding->name.c_str();
@@ -410,7 +433,7 @@ AeResult ParameterVector(const AeGraphStepContext* context, const char* name, fl
 }
 
 const AeGraphService kTable{
-    {static_cast<std::uint32_t>(sizeof(AeGraphService)), 2U},
+    {static_cast<std::uint32_t>(sizeof(AeGraphService)), AE_GRAPH_POSE_MODIFIER_VERSION},
     &RegisterNodeType,
     &SettingCount,
     &SettingName,

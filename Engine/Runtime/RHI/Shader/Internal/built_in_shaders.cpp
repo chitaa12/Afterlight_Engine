@@ -84,7 +84,7 @@ in vec2 vTexCoord;
 out vec4 FragColor;
 
 uniform sampler2D uSourceTexture;
-uniform sampler2D uSceneDepthTexture;
+uniform highp sampler2D uSceneDepthTexture;
 #if !defined(AE_TM_LEAN)
 // shadow maps (volumetric fog only)
 uniform sampler2D uShadowMapTextures[3];
@@ -5080,7 +5080,7 @@ out vec4 FragColor;
 // (either 7-tap separable along (uBilateralAxisX, uBilateralAxisY) or a 3x3 fallback) so half-res
 // AO noise smooths cleanly without bleeding across geometric silhouettes or onto the sky.
 uniform sampler2D uSourceTexture;
-uniform sampler2D uDepthTexture;
+uniform highp sampler2D uDepthTexture;
 uniform int uSsaoBlurEnabled;
 uniform float uBilateralAxisX;
 uniform float uBilateralAxisY;
@@ -5202,7 +5202,7 @@ void main() {
 in vec2 vTexCoord;
 out vec4 FragColor;
 
-uniform sampler2D uDepthTexture;
+uniform highp sampler2D uDepthTexture;
 uniform mat4 uInverseProjection;
 uniform mat4 uProjection;
 uniform int uOrthographic;
@@ -5521,7 +5521,7 @@ void main() {
 in vec2 vTexCoord;
 out vec4 FragColor;
 
-uniform sampler2D uDepthTexture;
+uniform highp sampler2D uDepthTexture;
 uniform mat4 uProjection;
 uniform mat4 uInverseProjection;
 uniform int uOrthographic;
@@ -5687,7 +5687,7 @@ in vec2 vTexCoord;
 out vec4 FragColor;
 
 uniform sampler2D uColorTexture;
-uniform sampler2D uDepthTexture;
+uniform highp sampler2D uDepthTexture;
 
 uniform mat4 uProjection;
 uniform mat4 uInverseProjection;
@@ -5987,7 +5987,7 @@ uniform float uCameraNear;
 uniform float uCameraFar;
 
 uniform sampler2D uSceneColorTexture;
-uniform sampler2D uSceneDepthTexture;
+uniform highp sampler2D uSceneDepthTexture;
 uniform float uDepthNdcScale;
 uniform float uDepthNdcBias;
 
@@ -6215,7 +6215,7 @@ uniform float uCameraFadeFar;
 uniform float uEmissive;
 
 #ifdef AE_VFX_TRANSLUCENT
-uniform sampler2D uSceneDepthTexture;
+uniform highp sampler2D uSceneDepthTexture;
 uniform mat4 uInverseProjection;
 uniform vec2 uInvViewportSize;
 uniform float uSoftDistance;
@@ -6560,7 +6560,7 @@ out vec4 FragColor;
 
 uniform sampler2D uCurrentColorTexture;
 uniform sampler2D uHistoryColorTexture;
-uniform sampler2D uDepthTexture;
+uniform highp sampler2D uDepthTexture;
 
 uniform mat4 uInverseViewProjection;
 uniform mat4 uPreviousViewProjection;
@@ -6745,7 +6745,7 @@ layout(std430, binding = 1) readonly buffer RtParamsBlock {
     vec4 uSkyColorAndWidthHeight;
 };
 
-layout(binding = 2) uniform sampler2D uDepthTexture;
+layout(binding = 2) uniform highp sampler2D uDepthTexture;
 layout(rgba16f, binding = 3) uniform writeonly image2D uRtOutputImage;
 
 bool IntersectBox(vec3 origin, vec3 invDir, RtSceneBoxNode box, float tMin, float tMax,
@@ -6819,7 +6819,7 @@ const std::string_view kHiZDownsampleSource = R"GLSLSRC(#version 430 core
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
-layout(binding = 0) uniform sampler2D uSourceDepthMip;
+layout(binding = 0) uniform highp sampler2D uSourceDepthMip;
 layout(r32f, binding = 1) uniform writeonly image2D uDestDepthMip;
 
 void main() {
@@ -6877,7 +6877,7 @@ in vec2 vTexCoord;
 layout(location = 0) out vec4 FragNormalRoughness;
 layout(location = 1) out vec4 FragVelocity;
 
-uniform sampler2D uDepthTexture;
+uniform highp sampler2D uDepthTexture;
 uniform mat4 uInverseViewProjection;
 uniform mat4 uPreviousViewProjection;
 uniform mat4 uInverseProjection;
@@ -6989,7 +6989,7 @@ const std::string_view kSsrComputeSource = R"GLSLSRC(#version 430 core
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(binding = 0) uniform sampler2D uColorTexture;
-layout(binding = 1) uniform sampler2D uDepthTexture;
+layout(binding = 1) uniform highp sampler2D uDepthTexture;
 layout(binding = 2) uniform sampler2D uNormalRoughnessTexture;
 layout(rgba16f, binding = 3) uniform writeonly image2D uDestSsr;
 

@@ -27,6 +27,7 @@ extern "C" {
 
 #define AE_SERVICE_GRAPH "ae.graph.v1"
 #define AE_CAPABILITY_RUNTIME_GRAPH "ae.runtime.graph"
+#define AE_GRAPH_POSE_MODIFIER_VERSION 3u
 
 /* What a node holds: its settings. Valid for the call it is passed to. */
 typedef struct AeGraphNodeView AeGraphNodeView;
@@ -44,6 +45,12 @@ typedef struct AeGraphStep {
     uint64_t playingClip;
     double playingTimeSeconds;
     int32_t playing;
+    /* Optional suffix, covered by structSize. A node ID is local to its actual owner, not a display name.
+     * Edit/preview evaluation has isLive=0 and no owner, even when it uses a copy of the same graph. */
+    uint32_t graphNodeId;
+    uint32_t ownerIndex;
+    uint32_t ownerGeneration;
+    int32_t isLive;
 } AeGraphStep;
 
 /* What a type asks the node to play. */
@@ -70,6 +77,9 @@ typedef struct AeGraphPose {
     AeBoneTransform* local;
 } AeGraphPose;
 
+/* A saved node of this type still loads, edits and steps, but cannot be added from the new-node palette. */
+#define AE_GRAPH_NODE_HIDE_FROM_PALETTE 1u
+
 typedef struct AeGraphNodeType {
     uint32_t structSize;
     /* What nodes call it ("vendor.name"). */
@@ -94,6 +104,8 @@ typedef struct AeGraphNodeType {
      * kind is "number", "bool", "text", "bone" or "choice". The numbers are plain decimals (empty: the default). A text holds
      * no tab and no line break. May be NULL; read only when `structSize` covers it. */
     uint32_t (*describe)(void* user, const AeGraphNodeView* node, char* buffer, uint32_t capacity);
+    /* Optional: flags are read only when covered by structSize. Unassigned bits must be zero. */
+    uint64_t flags;
     /* Optional extension, read only when structSize covers it. Non-NULL means a single-input
      * pose modifier, not a playback source. No pointer may be retained after the call. */
     AeResult (*modifyPose)(void* user, void* instance, const AeGraphStepContext* context,

@@ -179,15 +179,25 @@ std::optional<HumanoidReference> BuildHumanoidReference(const RetargetSkeleton& 
     for (std::size_t index = 0U; index < count; ++index) {
         const std::string key = MakeBoneKey(folded.bones[index].name);
         keys[index] = SplitBoneKey(key);
-        const std::string name = MakeHumanoidBoneName(key);
+        HumanoidBoneInfo info;
+        info.key = key;
+        info.kind = KindOfKey(keys[index]);
+        AfterlightBoneRole role = AfterlightBoneRole::Normal;
+        switch (info.kind) {
+            case HumanoidBoneKind::IK: role = AfterlightBoneRole::IK; break;
+            case HumanoidBoneKind::Socket: role = AfterlightBoneRole::Socket; break;
+            case HumanoidBoneKind::Twist:
+            case HumanoidBoneKind::Corrective: role = AfterlightBoneRole::Helper; break;
+            case HumanoidBoneKind::Root:
+            case HumanoidBoneKind::Body:
+            case HumanoidBoneKind::Finger: role = AfterlightBoneRole::Normal; break;
+        }
+        const std::string name = MakeAfterlightBoneName(key, role);
         if (!names.insert(name).second || !byKey.emplace(key, static_cast<std::int32_t>(index)).second) {
             SetError(error, "two bones read as the same bone: " + name);
             return std::nullopt;
         }
         reference.skeleton.bones[index].name = name;
-        HumanoidBoneInfo info;
-        info.key = key;
-        info.kind = KindOfKey(keys[index]);
         reference.info.push_back(std::move(info));
     }
     const auto find = [&byKey](const std::string& key) {

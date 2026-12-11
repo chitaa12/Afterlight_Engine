@@ -22,7 +22,7 @@ bool Script::HasScriptPath(const ScriptComponent& script) noexcept {
 }
 
 bool Script::IsBlueprintPath(const std::string_view scriptAssetPath) noexcept {
-    return scriptAssetPath.ends_with(".aebp") || scriptAssetPath.ends_with(".aewbp");
+    return scriptAssetPath.ends_with(".acpp") || scriptAssetPath.ends_with(".aebp") || scriptAssetPath.ends_with(".aewbp");
 }
 
 bool Script::IsRunnableBlueprint(const ScriptComponent& script) noexcept {

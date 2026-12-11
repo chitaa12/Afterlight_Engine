@@ -87,7 +87,7 @@ TEST(MotionMontageAssetTest, CurvesAreLinearAndClamped) {
 }
 
 TEST(MotionMontageAssetTest, SaveThenLoadRoundTrips) {
-    const std::filesystem::path path = "ae_motion_montage_round_trip.aemontage";
+    const std::filesystem::path path = "ae_motion_montage_round_trip.acast";
     std::filesystem::remove(path);
     MotionMontageAsset montage = MakeAttack();
     static_cast<void>(AddMontageSection(montage, "Attack", 1.0));
@@ -149,7 +149,7 @@ TEST(MotionMontageAssetTest, NotifyColoursAndTrackNamesRoundTrip) {
     AddMontageNotify(montage, "hit", 0.5, 0U);
     montage.notifies.front().colour = 0xE05A5AU;
     SetMontageNotifyTrackName(montage, 0U, "Combat");
-    const std::filesystem::path path = std::filesystem::temp_directory_path() / "ae_montage_colour_test.aemontage";
+    const std::filesystem::path path = std::filesystem::temp_directory_path() / "ae_montage_colour_test.acast";
     ASSERT_TRUE(SaveMotionMontageAsset(montage, path));
     MotionMontageAsset read;
     ASSERT_TRUE(LoadMotionMontageAsset(path, read));
@@ -173,7 +173,7 @@ namespace {
 [[nodiscard]] MontageNotifyAction MakeEffectAction() {
     MontageNotifyAction action;
     action.kind = MontageNotifyKind::Vfx;
-    action.asset = "Effects/Slash.aefx";
+    action.asset = "Effects/Slash.asset";
     action.bone = "hand_r";
     action.offset = Math::Vector3{0.0F, 0.1F, 0.25F};
     action.rotationDegrees = Math::Vector3{0.0F, 90.0F, 0.0F};
@@ -184,7 +184,7 @@ namespace {
 } // namespace
 
 TEST(MotionMontageAssetTest, TypedNotifiesRoundTripAndTheDefaultsStayOutOfTheFile) {
-    const std::filesystem::path path = "ae_motion_montage_typed_notifies.aemontage";
+    const std::filesystem::path path = "ae_motion_montage_typed_notifies.acast";
     std::filesystem::remove(path);
     MotionMontageAsset montage = MakeAttack();
     const std::size_t slash = AddMontageNotify(montage, "slash", 0.2, 0U);
@@ -228,7 +228,7 @@ TEST(MotionMontageAssetTest, TypedNotifiesRoundTripAndTheDefaultsStayOutOfTheFil
 }
 
 TEST(MotionMontageAssetTest, NotifiesWithoutAKindLoadAsEventsAndAnUnknownKindFailsTheLoad) {
-    const std::filesystem::path path = "ae_motion_montage_kinds.aemontage";
+    const std::filesystem::path path = "ae_motion_montage_kinds.acast";
     std::filesystem::remove(path);
     ASSERT_TRUE(WriteMontageFile(path, "[{\"name\":\"hit\",\"time\":0.5,\"track\":0}]",
                                  "[{\"name\":\"window\",\"begin\":0.1,\"end\":0.3,\"track\":0}]"));
@@ -250,7 +250,7 @@ TEST(MotionMontageAssetTest, NotifiesWithoutAKindLoadAsEventsAndAnUnknownKindFai
 }
 
 TEST(MotionMontageAssetTest, ActionsAreCheckedWhenSavedAndWhenLoaded) {
-    const std::filesystem::path path = "ae_motion_montage_bad_actions.aemontage";
+    const std::filesystem::path path = "ae_motion_montage_bad_actions.acast";
     std::filesystem::remove(path);
     EXPECT_TRUE(IsMontageNotifyActionValid(MontageNotifyAction{}));
     EXPECT_TRUE(IsMontageNotifyActionValid(MakeEffectAction()));
@@ -260,9 +260,9 @@ TEST(MotionMontageAssetTest, ActionsAreCheckedWhenSavedAndWhenLoaded) {
     EXPECT_FALSE(IsMontageNotifyActionValid(action)) << "an effect names its file";
     action = MakeEffectAction();
     action.asset = "Effects/Slash.png";
-    EXPECT_FALSE(IsMontageNotifyActionValid(action)) << "and it is a .aefx";
+    EXPECT_FALSE(IsMontageNotifyActionValid(action)) << "and it is a .asset";
     action = MakeEffectAction();
-    action.asset = std::string(kMaximumMontageAssetPathBytes + 1U, 'a') + ".aefx";
+    action.asset = std::string(kMaximumMontageAssetPathBytes + 1U, 'a') + ".asset";
     EXPECT_FALSE(IsMontageNotifyActionValid(action));
     action = MakeEffectAction();
     action.offset.x = std::nanf("");

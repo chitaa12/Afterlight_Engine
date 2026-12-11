@@ -116,7 +116,7 @@ TEST(BlueprintPluginsTest, DiscoverManifestFilesFromDirectory) {
     manifest.author = "AfterlightEngine";
     manifest.providedNodeKeys = {"plugin_discovered_node"};
 
-    const std::filesystem::path manifestFile = scratchDir / "sample.aebpplugin";
+    const std::filesystem::path manifestFile = scratchDir / "sample.plugin";
     {
         std::ofstream out(manifestFile);
         out << Plugins::SerializeBlueprintPluginManifestJson(manifest);

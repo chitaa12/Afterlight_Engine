@@ -11,7 +11,7 @@ namespace AE::Asset {
 
 inline constexpr std::size_t kMaximumAudioAssetSamples = 1U << 24U;
 
-/// Schema version of the `.aeaudio` payload that follows the universal envelope header. Exposed
+/// Schema version of the `.asset` payload that follows the universal envelope header. Exposed
 /// because a streaming reader parses the same header from disk without going through the
 /// whole-file loader, and the version it accepts must be the version that loader writes.
 inline constexpr std::uint32_t kAudioAssetPayloadVersion = 1U;
@@ -25,7 +25,7 @@ struct AudioAsset final {
     std::vector<float> samples;
 };
 
-/// Loads a `.aeaudio` envelope as a validated AudioAsset, publishing output only after all
+/// Loads a `.asset` envelope as a validated AudioAsset, publishing output only after all
 /// metadata, sample-count, finite-value, and payload checks succeed.
 [[nodiscard]] bool LoadAudioAsset(const std::filesystem::path& path, AudioAsset& outAudio);
 

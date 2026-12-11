@@ -299,11 +299,8 @@ def stage_files(bin_dir: Path, target: str, stems: tuple[str, ...], directories:
 
 
 def plugin_manifests(root: Path) -> list[Path]:
-    """Returns preferred .uplugin descriptors and legacy plugin.json files without double-reading a folder."""
-    descriptors = sorted(root.rglob("*.uplugin"))
-    folders_with_descriptors = {path.parent for path in descriptors}
-    legacy = [path for path in sorted(root.rglob("plugin.json")) if path.parent not in folders_with_descriptors]
-    return descriptors + legacy
+    """Returns canonical plugin descriptors."""
+    return sorted(root.rglob("*.plugin"))
 
 
 def stage_plugins(bin_dir: Path, stage: Path, android_abi: str | None = None) -> None:

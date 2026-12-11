@@ -320,12 +320,12 @@ void EditorAnimGraphPanel::SetAxisValue(const Node& node, const bool y, const fl
     if (graph != nullptr && !binding.parameter.empty()) {
         for (std::size_t i = 0U; i < graph->parameters.size(); ++i) {
             if (graph->parameters[i].name == binding.parameter) {
-                LiveParameter(i, value, binding.component);
+                LiveParameter(i, value, binding.component, LivePlayback::KeepPlaying);
                 return;
             }
         }
     }
-    LiveNode(node.id, [value, y](Node& n) { (y ? n.valueY : n.value) = value; });
+    LiveNode(node.id, [value, y](Node& n) { (y ? n.valueY : n.value) = value; }, LivePlayback::KeepPlaying);
 }
 
 prism::Ref<prism::NumberField> EditorAnimGraphPanel::AxisField(const Node& node, const bool y, const bool side) {

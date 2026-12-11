@@ -70,6 +70,8 @@ std::vector<SearchField> Build() {
         Parameter("history.position", "History position", "The Vector3 graph parameter with the character's world position: its path is recorded and read back."),
         Parameter("history.heading", "History heading", "The number graph parameter with the character's yaw in radians."),
         Number("history.seconds", "History length", "How much of the past is kept (seconds).", 0.1, static_cast<double>(kMaximumHistorySeconds), 0.1, static_cast<double>(kDefaultHistorySeconds)),
+        // Traversal is an optional capability of the single Pose Search node, not a second node type.
+        SearchField{"traversal.only", "Traversal only", "When enabled, only poses selected by the configured traversal rules are eligible. Leave off for ordinary locomotion search.", SearchFieldKind::Switch, 0.0, 1.0, 1.0, 0.0},
         // Traversal.
         SearchField{"traversal.rules", "Traversal rules", "A set of traversal rules (an .aetraversal asset): the search is limited to the clips that serve the rule the surroundings fit. Needs the probe position.",
                     SearchFieldKind::TraversalRules},

@@ -175,7 +175,7 @@ std::vector<BlueprintPluginManifest> BlueprintPluginManager::DiscoverManifests(
         if (ec || !entry.is_regular_file()) {
             continue;
         }
-        if (entry.path().extension() != ".aebpplugin") {
+        if (entry.path().extension() != ".plugin") {
             continue;
         }
         std::ifstream in(entry.path());

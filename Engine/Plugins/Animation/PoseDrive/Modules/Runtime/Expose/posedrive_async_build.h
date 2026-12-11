@@ -7,6 +7,7 @@
 
 #include <condition_variable>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -56,7 +57,8 @@ public:
     [[nodiscard]] static std::shared_ptr<DatabaseBuildJob> StartBuild(PoseSchema schema,
                                                                        std::vector<AsyncClip> clips,
                                                                        BuildOptions options,
-                                                                       std::optional<MirrorTable> mirror = std::nullopt);
+                                                                       std::optional<MirrorTable> mirror = std::nullopt,
+                                                                       std::filesystem::path currentOutput = {});
     /// Queues an update of `existing` (see `UpdatePoseDatabase`); the job keeps `existing` alive.
     [[nodiscard]] static std::shared_ptr<DatabaseBuildJob> StartUpdate(
                                                                         std::shared_ptr<const PoseDatabase> existing,
@@ -72,7 +74,7 @@ public:
     void Wait();
     /// Once finished: moves the database and the result out. False while the job is still running, or when they
     /// were taken already. A failed or cancelled job gives its result and an unloaded database.
-    [[nodiscard]] bool Take(BuildResult& outResult, PoseDatabase& outDatabase);
+    [[nodiscard]] bool Take(BuildResult& outResult, PoseDatabase& outDatabase, bool* upToDate = nullptr);
 
     /// Blocks until no job is running any more. A plugin calls this before it unloads: a job's thread runs the plugin's
     /// code.
@@ -82,7 +84,7 @@ private:
     DatabaseBuildJob() = default;
     static void Launch(const std::shared_ptr<DatabaseBuildJob>& job);
     void Run();
-    void Finish(BuildResult result, PoseDatabase database);
+    void Finish(BuildResult result, PoseDatabase database, bool upToDate = false);
 
     mutable std::mutex m_mutex;
     std::condition_variable m_finished;
@@ -90,6 +92,7 @@ private:
     BuildResult m_result;
     PoseDatabase m_database;
     bool m_taken = false;
+    bool m_upToDate = false;
 
     BuildControl m_control;
     BuildOptions m_options;
@@ -98,6 +101,7 @@ private:
     std::vector<AsyncClip> m_clips;
     std::shared_ptr<const PoseDatabase> m_existing;
     std::vector<std::string> m_remove;
+    std::filesystem::path m_currentOutput;
     bool m_isUpdate = false;
 };
 

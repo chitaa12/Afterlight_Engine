@@ -960,6 +960,12 @@ std::optional<Editor::AssetTableTypeFocus> EditorBridge::ParseAssetTableFocus(
     if (focus == "otherFiles") {
         return Focus::OtherFiles;
     }
+    if (focus == "animation") {
+        return Focus::Animation;
+    }
+    if (focus == "animationLibrary") {
+        return Focus::AnimationLibrary;
+    }
     return std::nullopt;
 }
 

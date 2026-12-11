@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Westward Studio. All Rights Reserved.
-// The Motion Montage Editor's document: an open `.amnt`, its undo, and its preview - the character
+// The Motion Montage Editor's document: an open `.acast`, its undo, and its preview - the character
 // the montage is previewed on, in a scene of its own beside the level (and an open entity), posed
 // at the playhead every frame. The PRISM window (shell/montage/editor_montage_editor) draws it.
 #include "editor.h"

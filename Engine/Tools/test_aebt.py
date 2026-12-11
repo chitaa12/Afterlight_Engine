@@ -13,8 +13,10 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "AEBT"))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "android"))
 
 import aebt  # noqa: E402
+import build_apk  # noqa: E402
 
 
 class BuildCacheTest(unittest.TestCase):
@@ -60,35 +62,77 @@ class ShipPluginsTest(unittest.TestCase):
             plugin = root / "Engine" / "Plugins" / "Animation" / "Thing"
             (plugin / "Config").mkdir(parents=True)
             (plugin / "Source").mkdir()
-            (plugin / "plugin.json").write_text("{}")
+            (plugin / "plugin.plugin").write_text("{}")
             (plugin / "Config" / "thing.json").write_text("{}")
             (plugin / "Source" / "code.cpp").write_text("")
             fixture = root / "Engine" / "Plugins" / "Tests" / "Fixtures" / "Bad"
             fixture.mkdir(parents=True)
-            (fixture / "plugin.json").write_text("{}")
+            (fixture / "plugin.plugin").write_text("{}")
             builder = aebt.EngineBuilder.__new__(aebt.EngineBuilder)
             builder.repo_root = root
             binary = root / "bin"
             builder.ship_plugins(binary)
-            self.assertTrue((binary / "Plugins" / "Thing" / "plugin.json").is_file())
+            self.assertTrue((binary / "Plugins" / "Thing" / "plugin.plugin").is_file())
             self.assertTrue((binary / "Plugins" / "Thing" / "Config" / "thing.json").is_file())
             self.assertFalse((binary / "Plugins" / "Thing" / "Source").exists(), "sources are not shipped")
             self.assertFalse((binary / "Plugins" / "Bad").exists(), "test fixtures are not shipped")
 
 
-    def test_uplugin_descriptor_is_shipped(self) -> None:
+    def test_plugin_descriptor_is_shipped(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
             plugin = root / "Engine" / "Plugins" / "Animation" / "PoseDrive"
             plugin.mkdir(parents=True)
-            (plugin / "PoseDrive.uplugin").write_text('{"id":"ae.posedrive"}')
+            (plugin / "PoseDrive.plugin").write_text('{"id":"ae.posedrive"}')
             builder = aebt.EngineBuilder.__new__(aebt.EngineBuilder)
             builder.repo_root = root
             binary = root / "bin"
             builder.ship_plugins(binary)
-            shipped = binary / "Plugins" / "PoseDrive" / "PoseDrive.uplugin"
+            shipped = binary / "Plugins" / "PoseDrive" / "PoseDrive.plugin"
             self.assertTrue(shipped.is_file())
-            self.assertFalse((shipped.parent / "plugin.json").exists())
+            self.assertFalse((shipped.parent / "plugin.plugin").exists())
+
+
+class AndroidPluginStagingTest(unittest.TestCase):
+    @staticmethod
+    def _write_plugin(root: Path, machine: int = 183) -> Path:
+        plugin = root / "Plugins" / "PoseDrive"
+        plugin.mkdir(parents=True)
+        (plugin / "PoseDrive.plugin").write_text(
+            '{"id":"ae.posedrive","libraries":{"android":"libPoseDriveLibrary.so"}}',
+            encoding="utf-8",
+        )
+        header = bytearray(20)
+        header[:4] = b"\x7fELF"
+        header[4] = 2
+        header[5] = 1
+        header[18:20] = machine.to_bytes(2, "little")
+        (plugin / "libPoseDriveLibrary.so").write_bytes(header)
+        return plugin
+
+    def test_stages_plugin_manifest_and_abi_matched_library(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            self._write_plugin(root)
+            assets = root / "assets"
+            assets.mkdir()
+            names = build_apk.stage_plugins(root, assets, "arm64-v8a")
+            self.assertEqual(names, ["PoseDrive/PoseDrive.plugin", "PoseDrive/libPoseDriveLibrary.so"])
+            self.assertTrue((assets / "Plugins" / names[0]).is_file())
+            self.assertTrue((assets / "Plugins" / names[1]).is_file())
+            self.assertEqual(
+                (assets / "plugins-files.txt").read_text(encoding="utf-8"),
+                "\n".join(names) + "\n",
+            )
+
+    def test_rejects_plugin_library_for_another_android_abi(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            self._write_plugin(root, machine=62)
+            assets = root / "assets"
+            assets.mkdir()
+            with self.assertRaisesRegex(RuntimeError, "does not match arm64-v8a"):
+                build_apk.stage_plugins(root, assets, "arm64-v8a")
 
 
 class PluginModuleTargetTest(unittest.TestCase):
@@ -98,23 +142,33 @@ class PluginModuleTargetTest(unittest.TestCase):
         toolchain = SimpleNamespace(is_android=True)
         self.assertTrue(aebt.should_build_plugin_modules(target, toolchain))
 
-    def test_android_runtime_program_does_not_become_a_plugin_editor_target(self) -> None:
+    def test_android_runtime_and_editor_programs_build_plugins(self) -> None:
         from types import SimpleNamespace
-        target = SimpleNamespace(name="AEAndroid", target_type="Program")
         toolchain = SimpleNamespace(is_android=True)
-        self.assertFalse(aebt.should_build_plugin_modules(target, toolchain))
+        for name in ("AEAndroid", "AEditorAndroid"):
+            self.assertTrue(aebt.should_build_plugin_modules(
+                SimpleNamespace(name=name, target_type="Program"), toolchain
+            ))
 
-    def test_existing_desktop_editor_and_test_targets_still_build_plugins(self) -> None:
+    def test_desktop_game_editor_and_test_targets_build_plugins(self) -> None:
         from types import SimpleNamespace
         toolchain = SimpleNamespace(is_android=False)
-        for kind in ("Editor", "Test"):
+        for kind in ("Game", "Editor", "Test"):
             self.assertTrue(aebt.should_build_plugin_modules(
                 SimpleNamespace(name="Desktop", target_type=kind), toolchain
             ))
 
+    def test_unrelated_program_targets_do_not_build_plugins(self) -> None:
+        from types import SimpleNamespace
+        for is_android in (False, True):
+            self.assertFalse(aebt.should_build_plugin_modules(
+                SimpleNamespace(name="AEPack", target_type="Program"),
+                SimpleNamespace(is_android=is_android),
+            ))
+
 
 class NestedPluginModuleTest(unittest.TestCase):
-    """A folder with a plugin.json is a plugin root: the module that contains it must not swallow it."""
+    """A folder with a a .plugin descriptor is a plugin root: the module that contains it must not swallow it."""
 
     BUILD_CS = (
         "using AEBuildTool;\n"
@@ -139,7 +193,7 @@ class NestedPluginModuleTest(unittest.TestCase):
         self._write(parent / "Expose" / "parent.h")
         plugin = parent / "Category" / "Plug"
         if with_marker:
-            self._write(plugin / "plugin.json", "{}")
+            self._write(plugin / "plugin.plugin", "{}")
         child = plugin / "Modules" / "Runtime"
         self._write(child / "Child.Build.cs", self.BUILD_CS.format(name="Child"))
         self._write(child / "Internal" / "child.cpp")

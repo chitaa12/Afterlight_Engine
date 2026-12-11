@@ -457,7 +457,7 @@ void Editor::BeginEditorPlayBootSplash() {
                 std::transform(extension.begin(), extension.end(), extension.begin(),
                                [](const unsigned char character) { return static_cast<char>(std::tolower(character)); });
                 bool imageRead = false;
-                if (extension == ".aetex" || extension == ".atex") {
+                if (Asset::ExpectedAssetKindForPath(canonicalImage) == Asset::AssetKind::Texture) {
                     imageRead = Asset::LoadTextureAsset(canonicalImage, importedTexture);
                     if (imageRead) {
                         width = importedTexture.width;
@@ -869,7 +869,7 @@ std::optional<std::filesystem::path> Editor::CreateContentCatalogueItem(
     }
     if (item->action == ContentCatalogueAction::MaterialAsset) {
         const std::string_view stem = item->fileStem.empty() ? item->label : item->fileStem;
-        const std::filesystem::path path = MakeUniqueContentPath(directory, stem, ".amat");
+        const std::filesystem::path path = MakeUniqueContentPath(directory, stem, ".astd");
         Asset::MaterialAsset mat{};
         mat.kind = Asset::MaterialKind::Standard;
         if (!Asset::SaveMaterialAsset(mat, path)) {
@@ -900,7 +900,7 @@ std::optional<std::filesystem::path> Editor::CreateContentCatalogueItem(
     }
     if (item->action == ContentCatalogueAction::SceneAsset) {
         const std::string_view stem = item->fileStem.empty() ? item->label : item->fileStem;
-        const std::filesystem::path path = MakeUniqueContentPath(directory, stem, ".ascn");
+        const std::filesystem::path path = MakeUniqueContentPath(directory, stem, ".asset");
         Scene::IEntityManager& entityManager = m_services->GetEntityManager();
         Scene::ISceneGraph& sceneGraph = m_services->GetSceneGraph();
         const Scene::Entity root = CreateObjectDefinitionEntityInternal(
@@ -924,7 +924,7 @@ std::optional<std::filesystem::path> Editor::CreateContentCatalogueItem(
 
     if (item->action == ContentCatalogueAction::MontageAsset) {
         const std::string_view stem = item->fileStem.empty() ? item->label : item->fileStem;
-        const std::filesystem::path path = MakeUniqueContentPath(directory, stem, ".amnt");
+        const std::filesystem::path path = MakeUniqueContentPath(directory, stem, ".acast");
         if (!Asset::SaveMotionMontageAsset(Asset::MotionMontageAsset{}, path)) {
             return std::nullopt;
         }
@@ -934,7 +934,7 @@ std::optional<std::filesystem::path> Editor::CreateContentCatalogueItem(
 
     if (item->action == ContentCatalogueAction::MontageLibraryAsset) {
         const std::string_view stem = item->fileStem.empty() ? item->label : item->fileStem;
-        const std::filesystem::path path = MakeUniqueContentPath(directory, stem, ".aemontagelib");
+        const std::filesystem::path path = MakeUniqueContentPath(directory, stem, ".acast");
         Asset::MontageLibraryAsset library;
         library.libraryId = path.stem().generic_string().empty() ? std::string{"montages"} : path.stem().generic_string();
         if (!Asset::SaveMontageLibraryAsset(library, path)) {
@@ -946,7 +946,7 @@ std::optional<std::filesystem::path> Editor::CreateContentCatalogueItem(
 
     if (item->action == ContentCatalogueAction::LibraryAsset) {
         const std::string_view stem = item->fileStem.empty() ? item->label : item->fileStem;
-        const std::filesystem::path path = MakeUniqueContentPath(directory, stem, ".aanl");
+        const std::filesystem::path path = MakeUniqueContentPath(directory, stem, ".asset");
         Asset::AnimationLibraryAsset library;
         library.libraryId = path.stem().generic_string();
         if (library.libraryId.empty()) {
@@ -955,6 +955,9 @@ std::optional<std::filesystem::path> Editor::CreateContentCatalogueItem(
         if (!Asset::SaveAnimationLibraryAsset(library, path)) {
             return std::nullopt;
         }
+        Asset::IAssetDatabase& database = m_services->GetAssetDatabase();
+        static_cast<void>(database.Register(path));
+        static_cast<void>(database.Save());
         return path;
     }
 
@@ -965,7 +968,7 @@ std::optional<std::filesystem::path> Editor::CreateContentCatalogueItem(
     // The tree is built in the live entity manager, saved, and destroyed again in this call: it is
     // never a document object, never selected and never in the undo history.
     const std::string_view stem = item->fileStem.empty() ? item->label : item->fileStem;
-    const std::filesystem::path path = MakeUniqueContentPath(directory, stem, ".aent");
+    const std::filesystem::path path = MakeUniqueContentPath(directory, stem, Asset::kEntityAssetExtension);
     Scene::IEntityManager& entityManager = m_services->GetEntityManager();
     Scene::ISceneGraph& sceneGraph = m_services->GetSceneGraph();
     std::vector<Scene::Entity> built;
@@ -1023,7 +1026,7 @@ std::optional<std::filesystem::path> Editor::CreateWidgetBlueprintAsset(const st
     }
     std::error_code error;
     std::filesystem::create_directories(directory, error);
-    const std::filesystem::path path = MakeUniqueContentPath(directory, stem, ".awbp");
+    const std::filesystem::path path = MakeUniqueContentPath(directory, stem, ".acpp");
     // The script slot names the file as the engine reads it: relative to the project root.
     std::string projectPath;
     if (const std::filesystem::path probe = m_services->GetFileSystem().ResolveRealPath("ae_root_probe"); !probe.empty()) {
@@ -1125,9 +1128,6 @@ std::optional<std::filesystem::path> Editor::CreateWidgetBlueprintAsset(const st
 }
 
 Scene::Entity Editor::PlaceEntityAsset(const std::filesystem::path& path, Scene::Entity parent) {
-    std::string extension = path.extension().string();
-    std::transform(extension.begin(), extension.end(), extension.begin(),
-                   [](const unsigned char character) { return static_cast<char>(std::tolower(character)); });
     std::error_code error;
     const std::string fileName = path.filename().string();
     if (!IsAuthoringCommandAllowed()) {
@@ -1135,7 +1135,7 @@ Scene::Entity Editor::PlaceEntityAsset(const std::filesystem::path& path, Scene:
         m_contentStatusMessage = "Stop Play before placing " + fileName + ".";
         return Scene::kInvalidEntity;
     }
-    if ((extension != ".aentity" && extension != ".aeprefab" && extension != ".aent" && extension != ".apfb") || !std::filesystem::is_regular_file(path, error)) {
+    if (!std::filesystem::is_regular_file(path, error) || !Asset::IsEntityAssetPath(path)) {
         m_nextPlacementPoint.reset();
         m_contentStatusMessage = fileName + " is not an entity asset on disk.";
         return Scene::kInvalidEntity;
@@ -1329,7 +1329,7 @@ bool Editor::LoadScene() {
     if (sceneRoot != Scene::kInvalidEntity) {
         Scene::ISceneGraph& sceneGraph = m_services->GetSceneGraph();
 
-        // Strip any marker other than the one root this document keeps. A .aescene is plain JSON
+        // Strip any marker other than the one root this document keeps. A .asset is plain JSON
         // on disk, so a file can arrive carrying two of them - a badly resolved merge, a
         // hand-edit, a future tool - and the loop below would then reparent the second one UNDER
         // the first, leaving a root inside a root. That is not cosmetic: the editor refuses to
@@ -1370,7 +1370,8 @@ bool Editor::LoadScene() {
 
 bool Editor::OpenSceneAsset(const std::filesystem::path& path) {
     std::error_code error;
-    if (!IsAuthoringCommandAllowed() || path.empty() || (path.extension() != ".aescene" && path.extension() != ".ascn") ||
+    if (!IsAuthoringCommandAllowed() || path.empty() ||
+        Asset::ExpectedAssetKindForPath(path) != Asset::AssetKind::Scene ||
         !std::filesystem::is_regular_file(path, error)) {
         return false;
     }

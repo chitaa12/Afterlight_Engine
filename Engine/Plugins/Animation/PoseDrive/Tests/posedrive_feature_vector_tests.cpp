@@ -67,9 +67,37 @@ TEST(PoseDriveFeatureVectorTest, TheRigNamesTheJointsAndSaysWhichIsMissing) {
     ASSERT_TRUE(CompilePoseSchema(other, compiledOther).IsValid());
     EXPECT_FALSE(ResolveRig(clip, other, compiledOther, rig, problem));
     EXPECT_NE(problem.find("Tail"), std::string::npos);
-    other.rootJoint = "Pelvis";
+    other.rootJoint = "MissingRoot";
     EXPECT_FALSE(ResolveRig(clip, other, compiledOther, rig, problem));
-    EXPECT_NE(problem.find("Pelvis"), std::string::npos);
+    EXPECT_NE(problem.find("MissingRoot"), std::string::npos);
+}
+
+TEST(PoseDriveFeatureVectorTest, ExplicitBoneWinsAndAmbiguousOrMissingSlotIsNeverGuessed) {
+    const auto schema = Schema(ChannelKind::JointPosition);
+    CompiledSchema compiled;
+    ASSERT_TRUE(CompilePoseSchema(schema, compiled).IsValid());
+    auto clip = WalkClip();
+    clip.rest[0].bone = "Root"; // never a fallback for a missing pelvis
+    clip.rest[1].bone = "AE_Foot_LE";
+    clip.rest.push_back(Testing::RestBone{"AEH_Hips_CE", 0, {}, {}, {}});
+    ClipRig rig;
+    std::string problem;
+    EXPECT_FALSE(ResolveRig(clip, schema, compiled, rig, problem));
+    clip.rest.push_back(Testing::RestBone{"AE_Hips_CE", 0, {}, {}, {}});
+    ASSERT_TRUE(ResolveRig(clip, schema, compiled, rig, problem)) << problem;
+    EXPECT_EQ(rig.rootBone, 3U);
+    clip.rest.push_back(Testing::RestBone{"pelvis", 0, {}, {}, {}});
+    EXPECT_FALSE(ResolveRig(clip, schema, compiled, rig, problem));
+    EXPECT_NE(problem.find("AE_Hips_CE"), std::string::npos);
+    EXPECT_NE(problem.find("pelvis"), std::string::npos);
+    clip.rest.push_back(Testing::RestBone{"Hips", 0, {}, {}, {}});
+    ASSERT_TRUE(ResolveRig(clip, schema, compiled, rig, problem)) << problem;
+    EXPECT_EQ(rig.rootBone, 5U);
+    clip.rest[1].bone = "AE_Foot_RE"; // wrong side
+    clip.rest.push_back(Testing::RestBone{"AEI_Foot_LE", 0, {}, {}, {}});
+    clip.rest.push_back(Testing::RestBone{"AES_Foot_LE", 0, {}, {}, {}});
+    EXPECT_FALSE(ResolveRig(clip, schema, compiled, rig, problem));
+    EXPECT_NE(problem.find("LeftFoot"), std::string::npos);
 }
 
 TEST(PoseDriveFeatureVectorTest, SamplingGivesTheRootAndJointsAndOrientationsOnlyWhenAskedFor) {

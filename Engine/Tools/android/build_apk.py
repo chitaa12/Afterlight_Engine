@@ -114,6 +114,64 @@ def android_version_metadata(version: tuple[int, int, int, int], build_number: i
     return version_code, version_name
 
 
+def stage_plugins(bin_dir: Path, assets: Path, abi: str) -> list[str]:
+    """Stages Android plugin descriptors and ABI-matched libraries as extractable APK assets."""
+    source = bin_dir / "Plugins"
+    if not source.is_dir():
+        return []
+    destination = assets / "Plugins"
+    if destination.exists():
+        shutil.rmtree(destination)
+    destination.mkdir(parents=True)
+    names: list[str] = []
+    total = 0
+    for item in sorted(source.rglob("*")):
+        if item.is_symlink():
+            raise RuntimeError(f"Android plugin packages may not contain symlinks: {item}")
+        if item.is_dir():
+            continue
+        relative = item.relative_to(source)
+        if relative.is_absolute() or ".." in relative.parts:
+            raise RuntimeError(f"Unsafe Android plugin path: {relative}")
+        size = item.stat().st_size
+        total += size
+        if len(names) >= 2048 or size > MAX_COOKED_FILE_BYTES or total > MAX_COOKED_TOTAL_BYTES:
+            raise RuntimeError("Android plugin extraction budget exceeded")
+        if item.suffix == ".so":
+            with item.open("rb") as handle:
+                header = handle.read(20)
+            expected_machine = {"arm64-v8a": 183, "x86_64": 62}[abi]
+            if len(header) < 20 or header[:4] != b"\x7fELF" or header[5] != 1 or int.from_bytes(header[18:20], "little") != expected_machine:
+                raise RuntimeError(f"Android plugin library does not match {abi}: {item}")
+        target = destination / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(item, target)
+        names.append(relative.as_posix())
+    manifests = sorted(destination.rglob("*.plugin"))
+    for manifest in manifests:
+        try:
+            metadata = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise RuntimeError(f"Invalid Android plugin descriptor {manifest}: {error}") from error
+        libraries = metadata.get("libraries", {}) if isinstance(metadata, dict) else None
+        library_name = libraries.get("android") if isinstance(libraries, dict) else None
+        if library_name is None:
+            continue
+        if not isinstance(library_name, str) or not library_name or Path(library_name).name != library_name:
+            raise RuntimeError(f"Invalid Android library name in {manifest}")
+        library = manifest.parent / library_name
+        if not library.is_file() or library.suffix != ".so":
+            raise RuntimeError(f"Android plugin library declared by {manifest} is missing")
+        with library.open("rb") as handle:
+            header = handle.read(20)
+        expected_machine = {"arm64-v8a": 183, "x86_64": 62}[abi]
+        if len(header) < 20 or header[:4] != b"\x7fELF" or header[4] != 2 or header[5] != 1 or int.from_bytes(header[18:20], "little") != expected_machine:
+            raise RuntimeError(f"Android plugin library does not match {abi}: {library}")
+    if names:
+        (assets / "plugins-files.txt").write_text("\n".join(names) + "\n", encoding="utf-8")
+    return names
+
+
 def stage_cooked_project(manifest: Path, assets: Path, parser) -> list:
     """Copies a cooked project's runtime files under assets/project and writes the index."""
     source_root = manifest.parent
@@ -231,6 +289,8 @@ def main():
         else:
             shutil.copy2(path, assets / name)
     cooked = stage_cooked_project(args.cooked_project.resolve(), assets, parser) if args.cooked_project else []
+    plugin_bin = (REPO_ROOT / ".aebt" / "bin" / "Android" / args.abi / NATIVE_CONFIGURATION)
+    staged_plugins = stage_plugins(plugin_bin, assets, args.abi)
     if app.index_assets:
         names = sorted(f.relative_to(assets).as_posix() for f in assets.rglob("*") if f.is_file())
         (assets / ASSET_INDEX).write_text("\n".join(names) + "\n", encoding="utf-8")

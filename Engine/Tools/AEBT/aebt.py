@@ -228,19 +228,15 @@ class Toolchain:
                 f"-DANDROID_ABI={self.abi}", f"-DANDROID_PLATFORM=android-{ANDROID_MIN_API_LEVEL}"]
 
 
-# Prefer an Afterlight .uplugin descriptor; keep plugin.json as a legacy fallback.
-PLUGIN_LEGACY_MANIFEST = "plugin.json"
+# Native and Blueprint extension descriptors share the .plugin suffix.
 PLUGIN_MODULE_TYPES = ("Plugin", "PluginCore")
 PLUGIN_SHIPPED_ENTRIES = ("Config",)
 
 
 def plugin_manifest(folder: Path) -> Path | None:
-    """Returns the preferred descriptor in a plugin folder (.uplugin first, plugin.json second)."""
-    descriptors = sorted(folder.glob("*.uplugin"))
-    if descriptors:
-        return descriptors[0]
-    legacy = folder / PLUGIN_LEGACY_MANIFEST
-    return legacy if legacy.is_file() else None
+    """Returns the single canonical descriptor in a plugin folder."""
+    descriptors = sorted(folder.glob("*.plugin"))
+    return descriptors[0] if descriptors else None
 
 
 def is_plugin_root(folder: Path) -> bool:
@@ -262,10 +258,12 @@ def is_nested_plugin_path(path: Path, mod_dir: Path) -> bool:
 
 
 def should_build_plugin_modules(target, toolchain) -> bool:
-    """Whether this target emits standalone plugin libraries, including the Android in-process editor."""
-    return target.target_type in ("Editor", "Test") or (
-        toolchain.is_android and target.name == "AEditorAndroid"
-    )
+    """Whether this target ships plugin libraries for an editor, test host, or game runtime."""
+    if target.target_type in ("Editor", "Test", "Game"):
+        return True
+    # Android's runtime and in-process editor are Program targets because they are loaded by
+    # NativeActivity. They still host the same dynamic plugin system as desktop executables.
+    return toolchain.is_android and target.name in ("AEditorAndroid", "AEAndroid")
 
 
 class ModuleInfo:
@@ -831,7 +829,7 @@ class EngineBuilder:
         for folder in [module.directory, *module.directory.parents]:
             if is_plugin_root(folder):
                 return folder
-        raise RuntimeError(f"[AEBT] Plugin module {module.name} is not inside a plugin folder (no .uplugin or plugin.json).")
+        raise RuntimeError(f"[AEBT] Plugin module {module.name} is not inside a plugin folder (no .plugin).")
 
     def build_plugin_rust(self, module, toolchain, configuration):
         """Builds the module's own Rust crate as a static library and returns its path (None without a crate).

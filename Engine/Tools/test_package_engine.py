@@ -22,7 +22,7 @@ def make_build(root: Path) -> Path:
         (bin_dir / directory / "nested" / "file.txt").write_text("data")
     plugin = bin_dir / package_engine.PLUGINS_DIRECTORY / "PoseDrive"
     plugin.mkdir(parents=True)
-    (plugin / "plugin.json").write_text(json.dumps({
+    (plugin / "plugin.plugin").write_text(json.dumps({
         "id": "ae.posedrive", "version": "0.1.0",
         "libraries": {"linux": "libPoseDriveLibrary.so"}
     }))
@@ -53,7 +53,7 @@ class PackageEngineTest(unittest.TestCase):
             self.assertTrue(members["ae_editor"].mode & 0o111)
             self.assertFalse(members["prism_assets/nested/file.txt"].mode & 0o111)
             self.assertTrue(any(name.startswith("shaders/") for name in members))
-            self.assertIn("Plugins/PoseDrive/plugin.json", members)
+            self.assertIn("Plugins/PoseDrive/plugin.plugin", members)
             self.assertIn("Plugins/PoseDrive/libPoseDriveLibrary.so", members)
             self.assertNotIn("project_templates", {name.split("/")[0] for name in members})
             self.assertTrue(all(m.isfile() or m.isdir() for m in members.values()))
@@ -68,7 +68,7 @@ class PackageEngineTest(unittest.TestCase):
             (bin_dir / package_engine.ANDROID_EDITOR_LIBRARY).write_bytes(b"\x7fELF")
             plugin = bin_dir / package_engine.PLUGINS_DIRECTORY / "PoseDrive"
             plugin.mkdir(parents=True)
-            (plugin / "PoseDrive.uplugin").write_text(json.dumps({
+            (plugin / "PoseDrive.plugin").write_text(json.dumps({
                 "id": "ae.posedrive", "version": "0.1.0",
                 "libraries": {"android": "libPoseDriveLibrary.so"}
             }))
@@ -88,7 +88,7 @@ class PackageEngineTest(unittest.TestCase):
             self.assertIn("ae_editor", members)
             self.assertEqual(members["ae_editor"].mode, package_engine.ANDROID_LIBRARY_MODE)
             self.assertIn("prism_assets/file.txt", members)
-            self.assertIn("Plugins/PoseDrive/PoseDrive.uplugin", members)
+            self.assertIn("Plugins/PoseDrive/PoseDrive.plugin", members)
             self.assertIn("Plugins/PoseDrive/libPoseDriveLibrary.so", members)
             self.assertEqual(members["Plugins/PoseDrive/libPoseDriveLibrary.so"].mode,
                              package_engine.ANDROID_LIBRARY_MODE)
@@ -109,7 +109,7 @@ class PackageEngineTest(unittest.TestCase):
             (bin_dir / package_engine.ANDROID_EDITOR_LIBRARY).write_bytes(fake_elf(183))  # EM_AARCH64
             plugin = bin_dir / package_engine.PLUGINS_DIRECTORY / "PoseDrive"
             plugin.mkdir(parents=True)
-            (plugin / "PoseDrive.uplugin").write_text(json.dumps({
+            (plugin / "PoseDrive.plugin").write_text(json.dumps({
                 "id": "ae.posedrive", "version": "0.1.0",
                 "libraries": {"android": "libPoseDriveLibrary.so"}
             }))
@@ -158,10 +158,10 @@ class PackageEngineTest(unittest.TestCase):
             root = Path(scratch)
             plugin = root / "Plugins" / "Legacy"
             plugin.mkdir(parents=True)
-            (plugin / "plugin.json").write_text(json.dumps({
+            (plugin / "plugin.plugin").write_text(json.dumps({
                 "id": "legacy.plugin", "libraries": {"android": "liblegacy.so"}
             }))
-            self.assertEqual(package_engine.plugin_manifests(root), [plugin / "plugin.json"])
+            self.assertEqual(package_engine.plugin_manifests(root), [plugin / "plugin.plugin"])
 
 
     def test_linux_system_lib_filter(self) -> None:

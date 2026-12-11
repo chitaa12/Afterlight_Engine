@@ -19,7 +19,7 @@ in vec2 vTexCoord;
 layout(location = 0) out vec4 FragNormalRoughness;
 layout(location = 1) out vec4 FragVelocity;
 
-uniform sampler2D uDepthTexture;
+uniform highp sampler2D uDepthTexture;
 uniform mat4 uInverseViewProjection;
 uniform mat4 uPreviousViewProjection;
 uniform mat4 uInverseProjection;

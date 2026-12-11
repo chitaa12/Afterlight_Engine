@@ -3,6 +3,7 @@
 #include "plugin_runtime_internal.h"
 
 #include "ae_file_envelope.h"
+#include "asset_type_registry.h"
 #include "i_asset_database.h"
 #include "i_project_file_index.h"
 #include "plugin_services_runtime.h"
@@ -10,6 +11,7 @@
 #include <algorithm>
 #include <cstring>
 #include <mutex>
+#include <optional>
 #include <string>
 
 namespace AE::PluginRuntime {
@@ -17,8 +19,9 @@ namespace AE::PluginRuntime {
 namespace {
 
 struct Bound final {
-    const Asset::IProjectFileIndex* index = nullptr;
+    Asset::IProjectFileIndex* index = nullptr;
     const Asset::IAssetDatabase* database = nullptr;
+    bool initializedByEnumeration = false;
 };
 
 std::mutex g_mutex;
@@ -27,6 +30,23 @@ Bound g_bound;
 Bound Current() {
     std::scoped_lock lock(g_mutex);
     return g_bound;
+}
+
+std::optional<Asset::ProjectFileSnapshot> EnumerationSnapshot() {
+    std::scoped_lock lock(g_mutex);
+    if (g_bound.index == nullptr) {
+        return std::nullopt;
+    }
+    // The editor normally refreshes its project snapshot. Standalone (including Android) does not
+    // have an editor tick: let the first explicit enumeration take one read-only snapshot if needed.
+    // A failed walk is not retried on every SDK query; an editor can still refresh it independently.
+    if (!g_bound.initializedByEnumeration && g_bound.database != nullptr) {
+        g_bound.initializedByEnumeration = true;
+        if (g_bound.index->GetRefreshGeneration() == 0U) {
+            static_cast<void>(g_bound.index->Refresh(*g_bound.database));
+        }
+    }
+    return g_bound.index->GetSnapshot();
 }
 
 /// Copies `text` to `buffer` (NUL-terminated, cut to `capacity`); the size it needs, NUL included.
@@ -59,13 +79,15 @@ std::uint32_t CopyContentRoot(const AeHost*, char* buffer, const std::uint32_t c
 }
 
 std::uint32_t ListFiles(const AeHost*, const char* extension, AeProjectFileFn callback, void* user) {
-    const Bound bound = Current();
-    if (bound.index == nullptr || callback == nullptr) {
+    if (callback == nullptr) {
         return 0U;
     }
-    const Asset::ProjectFileSnapshot snapshot = bound.index->GetSnapshot();
+    const auto snapshot = EnumerationSnapshot();
+    if (!snapshot) {
+        return 0U;
+    }
     std::uint32_t count = 0U;
-    for (const Asset::ProjectFileEntry& entry : snapshot.entries) {
+    for (const Asset::ProjectFileEntry& entry : snapshot->entries) {
         if (entry.kind != Asset::ProjectFileEntryKind::File) {
             continue;
         }
@@ -87,12 +109,45 @@ std::uint32_t ResolveGuid(const AeHost*, const std::uint64_t guid, char* buffer,
     return path.empty() ? 0U : CopyOut(Utf8(path), buffer, capacity);
 }
 
+std::uint32_t ListAssets(const AeHost*, const std::uint32_t kind, AeProjectFileFn callback, void* user) {
+    if (callback == nullptr) {
+        return 0U;
+    }
+    const auto snapshot = EnumerationSnapshot();
+    if (!snapshot) {
+        return 0U;
+    }
+    std::uint32_t count = 0U;
+    for (const Asset::ProjectFileEntry& entry : snapshot->entries) {
+        if (entry.kind != Asset::ProjectFileEntryKind::File || !entry.registeredAssetGuid.has_value() ||
+            !Asset::IsCookableNativeEnvelopeExtension(entry.relativePath.extension().string())) {
+            continue;
+        }
+        const std::optional<Asset::AeFileHeader> header =
+            Asset::ReadAeFileHeader(snapshot->contentRoot / entry.relativePath);
+        if (!header.has_value() || static_cast<std::uint32_t>(header->assetType) != kind) {
+            continue;
+        }
+        const std::string relative = Utf8(entry.relativePath);
+        callback(user, relative.c_str(), entry.registeredAssetGuid->value);
+        ++count;
+    }
+    return count;
+}
+
 std::uint32_t ReadAssetFile(const AeHost*, const char* absolutePath, const std::uint32_t kind, std::uint8_t* data,
                             const std::uint32_t capacity) {
     if (absolutePath == nullptr) {
         return 0U;
     }
-    const auto file = Asset::ReadAeFile(FromUtf8(absolutePath));
+    const auto path = FromUtf8(absolutePath);
+    // A typed lookup on the generic .asset extension is often a deliberate negative.
+    // Reject by header before allocating or reading a potentially large unrelated asset.
+    const auto header = Asset::ReadAeFileHeader(path);
+    if (!header.has_value() || static_cast<std::uint32_t>(header->assetType) != kind) {
+        return 0U;
+    }
+    const auto file = Asset::ReadAeFile(path);
     if (!file.has_value() || static_cast<std::uint32_t>(file->first.assetType) != kind || file->second.empty() ||
         file->second.size() > 0xFFFFFFFFU) {
         return 0U;
@@ -104,11 +159,12 @@ std::uint32_t ReadAssetFile(const AeHost*, const char* absolutePath, const std::
 }
 
 const AeProjectService kTable{
-    {static_cast<std::uint32_t>(sizeof(AeProjectService)), 1U},
+    {static_cast<std::uint32_t>(sizeof(AeProjectService)), 2U},
     &CopyContentRoot,
     &ListFiles,
     &ResolveGuid,
     &ReadAssetFile,
+    &ListAssets,
 };
 
 } // namespace
@@ -117,7 +173,7 @@ const AeProjectService* ProjectServiceTable() noexcept {
     return &kTable;
 }
 
-void BindProject(const Asset::IProjectFileIndex* index, const Asset::IAssetDatabase* database) {
+void BindProject(Asset::IProjectFileIndex* index, const Asset::IAssetDatabase* database) {
     std::scoped_lock lock(g_mutex);
     g_bound = Bound{index, database};
 }

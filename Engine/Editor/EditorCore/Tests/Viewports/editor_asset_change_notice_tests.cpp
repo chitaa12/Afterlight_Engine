@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Westward Studio. All Rights Reserved.
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -9,6 +10,8 @@
 #include <gtest/gtest.h>
 
 #include "Support/test_scratch.h"
+#include "ae_file_envelope.h"
+#include "asset_database.h"
 #include "asset_reloaded_event.h"
 #include "editor.h"
 #include "editor_asset_notice.h"
@@ -40,6 +43,57 @@ void WriteGraphFile(const std::filesystem::path& path) {
 }
 
 } // namespace
+
+TEST(EditorAssetChangeNoticeTest, RegistersAnExistingTypedFileOnlyInsideProjectContent) {
+    const auto scratch = AE::Tests::MakeTestCaseDirectory("register_existing_project_asset");
+    const auto content = scratch / "Content";
+    ASSERT_TRUE(std::filesystem::create_directories(content));
+    const auto inside = content / "copy.asset";
+    const auto outside = scratch / "outside.asset";
+    const auto kind = Asset::AssetKind::PoseInteraction;
+    const std::vector<std::byte> payload{std::byte{'{'}, std::byte{'}'}};
+    ASSERT_TRUE(Asset::WriteAeFile(outside, kind, payload));
+
+    Core::EngineConfig config = MakeAssetNoticeTestConfig();
+    config.projectContentRoot = content;
+    config.assetDatabaseFilePath = scratch / "project.aeassetdb";
+    Core::EngineCore engine(config);
+    engine.Init();
+    ASSERT_TRUE(engine.Load());
+    {
+        Editor editor(engine.GetServices(), scratch / "main.aescene", 16U, &engine);
+        editor.Init();
+        ASSERT_TRUE(Asset::WriteAeFile(inside, kind, payload));
+        const auto wireKind = static_cast<std::uint32_t>(kind);
+        EXPECT_FALSE(editor.RegisterExistingProjectAsset(outside, wireKind));
+        EXPECT_FALSE(editor.RegisterExistingProjectAsset(inside, static_cast<std::uint32_t>(Asset::AssetKind::PoseDatabase)));
+        std::error_code error;
+        const auto alias = content / "outside-link.asset";
+        std::filesystem::create_symlink(outside, alias, error);
+        if (!error) {
+            EXPECT_FALSE(editor.RegisterExistingProjectAsset(alias, wireKind));
+            std::filesystem::remove(alias, error);
+        }
+        EXPECT_TRUE(engine.GetServices().GetAssetDatabase().GetRegisteredAssets().empty());
+        EXPECT_TRUE(editor.RegisterExistingProjectAsset(inside, wireKind));
+        EXPECT_TRUE(editor.RegisterExistingProjectAsset(inside, wireKind));
+        EXPECT_EQ(engine.GetServices().GetAssetDatabase().GetRegisteredAssets().size(), 1U);
+        const auto snapshot = engine.GetServices().GetProjectFileIndex().GetSnapshot();
+        const auto entry = std::ranges::find(snapshot.entries, inside.filename(), &Asset::ProjectFileEntry::relativePath);
+        ASSERT_NE(entry, snapshot.entries.end());
+        ASSERT_TRUE(entry->registeredAssetGuid.has_value());
+        Asset::AssetDatabase persisted;
+        ASSERT_TRUE(persisted.Load(config.assetDatabaseFilePath));
+        EXPECT_EQ(persisted.Resolve(*entry->registeredAssetGuid), inside.lexically_normal());
+        const auto bytes = Asset::ReadAeFile(inside);
+        ASSERT_TRUE(bytes.has_value());
+        EXPECT_EQ(bytes->second, payload);
+        editor.Shutdown();
+    }
+    engine.Shutdown();
+    std::error_code error;
+    std::filesystem::remove_all(scratch, error);
+}
 
 // A material graph is not an asset the manager loads, so hot reload never tracks it and a graph
 // save would otherwise never reach the renderer. The editor announces its own writes instead; the

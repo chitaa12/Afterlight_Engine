@@ -106,8 +106,8 @@ protected:
     void Register(Script script, std::string problem = {}) {
         ASSERT_TRUE(AnimationExternalNodes().Register(std::make_shared<ScriptedType>(std::move(script), std::move(problem))));
     }
-    bool Step(const float seconds = 0.1F) {
-        return StepSkeletalAnimationGraph(graph, clipFor, seconds, skeleton, AnimationDriverComponent{});
+    bool Step(const float seconds = 0.1F, const Entity liveOwner = kInvalidEntity) {
+        return StepSkeletalAnimationGraph(graph, clipFor, seconds, skeleton, AnimationDriverComponent{}, liveOwner);
     }
     float HandHeight() const {
         return skeleton.pose[1].position.y;
@@ -168,6 +168,24 @@ TEST_F(AnimationExternalNodeTest, ATypeChoosesTheClipAndTheEngineSamplesIt) {
     // The node played on by the engine: 0.25 + 0.1 + 0.1.
     EXPECT_NEAR(graph.nodeStates[1].externalTimeSeconds, 0.45, 1e-5);
     EXPECT_EQ(ExplainAnimationExternalNode(graph, 2U), "step 2");
+}
+
+TEST_F(AnimationExternalNodeTest, LiveOwnerKeepsItsGenerationAndDoesNotLeakIntoPreview) {
+    std::vector<Entity> owners;
+    Register([&](const int step, const AnimationExternalContext& context) -> std::optional<AnimationExternalPlayback> {
+        EXPECT_EQ(context.node.id, 2U);
+        owners.push_back(context.liveOwner);
+        if (step == 0) {
+            return AnimationExternalPlayback{Asset::AssetGuid{8U}};
+        }
+        return std::nullopt;
+    });
+    ASSERT_TRUE(Step());
+    ASSERT_TRUE(Step(0.1F, Entity{23U, 7U}));
+    ASSERT_TRUE(Step(0.1F, Entity{23U, 8U}));
+    ASSERT_TRUE(Step());
+    EXPECT_EQ(owners, (std::vector<Entity>{kInvalidEntity, Entity{23U, 7U}, Entity{23U, 8U}, kInvalidEntity}));
+    EXPECT_FLOAT_EQ(HandHeight(), 3.0F);
 }
 
 TEST_F(AnimationExternalNodeTest, ASwitchFadesFromWhatWasPlaying) {

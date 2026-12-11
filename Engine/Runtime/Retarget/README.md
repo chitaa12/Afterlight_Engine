@@ -36,7 +36,7 @@ the origin. The structure covers:
 - IK targets (IKFootRoot, IKFoot_L/R, IKHandRoot, IKHandProp, IKHand_L/R);
 - sockets (Prop_L/R, Mount, CenterOfMass, Interaction).
 
-Names are PascalCase with `_L`/`_R`, for example `UpperArmTwist1_L`.
+Canonical Afterlight names use `AE_`, `AES_`, `AEI_`, or `AEH_` role prefixes and `_CE`, `_LE`, or `_RE` side tokens, for example `AE_UpperArm_LE` and `AEH_UpperArmTwist1_LE`. Imported rig names remain unchanged and are mapped through `MakeBoneKey()`.
 
 The rest pose is an A-pose, defined exactly, so every conformed rig means the same thing by "rest":
 

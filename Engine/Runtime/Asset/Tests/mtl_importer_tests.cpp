@@ -33,7 +33,7 @@ void WriteMtlFixture(const std::filesystem::path& path, const std::string_view s
 
 TEST(MtlImporterTest, Import_ValidMtlPublishesAeMatAndRegistersGuid) {
     const std::filesystem::path sourcePath = "ae_mtl_importer_tests_material.mtl";
-    const std::filesystem::path destinationPath = "ae_mtl_importer_tests_material.aemat";
+    const std::filesystem::path destinationPath = "ae_mtl_importer_tests_material.astd";
     std::filesystem::remove(sourcePath);
     std::filesystem::remove(destinationPath);
     WriteMtlFixture(sourcePath, "newmtl Painted\nKd 0.2 0.4 0.6\nKs 0.75 0.75 0.75\nNs 500\n");
@@ -60,7 +60,7 @@ TEST(MtlImporterTest, Import_ValidMtlPublishesAeMatAndRegistersGuid) {
 
 TEST(MtlImporterTest, Import_InvalidMtlPreservesExistingDestinationAndDoesNotRegister) {
     const std::filesystem::path sourcePath = "ae_mtl_importer_tests_invalid.mtl";
-    const std::filesystem::path destinationPath = "ae_mtl_importer_tests_existing.aemat";
+    const std::filesystem::path destinationPath = "ae_mtl_importer_tests_existing.astd";
     std::filesystem::remove(sourcePath);
     std::filesystem::remove(destinationPath);
     WriteMtlFixture(sourcePath, "newmtl Broken\nd 1.5\n");
@@ -85,7 +85,7 @@ TEST(MtlImporterTest, Import_InvalidMtlPreservesExistingDestinationAndDoesNotReg
 
 TEST(MtlImporterTest, Import_WrongDestinationExtensionFailsBeforePublish) {
     const std::filesystem::path sourcePath = "ae_mtl_importer_tests_wrong_destination.mtl";
-    const std::filesystem::path destinationPath = "ae_mtl_importer_tests_wrong_destination.aemat.tmp";
+    const std::filesystem::path destinationPath = "ae_mtl_importer_tests_wrong_destination.astd.tmp";
     std::filesystem::remove(sourcePath);
     std::filesystem::remove(destinationPath);
     WriteMtlFixture(sourcePath, "newmtl Valid\nKd 1 1 1\n");

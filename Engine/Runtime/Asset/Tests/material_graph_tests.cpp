@@ -47,7 +47,7 @@ TEST(MaterialGraphNodesTest, EveryKindHasWordsAndPinsAndTheTableMatchesTheEnum) 
 }
 
 TEST(MaterialGraphNodesTest, TheFileRoundTripsEverythingIncludingAwkwardText) {
-    const std::filesystem::path path = TempPath("ae_matgraph_roundtrip.aematgraph");
+    const std::filesystem::path path = TempPath("ae_matgraph_roundtrip.ashd");
     std::filesystem::remove(path);
     MaterialGraphAsset graph = CreateDefaultPbrMaterialGraph();
     graph.name = "Rock | wet, 100% \n new";
@@ -90,7 +90,7 @@ TEST(MaterialGraphNodesTest, SavingWritesOneFileEvenTwiceAndLeavesNoTemporaryBeh
     const std::filesystem::path dir = TempPath("ae_matgraph_one_file");
     std::filesystem::remove_all(dir);
     std::filesystem::create_directories(dir);
-    const std::filesystem::path path = dir / "Rock.aematgraph";
+    const std::filesystem::path path = dir / "Rock.ashd";
     MaterialGraphAsset graph = CreateDefaultPbrMaterialGraph();
     ASSERT_TRUE(SaveMaterialGraphAsset(graph, path));
     graph.name = "Edited";
@@ -98,7 +98,7 @@ TEST(MaterialGraphNodesTest, SavingWritesOneFileEvenTwiceAndLeavesNoTemporaryBeh
     std::size_t files = 0U;
     for (const auto& entry : std::filesystem::directory_iterator(dir)) {
         ++files;
-        EXPECT_EQ(entry.path().filename(), "Rock.aematgraph");
+        EXPECT_EQ(entry.path().filename(), "Rock.ashd");
     }
     EXPECT_EQ(files, 1U) << "one graph, one file";
     MaterialGraphAsset loaded;
@@ -108,7 +108,7 @@ TEST(MaterialGraphNodesTest, SavingWritesOneFileEvenTwiceAndLeavesNoTemporaryBeh
 }
 
 TEST(MaterialGraphNodesTest, AnInvalidGraphIsNotSavedAndNeverReplacesAGoodFile) {
-    const std::filesystem::path path = TempPath("ae_matgraph_guard.aematgraph");
+    const std::filesystem::path path = TempPath("ae_matgraph_guard.ashd");
     std::filesystem::remove(path);
     MaterialGraphAsset good = CreateDefaultPbrMaterialGraph();
     ASSERT_TRUE(SaveMaterialGraphAsset(good, path));
@@ -134,7 +134,7 @@ TEST(MaterialGraphNodesTest, AnInvalidGraphIsNotSavedAndNeverReplacesAGoodFile) 
 }
 
 TEST(MaterialGraphNodesTest, ALoadThatFailsLeavesTheOutputAloneAndNothingIsSkippedQuietly) {
-    const std::filesystem::path path = TempPath("ae_matgraph_broken.aematgraph");
+    const std::filesystem::path path = TempPath("ae_matgraph_broken.ashd");
     MaterialGraphAsset out;
     out.name = "Kept";
     const auto write = [&path](const std::string& text) {
@@ -152,7 +152,7 @@ TEST(MaterialGraphNodesTest, ALoadThatFailsLeavesTheOutputAloneAndNothingIsSkipp
     write("AEMATGRAPH 2\nNAME x\nWOBBLE 3\n");
     EXPECT_FALSE(LoadMaterialGraphAsset(path, out)) << "a line this version does not know";
     EXPECT_EQ(out.name, "Kept");
-    EXPECT_FALSE(LoadMaterialGraphAsset(TempPath("ae_matgraph_missing.aematgraph"), out));
+    EXPECT_FALSE(LoadMaterialGraphAsset(TempPath("ae_matgraph_missing.ashd"), out));
     std::filesystem::remove(path);
 }
 

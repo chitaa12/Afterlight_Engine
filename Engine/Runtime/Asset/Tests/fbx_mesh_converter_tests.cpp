@@ -361,7 +361,7 @@ TEST(FbxMeshConverterTest, ASkinIsWhatMakesItRigged) {
     EXPECT_NEAR(posed[0].position.y, plain.vertices[0].position.y + 1.0F, 1.0e-4F);
 
     // And the skin survives a save and load, names included.
-    const std::filesystem::path path = ::AE::Tests::ScratchRoot() / "ae_fbx_skinned_floor.aemodel";
+    const std::filesystem::path path = ::AE::Tests::ScratchRoot() / "ae_fbx_skinned_floor.asset";
     ASSERT_TRUE(SaveMeshAsset(mesh, path));
     MeshAsset loaded;
     ASSERT_TRUE(LoadMeshAsset(path, loaded));
@@ -803,9 +803,9 @@ TEST(FbxMeshConverterTest, TheNodeTreeIsTheFilesOwnGroupsAndMeshesWithoutTheSkel
 
 TEST(FbxMeshConverterTest, TheImporterPublishesOneModelPerMeshNodeBesideTheMergedOne) {
     const std::filesystem::path sourcePath = "ae_fbx_importer_tests_two.fbx";
-    const std::filesystem::path destinationPath = "ae_fbx_importer_tests_two.aemodel";
-    const std::filesystem::path leftPath = "ae_fbx_importer_tests_two.part-Left.aemodel";
-    const std::filesystem::path rightPath = "ae_fbx_importer_tests_two.part-Right.aemodel";
+    const std::filesystem::path destinationPath = "ae_fbx_importer_tests_two.asset";
+    const std::filesystem::path leftPath = "ae_fbx_importer_tests_two.part-Left.asset";
+    const std::filesystem::path rightPath = "ae_fbx_importer_tests_two.part-Right.asset";
     for (const std::filesystem::path& path : {destinationPath, leftPath, rightPath}) {
         std::filesystem::remove(path);
     }
@@ -859,7 +859,7 @@ TEST(FbxMeshConverterTest, WhatIsNotAnFbxWithTrianglesIsRefusedAndLeavesTheMeshA
 
 TEST(FbxMeshConverterTest, TheImporterPublishesAAeModelAndRegistersIt) {
     const std::filesystem::path sourcePath = "ae_fbx_importer_tests_floor.fbx";
-    const std::filesystem::path destinationPath = "ae_fbx_importer_tests_floor.aemodel";
+    const std::filesystem::path destinationPath = "ae_fbx_importer_tests_floor.aorm";
     std::filesystem::remove(destinationPath);
     {
         const std::string fbx = MakeFbx(kFloorGeometry, kFloorConnections);
@@ -878,8 +878,8 @@ TEST(FbxMeshConverterTest, TheImporterPublishesAAeModelAndRegistersIt) {
     EXPECT_EQ(mesh.vertices.size(), 4U);
     EXPECT_EQ(mesh.indices.size(), 6U);
 
-    // A destination that is not a .aemodel is refused before anything is written.
-    EXPECT_EQ(importer.Import(sourcePath, "ae_fbx_importer_tests_floor.aetex", database), kInvalidAssetGuid);
+    // A destination that is not a .asset is refused before anything is written.
+    EXPECT_EQ(importer.Import(sourcePath, "ae_fbx_importer_tests_floor.aorm", database), kInvalidAssetGuid);
 
     std::filesystem::remove(sourcePath);
     std::filesystem::remove(destinationPath);

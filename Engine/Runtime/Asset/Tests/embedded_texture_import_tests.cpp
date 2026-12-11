@@ -157,7 +157,7 @@ TEST(EmbeddedTextureImportTest, AMissingTextureIsReportedAsMissingAndNothingIsIn
 }
 
 TEST(EmbeddedTextureImportTest, AnEmbeddedImageIsPublishedAsAUvtexThatLoadsBackAsTheSamePixels) {
-    // The whole path: bytes that arrived inside a model -> a `.aetex` on disk -> read back. If any
+    // The whole path: bytes that arrived inside a model -> a `.asset` on disk -> read back. If any
     // step re-encoded, dropped mips or swapped channels, this is where it shows.
     const ScratchDirectory scratch{"publish"};
     const std::vector<std::byte> png = AE::Tests::MakePngTwoByOneRgba8();
@@ -165,7 +165,7 @@ TEST(EmbeddedTextureImportTest, AnEmbeddedImageIsPublishedAsAUvtexThatLoadsBackA
     settings.colorSpace = TextureAssetColorSpace::Srgb;
     settings.usage = TextureUsage::Color;
 
-    const std::filesystem::path destination = scratch.Path() / "Agent_material_0_albedo.aetex";
+    const std::filesystem::path destination = scratch.Path() / "Agent_material_0_albedo.asset";
     ASSERT_TRUE(Detail::PublishEmbeddedTexture(destination, png, settings, "TestImporter", "a test image"));
     ASSERT_TRUE(std::filesystem::is_regular_file(destination));
 
@@ -179,10 +179,10 @@ TEST(EmbeddedTextureImportTest, AnEmbeddedImageIsPublishedAsAUvtexThatLoadsBackA
 }
 
 TEST(EmbeddedTextureImportTest, BytesThatCannotBeDecodedPublishNothingAtAll) {
-    // A slot whose image is broken must leave no half-written `.aetex` behind - the material would
+    // A slot whose image is broken must leave no half-written `.asset` behind - the material would
     // otherwise reference a file that exists but holds nothing.
     const ScratchDirectory scratch{"refusal"};
-    const std::filesystem::path destination = scratch.Path() / "Agent_material_0_albedo.aetex";
+    const std::filesystem::path destination = scratch.Path() / "Agent_material_0_albedo.asset";
     const std::vector<std::byte> garbage{std::byte{0x00}, std::byte{0x01}, std::byte{0x02}, std::byte{0x03}};
     EXPECT_FALSE(Detail::PublishEmbeddedTexture(destination, garbage, TextureImportSettings{}, "TestImporter",
                                                    "garbage"));

@@ -41,7 +41,7 @@ bool IsPoseTakedownAssetValid(const PoseTakedownAsset& asset) noexcept {
 
 bool SavePoseTakedownAsset(const PoseTakedownAsset& asset, const std::filesystem::path& path) {
     if (!IsPoseTakedownAssetValid(asset)) {
-        AE_ERROR("PoseTakedownAsset: refusing to save an invalid takedown set to {}", path.string());
+        AE_ERROR("LegacyInteractionAsset: refusing to save an invalid legacy Interaction set to {}", path.string());
         return false;
     }
     const auto* const bytes = reinterpret_cast<const std::byte*>(asset.json.data());
@@ -52,7 +52,7 @@ bool LoadPoseTakedownAsset(const std::filesystem::path& path, PoseTakedownAsset&
     const std::optional<std::pair<AeFileHeader, std::vector<std::byte>>> file = ReadAeFile(path);
     if (!file.has_value() || file->first.assetType != AssetKind::PoseTakedown || file->second.empty() ||
         file->second.size() > kMaximumPoseTakedownPayloadBytes) {
-        AE_ERROR("PoseTakedownAsset: invalid pose takedown envelope {}", path.string());
+        AE_ERROR("LegacyInteractionAsset: invalid legacy Interaction envelope {}", path.string());
         return false;
     }
     try {
@@ -69,7 +69,7 @@ bool LoadPoseTakedownAsset(const std::filesystem::path& path, PoseTakedownAsset&
         outAsset = std::move(candidate);
         return true;
     } catch (const std::exception& exception) {
-        AE_ERROR("PoseTakedownAsset: failed to parse {}: {}", path.string(), exception.what());
+        AE_ERROR("LegacyInteractionAsset: failed to parse {}: {}", path.string(), exception.what());
         return false;
     }
 }

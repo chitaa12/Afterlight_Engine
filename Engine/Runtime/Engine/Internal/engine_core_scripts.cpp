@@ -793,16 +793,20 @@ std::optional<EngineCore::ScriptFile> EngineCore::LoadScriptFile(const std::stri
         file.hash = (file.hash ^ static_cast<std::uint8_t>(byte)) * 0x100000001b3ULL;
     }
     const std::string stem = std::filesystem::path(path).stem().string();
-    if (path.ends_with(".aebp")) {
-        // A Blueprint Class: compiled straight from its graph.
+    const bool canonical = path.ends_with(".acpp");
+    if (canonical || path.ends_with(".aebp")) {
+        // Class and Widget Blueprints share .acpp. The class decoder only accepts the Blueprint
+        // envelope; fall through on canonical files so the widget decoder can recognize its Prefab.
         std::optional<Asset::BlueprintAsset> blueprint = Asset::DecodeBlueprintAsset(*bytes);
-        if (!blueprint.has_value()) {
+        if (blueprint.has_value()) {
+            file.objectName = stem;
+            file.objectKind = blueprint->parentKind;
+            file.graph = std::move(blueprint);
+            return file;
+        }
+        if (!canonical) {
             return std::nullopt;
         }
-        file.objectName = stem;
-        file.objectKind = blueprint->parentKind;
-        file.graph = std::move(blueprint);
-        return file;
     }
     if (Asset::IsWidgetBlueprintPath(path)) {
         // A Widget Blueprint: its graph, run on the widget's Canvas.
@@ -864,7 +868,7 @@ void EngineCore::ReconcileBlueprintInstances() {
                 if (!component.scriptAssetPath.empty() && (reported == m_scriptReconcileFailedEntities.end() ||
                                                            reported->second != component.scriptAssetPath)) {
                     m_scriptReconcileFailedEntities.insert_or_assign(entity, component.scriptAssetPath);
-                    AE_WARNING("EngineCore: script \"{}\" is not a Blueprint (.aebp) and will not run",
+                    AE_WARNING("EngineCore: script \"{}\" is not a Blueprint (.acpp) and will not run",
                              component.scriptAssetPath);
                 }
                 return;

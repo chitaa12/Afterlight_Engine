@@ -3272,7 +3272,7 @@ void EditorEntityEditor::ShowClassSettings(const prism::Rect anchor) {
     grid->addRow(entity, "Objects", text(std::to_string(m_editor.CollectEntityEditorObjects().size())));
 
     const int project = grid->addCategory("Project", true);
-    if (!error && (m_openPath.extension() == ".aentity" || m_openPath.extension() == ".aent")) {
+    if (!error && Asset::IsEntityAssetPath(m_openPath)) {
         const bool isDefault = m_editor.GetDefaultPlayerEntity() == relative.generic_string();
         auto player = prism::make<prism::CheckBox>("", isDefault);
         player->setTooltip("Play spawns this entity as the player");
@@ -3456,7 +3456,9 @@ void EditorEntityEditor::RefreshToolbar() {
     if (m_statusLabel) {
         std::string text = unsaved ? "unsaved" : "saved";
         text += " | " + std::to_string(m_editor.m_selectedEntities.size()) + " selected";
-        if (!m_editor.m_contentStatusMessage.empty()) {
+        if (const auto loading = m_editor.GetHeavyMeshLoadingStatus(); !loading.empty()) {
+            text = std::string(loading) + "    " + text;
+        } else if (!m_editor.m_contentStatusMessage.empty()) {
             text = m_editor.m_contentStatusMessage + "    " + text;
         }
         if (m_statusLabel->text() != text) {
@@ -3552,13 +3554,14 @@ void EditorEntityEditor::Render() {
     if (m_window == 0 || !m_editor.IsEntityDocumentActive()) {
         return;
     }
-    std::vector<EditorHost::ViewImage> views;
     if (m_activeWorkspace >= 0 && m_activeWorkspace < static_cast<int>(m_workspaces.size())) {
         // A plugin's workspace is shown in place of the entity's panels: its views only.
-        m_workspaces[static_cast<std::size_t>(m_activeWorkspace)]->CollectViews(m_window, views);
-        m_host.RenderWindow(m_window, views);
+        m_host.RenderWindowWithViews(m_window, [&](auto& views) {
+            m_workspaces[static_cast<std::size_t>(m_activeWorkspace)]->CollectViews(m_window, views);
+        });
         return;
     }
+    std::vector<EditorHost::ViewImage> views;
     if (m_viewport && m_viewport->visible() && m_editor.m_viewports.entity) {
         const prism::Rect rect = m_viewport->rect();
         if (rect.w >= 1.0F && rect.h >= 1.0F) {

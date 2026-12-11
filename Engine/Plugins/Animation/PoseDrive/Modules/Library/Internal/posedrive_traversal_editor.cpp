@@ -2,6 +2,7 @@
 
 #include "posedrive_traversal_editor.h"
 
+#include "posedrive_compact_workbench.h"
 #include "posedrive_editor_io.h"
 #include "posedrive_environment.h"
 #include "posedrive_graph_node.h"
@@ -78,10 +79,11 @@ namespace {
     return ae::Slot::Aligned(AE_ALIGN_START, AE_ALIGN_CENTER);
 }
 
-[[nodiscard]] ae::Widget Row(const std::string& name, const ae::Widget& widget, const std::string& tooltip = {}) {
+[[nodiscard]] ae::Widget Row(const std::string& name, const ae::Widget& widget, const std::string& tooltip = {},
+                             const double labelWidth = 110.0) {
     ae::Widget row = ae::HBox(8.0);
     ae::Widget label = ae::Label(name);
-    label.FixedWidth(110.0).Color("dim");
+    label.FixedWidth(labelWidth).Color("dim");
     if (!tooltip.empty()) {
         label.Tooltip(tooltip);
     }
@@ -161,16 +163,25 @@ ae::Widget TraversalEditor::Body(const bool toolbar) {
         bar.Add(BuildToolbar());
         window.Add(bar);
     }
-    ae::Widget top = ae::SplitH();
-    top.Add(ae::Panel().Add(BuildRulesPane()), ae::Slot::Pane(0.0F, 420.0F).Stretch(1.0F));
-    top.Add(ae::Panel().Add(BuildNumbersPane()), ae::Slot::Pane(340.0F, 240.0F));
-    ae::Widget bottom = ae::SplitH();
-    bottom.Add(ae::Panel().Add(ae::Scroll().Add(BuildTestPane())), ae::Slot::Pane(0.0F, 300.0F).Stretch(1.0F));
-    bottom.Add(ae::Panel().Add(BuildProblemsPane()), ae::Slot::Pane(0.0F, 300.0F).Stretch(1.0F));
-    ae::Widget body = ae::SplitV();
-    body.Add(top, ae::Slot::Pane(0.0F, 220.0F).Stretch(1.0F));
-    body.Add(bottom, ae::Slot::Pane(250.0F, 140.0F));
-    window.Add(body, ae::Slot::Fill());
+    if constexpr (kCompactPoseWorkbench) {
+        window.Add(CompactPoseWorkbench({
+            {"Rules", BuildRulesPane()},
+            {"Numbers", BuildNumbersPane()},
+            {"Test", CompactPoseForm(BuildTestPane())},
+            {"Problems", BuildProblemsPane()},
+        }), ae::Slot::Fill());
+    } else {
+        ae::Widget top = ae::SplitH();
+        top.Add(ae::Panel().Add(BuildRulesPane()), ae::Slot::Pane(0.0F, 420.0F).Stretch(1.0F));
+        top.Add(ae::Panel().Add(BuildNumbersPane()), ae::Slot::Pane(340.0F, 240.0F));
+        ae::Widget bottom = ae::SplitH();
+        bottom.Add(ae::Panel().Add(ae::Scroll().Add(BuildTestPane())), ae::Slot::Pane(0.0F, 300.0F).Stretch(1.0F));
+        bottom.Add(ae::Panel().Add(BuildProblemsPane()), ae::Slot::Pane(0.0F, 300.0F).Stretch(1.0F));
+        ae::Widget body = ae::SplitV();
+        body.Add(top, ae::Slot::Pane(0.0F, 220.0F).Stretch(1.0F));
+        body.Add(bottom, ae::Slot::Pane(250.0F, 140.0F));
+        window.Add(body, ae::Slot::Fill());
+    }
 
     m_status = Dim("");
     ae::Widget footer = ae::HBox(8.0);
@@ -423,7 +434,7 @@ void TraversalEditor::RebuildTestStrip() {
             }
             self.m_testStale = true;
         }));
-        m_testRows.Add(Row(name, field));
+        m_testRows.Add(Row(name, field, name, kCompactPoseWorkbench ? 192.0 : 110.0));
     }
 }
 
@@ -699,7 +710,7 @@ void TraversalEditor::AddTagDialog(const int rule) {
 std::vector<std::string> TraversalEditor::ProjectDatabases() const {
     std::vector<std::string> ids;
     const DocumentIo io = MakeEditorIo();
-    for (const ae::ProjectFile& file : ae::ListFiles(".aeposedb")) {
+    for (const ae::ProjectFile& file : ae::ListFiles(".asset")) {
         const std::optional<std::string> payload = io.read(ContentPath(file.path), kPoseDatabaseKind);
         PoseDatabaseFile parsed;
         std::string id = payload.has_value() && ParsePoseDatabaseFile(*payload, parsed) ? parsed.databaseId : std::string{};

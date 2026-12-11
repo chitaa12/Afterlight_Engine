@@ -515,8 +515,9 @@ void BlueprintGraph::paint(Canvas& c) {
     if (covered) { body->setVisible(false); continue; }
     // At 100% the settings are live widgets; zoomed, they are drawn at their own size and scaled
     // with the node, so the node keeps one look at every zoom (a click there zooms back to 100%).
-    const bool inside = m_graphRect.contains(br.pos()) && m_graphRect.contains({br.right(), br.bottom()});
-    const bool live = std::fabs(s - 1.f) < 0.02f && br.w > 20 && br.h > 6 && inside;
+    // A body taller than the dock still has editable rows in the visible portion.
+    // Keep its original layout and clip paint/hit testing rather than scaling the body.
+    const bool live = std::fabs(s - 1.f) < 0.02f && br.w > 20 && br.h > 6 && br.intersects(m_graphRect);
     body->setVisible(live);
     if (live) {
       body->measure({br.w, br.h});   // desired sizes first: the body's rows share its width by them

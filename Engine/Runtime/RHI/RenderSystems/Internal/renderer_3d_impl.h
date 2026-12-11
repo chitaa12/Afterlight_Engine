@@ -2733,27 +2733,19 @@ struct Renderer3D::Impl {
             return true;
         }
 
-        // A genuinely new size. Evict first if the cache has grown past its bound - a window being
-        // dragged produces a new size every frame, and those sets are dead the moment they are
-        // made. Clearing wholesale rather than evicting one entry keeps this simple and cannot
-        // free a set that is about to be reactivated, because the active set is re-created
-        // immediately below.
+        // Free inactive resize targets before allocating a new size, but keep the active
+        // set until its replacement is ready. On a memory-constrained device, a failed
+        // allocation must not invalidate the frame the editor can still display.
         if (targetSetCache.size() >= kMaximumCachedTargetSets) {
-            for (const auto& [cachedSize, cachedSet] : targetSetCache) {
-                static_cast<void>(cachedSize);
-                DestroyTargetSet(cachedSet);
+            const std::pair<std::uint32_t, std::uint32_t> activeKey{targetWidth, targetHeight};
+            for (auto it = targetSetCache.begin(); it != targetSetCache.end();) {
+                if (it->first == activeKey) {
+                    ++it;
+                    continue;
+                }
+                DestroyTargetSet(it->second);
+                it = targetSetCache.erase(it);
             }
-            targetSetCache.clear();
-            colorTarget = kInvalidTextureHandle;
-            depthTarget = kInvalidTextureHandle;
-            bloomMipTargets = {};
-            bloomMipTargetCount = 0U;
-            ssaoTarget = kInvalidTextureHandle;
-            ssaoBlurTarget = kInvalidTextureHandle;
-            contactShadowTarget = kInvalidTextureHandle;
-            ssrTarget = kInvalidTextureHandle;
-            gBufferNormalTarget = kInvalidTextureHandle;
-            velocityTarget = kInvalidTextureHandle;
         }
 
         std::optional<SizedTargetSet> created = CreateTargetSet(newWidth, newHeight);

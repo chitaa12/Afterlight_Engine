@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Westward Studio. All Rights Reserved.
 
 #include "editor_tooling_services.h"
+#include "asset_type_registry.h"
 
 #include <algorithm>
 #include <cctype>
@@ -39,19 +40,10 @@ namespace {
 }
 
 [[nodiscard]] bool IsSearchableAssetExt(const std::string& ext) {
-    return ext == ".aescene" || ext == ".ascn" || ext == ".aematerial" || ext == ".aemat" || ext == ".amat" ||
-           ext == ".aeprefab" || ext == ".apfb" || ext == ".aentity" || ext == ".aent" ||
-           ext == ".aewbp" || ext == ".awbp" || ext == ".aematgraph" || ext == ".aebp" || ext == ".abp" ||
-           ext == ".aefx" || ext == ".avfx" || ext == ".aeanim" || ext == ".aanm" ||
-           ext == ".aeanimlib" || ext == ".aanl" || ext == ".aeskel" || ext == ".askl" ||
-           ext == ".aemontage" || ext == ".amnt" || ext == ".aefont" || ext == ".afnt" ||
-           ext == ".aeaudio" || ext == ".aaud" || ext == ".aetable" || ext == ".atbl" ||
-           ext == ".aeposedb" || ext == ".apdb" || ext == ".aeposerouter" || ext == ".aprtr" ||
-           ext == ".aetraversal" || ext == ".atrv" || ext == ".aeenvironment" || ext == ".aenv" ||
-           ext == ".aeinteraction" || ext == ".aint" || ext == ".aetakedown" || ext == ".atkd" ||
-           ext == ".aeshader" || ext == ".ashd" || ext == ".aetex" || ext == ".atex" ||
-           ext == ".aemodel" || ext == ".amdl" || ext == ".aebp" || ext == ".abp" ||
-           ext == ".aemat" || ext == ".amat" || ext == ".json" || ext == ".glsl" || ext == ".aeproject";
+    return ext == ".asset" || ext == ".arig" || ext == ".acast" || ext == ".astd" ||
+           ext == ".aorm" || ext == ".ashd" || ext == ".acpp" || ext == ".plugin" ||
+           ext == ".json" || ext == ".glsl" || ext == ".vert" || ext == ".frag" ||
+           ext == ".comp" || ext == ".aeproject";
 }
 
 } // namespace
@@ -60,6 +52,7 @@ namespace {
 // 1. Asset Dependency Index
 // ---------------------------------------------------------------------------
 void EditorAssetDependencyIndex::Clear() noexcept {
+    m_projectRoot.clear();
     m_forward.clear();
     m_reverse.clear();
 }
@@ -81,6 +74,7 @@ void EditorAssetDependencyIndex::RegisterEdge(const std::string& fromAsset,
 
 void EditorAssetDependencyIndex::RebuildFromProject(const std::filesystem::path& projectRoot) {
     Clear();
+    m_projectRoot = projectRoot;
     std::error_code ec;
     if (!std::filesystem::exists(projectRoot, ec)) {
         return;
@@ -137,9 +131,9 @@ std::vector<std::string> EditorAssetDependencyIndex::FindUnusedAssets(
     std::vector<std::string> unused;
     for (const std::string& asset : allAssets) {
         const std::string ext = ToLowerCopy(std::filesystem::path(asset).extension().string());
-        if (ext == ".aescene" || ext == ".ascn" || ext == ".aeproject") {
-            continue; // Root entry points are never flagged as unused.
-        }
+        if (ext == ".aeproject") continue;
+        if (!m_projectRoot.empty() &&
+            Asset::ExpectedAssetKindForPath(m_projectRoot / asset) == Asset::AssetKind::Scene) continue;
         const auto it = m_reverse.find(asset);
         if (it == m_reverse.end() || it->second.empty()) {
             unused.push_back(asset);

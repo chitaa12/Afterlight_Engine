@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Westward Studio. All Rights Reserved.
 #include "editor_host.h"
+#include "editor_click_sequence.h"
 #include "editor_ui_scale.h"
 #include "editor_layout_store.h"
 
@@ -49,7 +50,6 @@ EditorHost* g_activeHost = nullptr;
 using ViewKey = EditorViewportInput::Key;
 using ViewCursor = EditorViewportInput::Cursor;
 
-constexpr double kDoubleClickSeconds = 0.4;
 constexpr float kResizeBorder = 5.0F;
 /// Platforms with one full-screen surface and no OS windows: every extra window is a page over the
 /// main one.
@@ -60,6 +60,8 @@ constexpr bool kSingleSurface = false;
 #endif
 /// How far a double-click's second press may land from the first: a finger never taps the same pixel.
 constexpr float kDoubleClickSlop = kSingleSurface ? 12.0F : 4.0F;
+/// The gap between taps is allowed to be wider than movement while a finger is held.
+constexpr float kClickDragSlop = kSingleSurface ? 6.0F : 4.0F;
 /// Bytes kept of a compositor shader or program info log.
 constexpr std::size_t kShaderLogCapacity = 1024;
 
@@ -242,10 +244,7 @@ struct EditorHost::Window final {
     double lastFrameTime = 0.0;
     float deltaTime = 1.0F / 60.0F;
 
-    // Double-click detection (PRISM wants a click count).
-    double lastClickTime = -1.0;
-    prism::Vec2 lastClickPos{0.0F, 0.0F};
-    int clickCount = 0;
+    EditorClickSequence clickSequence;
 
     // Window drag (title strip) and edge resize, done here because GLFW has no hit-test hook.
     enum class DragMode : std::uint8_t { None, Move, Resize };
@@ -737,6 +736,7 @@ struct EditorHost::Chain final {
     GLFWkeyfun key = nullptr;
     GLFWcharfun character = nullptr;
     GLFWcursorenterfun cursorEnter = nullptr;
+    GLFWwindowfocusfun focus = nullptr;
 #if !defined(__ANDROID__)
     GLFWdropfun drop = nullptr;
 #endif
@@ -842,6 +842,17 @@ struct EditorHost::Chain final {
             g_activeHost->OnChar(*main, codepoint);
         }
     }
+    static void Focus(GLFWwindow* w, const int focused) {
+        if (Window* main = Main()) {
+            if (focused == 0) {
+                main->clickSequence.Cancel();
+                if (g_activeHost->m_singleSurface) {
+                    for (auto& [id, page] : g_activeHost->m_windows) page->clickSequence.Cancel();
+                }
+            }
+            if (g_activeHost->m_chain->focus != nullptr) g_activeHost->m_chain->focus(w, focused);
+        }
+    }
     static void CursorEnter(GLFWwindow* w, const int entered) {
         if (Window* main = Main()) {
             if (g_activeHost->m_chain->cursorEnter != nullptr) { g_activeHost->m_chain->cursorEnter(w, entered); }
@@ -913,8 +924,9 @@ void SecondaryClose(GLFWwindow* w) {
     if (HostWindow* o = Owner(w)) { o->closeRequested = true; }
 }
 void SecondaryFocus(GLFWwindow* w, const int focused) {
-    if (HostWindow* o = Owner(w); o != nullptr && focused != 0) {
-        o->host->FocusWindow(o->id);
+    if (HostWindow* o = Owner(w)) {
+        if (focused != 0) o->host->FocusWindow(o->id);
+        else o->clickSequence.Cancel();
     }
 }
 
@@ -1025,6 +1037,7 @@ bool EditorHost::Initialize(GLFWwindow* const window, const std::filesystem::pat
     m_chain->key = glfwSetKeyCallback(window, &Chain::Key);
     m_chain->character = glfwSetCharCallback(window, &Chain::Char);
     m_chain->cursorEnter = glfwSetCursorEnterCallback(window, &Chain::CursorEnter);
+    m_chain->focus = glfwSetWindowFocusCallback(window, &Chain::Focus);
 #if !defined(__ANDROID__)
     m_chain->drop = glfwSetDropCallback(window, &Chain::Drop);
 #endif
@@ -1054,6 +1067,7 @@ void EditorHost::Shutdown() {
         glfwSetKeyCallback(window, m_chain->key);
         glfwSetCharCallback(window, m_chain->character);
         glfwSetCursorEnterCallback(window, m_chain->cursorEnter);
+        glfwSetWindowFocusCallback(window, m_chain->focus);
 #if !defined(__ANDROID__)
         glfwSetDropCallback(window, m_chain->drop);
 #endif
@@ -1135,6 +1149,7 @@ bool EditorHost::InitializeRhi(GLFWwindow* const window, const std::filesystem::
     m_chain->key = glfwSetKeyCallback(window, &Chain::Key);
     m_chain->character = glfwSetCharCallback(window, &Chain::Char);
     m_chain->cursorEnter = glfwSetCursorEnterCallback(window, &Chain::CursorEnter);
+    m_chain->focus = glfwSetWindowFocusCallback(window, &Chain::Focus);
 #if !defined(__ANDROID__)
     m_chain->drop = glfwSetDropCallback(window, &Chain::Drop);
 #endif
@@ -1290,6 +1305,7 @@ void EditorHost::CloseWindow(const int id) {
     if (it == m_windows.end()) {
         return;
     }
+    const bool wasVisiblePage = it->second->page && VisiblePage() == it->second.get();
     std::unique_ptr<Window> w = std::move(it->second);
     if (!w->layoutKey.empty()) {
         SavedWindowBounds b = EditorLayoutStore::Instance().GetWindowBounds(w->layoutKey).value_or(SavedWindowBounds{});
@@ -1318,8 +1334,10 @@ void EditorHost::CloseWindow(const int id) {
         m_pageOrder.erase(std::remove(m_pageOrder.begin(), m_pageOrder.end(), id), m_pageOrder.end());
         w->backend.reset();
         if (Window* const shown = VisiblePage()) {
+            if (wasVisiblePage) shown->clickSequence.Cancel();
             m_app->activateWindow(shown->id);
         } else {
+            if (wasVisiblePage) m_main->clickSequence.Cancel();
             m_app->activateWindow(kMainWindow);
         }
         return;
@@ -1751,11 +1769,32 @@ float EditorHost::GpuFrameMs() const noexcept {
 }
 
 void EditorHost::RenderWindow(const int id, const std::span<const ViewImage> views) {
+    RenderWindowImpl(id, views, nullptr);
+}
+
+void EditorHost::RenderWindowWithViews(const int id, const CollectWindowViews& collect) {
+    RenderWindowImpl(id, {}, &collect);
+}
+
+void EditorHost::RenderWindowImpl(const int id, std::span<const ViewImage> views,
+                                  const CollectWindowViews* const collect) {
     Window* found = id != kMainWindow ? Find(id) : nullptr;
     if (!m_ready || found == nullptr) {
         return;
     }
     Window& w = *found;
+    // Test visibility before building studio images, not just before compositing the result.
+    const bool presentable = w.page ? VisiblePage() == &w
+                                    : w.window != nullptr && glfwGetWindowAttrib(w.window, GLFW_ICONIFIED) == 0;
+    if (!presentable) {
+        EndInputFrame(w);
+        return;
+    }
+    std::vector<ViewImage> collected;
+    if (collect != nullptr && *collect) {
+        (*collect)(collected);
+        views = collected;
+    }
     const auto now = std::chrono::steady_clock::now();
     const auto paintIfNeeded = [&] {
         if (m_app->windowNeedsRender(id) || m_app->paintGeneration() != w.paintedGen ||
@@ -1766,19 +1805,12 @@ void EditorHost::RenderWindow(const int id, const std::span<const ViewImage> vie
         }
     };
     if (w.page) {
-        // Only the top visible page is drawn over the shared surface.
-        if (VisiblePage() == &w) {
-            paintIfNeeded();
-            if (w.pageFloating) {
-                CompositePageOverlay(w, w.backend->colorTexture(), views);
-            } else {
-                Composite(w, w.backend->colorTexture(), m_compositor->vao, views);
-            }
+        paintIfNeeded();
+        if (w.pageFloating) {
+            CompositePageOverlay(w, w.backend->colorTexture(), views);
+        } else {
+            Composite(w, w.backend->colorTexture(), m_compositor->vao, views);
         }
-        EndInputFrame(w);
-        return;
-    }
-    if (glfwGetWindowAttrib(w.window, GLFW_ICONIFIED) != 0) {
         EndInputFrame(w);
         return;
     }
@@ -1812,6 +1844,11 @@ void EditorHost::ShowPage(const int id) {
     if (w == nullptr || !w->page) {
         return;
     }
+    Window* const previouslyShown = VisiblePage();
+    if (previouslyShown != w) {
+        (previouslyShown != nullptr ? previouslyShown : m_main.get())->clickSequence.Cancel();
+        w->clickSequence.Cancel();
+    }
     w->pageHidden = false;
     m_pageOrder.erase(std::remove(m_pageOrder.begin(), m_pageOrder.end(), id), m_pageOrder.end());
     m_pageOrder.push_back(id);
@@ -1823,12 +1860,16 @@ void EditorHost::HidePage(const int id) {
     if (w == nullptr || !w->page) {
         return;
     }
+    const bool wasVisible = VisiblePage() == w;
+    w->clickSequence.Cancel();
     w->pageHidden = true;
     w->pageDragging = false;
     w->down.fill(false);
     if (Window* const shown = VisiblePage()) {
+        if (wasVisible) shown->clickSequence.Cancel();
         m_app->activateWindow(shown->id);
     } else {
+        if (wasVisible) m_main->clickSequence.Cancel();
         m_app->activateWindow(kMainWindow);
     }
 }
@@ -1908,6 +1949,8 @@ void EditorHost::SetKeyHook(std::function<bool(int key, int action)> hook) {
 }
 
 void EditorHost::OnCursorPos(Window& w, const double x, const double y) {
+    const prism::Vec2 pointer = ToUi(w, x, y);
+    w.clickSequence.Move(pointer.x, pointer.y, kClickDragSlop);
     if (w.page && w.pageFloating && w.pageResizeEdges != 0 && m_main != nullptr) {
         const prism::Vec2 mp = ToUi(*m_main, x, y);
         const float dx = mp.x - w.pageResizeStart.x;
@@ -1952,7 +1995,7 @@ void EditorHost::OnCursorPos(Window& w, const double x, const double y) {
         }
         return;
     }
-    w.mouse = ToUi(w, x, y);
+    w.mouse = pointer;
     w.mouseInside = true;
     for (std::size_t i = 0; i < w.down.size(); ++i) {
         if (w.down[i]) {
@@ -2003,18 +2046,16 @@ void EditorHost::OnMouseButton(Window& w, const int button, const int action, co
     m_app->hostSetModifiers(w.mods);
     const int slot = ToViewButton(button);
     const prism::MouseButton prismButton = ToPrismButton(button);
+    const auto hitTarget = [&] {
+        EditorClickSequence::Target target;
+        m_app->runInWindow(w.id, [&] {
+            if (auto* hit = m_app->widgetAt(w.mouse)) target = hit->weak_from_this();
+        });
+        return target;
+    };
     if (action == GLFW_PRESS) {
-        const double now = glfwGetTime();
-        const float dx = w.mouse.x - w.lastClickPos.x;
-        const float dy = w.mouse.y - w.lastClickPos.y;
-        if (now - w.lastClickTime <= kDoubleClickSeconds && std::abs(dx) <= kDoubleClickSlop &&
-            std::abs(dy) <= kDoubleClickSlop) {
-            ++w.clickCount;
-        } else {
-            w.clickCount = 1;
-        }
-        w.lastClickTime = now;
-        w.lastClickPos = w.mouse;
+        const int clicks = w.clickSequence.Press(button, glfwGetTime(), w.mouse.x, w.mouse.y,
+                                                  hitTarget(), kDoubleClickSlop);
 
         if (slot >= 0) {
             const auto i = static_cast<std::size_t>(slot);
@@ -2043,7 +2084,7 @@ void EditorHost::OnMouseButton(Window& w, const int button, const int action, co
                 w.pageResizeStartBounds = w.pageBounds;
                 return;
             }
-            if (w.CaptionContains(w.mouse) && w.clickCount == 1) {
+            if (w.CaptionContains(w.mouse) && clicks == 1) {
                 w.pageDragging = true;
                 w.pageDragGrab = w.mouse;
             }
@@ -2067,7 +2108,7 @@ void EditorHost::OnMouseButton(Window& w, const int button, const int action, co
             // Windows moves and sizes the window itself from here: the native drag snaps to the screen
             // edges, restores a maximized window as it is dragged off, and keeps following the cursor
             // however fast it moves. The call returns once the button is released.
-            if (edges != 0 || (inCaption && w.clickCount == 1)) {
+            if (edges != 0 || (inCaption && clicks == 1)) {
                 static constexpr std::array<WPARAM, 16> kHit{
                     HTCAPTION, HTLEFT, HTRIGHT, HTCAPTION, HTTOP, HTTOPLEFT, HTTOPRIGHT, HTCAPTION,
                     HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCAPTION, HTCAPTION, HTCAPTION, HTCAPTION};
@@ -2075,12 +2116,25 @@ void EditorHost::OnMouseButton(Window& w, const int button, const int action, co
                 if (slot >= 0) {
                     w.down[static_cast<std::size_t>(slot)] = false;
                 }
+                // The native caption loop absorbs the release. Preserve double-click maximize
+                // for a stationary caption tap, but not for a native window move or resize.
+                POINT cursorBefore{}, cursorAfter{};
+                RECT boundsBefore{}, boundsAfter{};
+                const bool track = edges == 0 && GetCursorPos(&cursorBefore) && GetWindowRect(hwnd, &boundsBefore);
                 ReleaseCapture();
                 SendMessageW(hwnd, WM_NCLBUTTONDOWN, kHit[static_cast<std::size_t>(edges & 15)], 0);
+                if (track && GetCursorPos(&cursorAfter) && GetWindowRect(hwnd, &boundsAfter) &&
+                    EqualRect(&boundsBefore, &boundsAfter) &&
+                    std::abs(cursorAfter.x - cursorBefore.x) < kClickDragSlop * w.uiScale &&
+                    std::abs(cursorAfter.y - cursorBefore.y) < kClickDragSlop * w.uiScale) {
+                    static_cast<void>(w.clickSequence.Release(button, w.mouse.x, w.mouse.y, hitTarget(), kClickDragSlop));
+                } else {
+                    w.clickSequence.Cancel();
+                }
                 return;
             }
 #endif
-            if (inCaption && w.clickCount == 1 && maximized) {
+            if (inCaption && clicks == 1 && maximized) {
                 // Dragging a maximized window off its title bar restores it first (as the OS does),
                 // keeping the cursor over the same spot of the bar.
                 int fullW = 0;
@@ -2101,7 +2155,7 @@ void EditorHost::OnMouseButton(Window& w, const int button, const int action, co
                 const int newY = static_cast<int>(wy + sy - w.mouse.y * w.uiScale);
                 glfwSetWindowPos(w.window, newX, newY);
             }
-            if (edges != 0 || (inCaption && w.clickCount == 1)) {
+            if (edges != 0 || (inCaption && clicks == 1)) {
                 double cx = 0.0;
                 double cy = 0.0;
                 glfwGetCursorPos(w.window, &cx, &cy);
@@ -2117,13 +2171,21 @@ void EditorHost::OnMouseButton(Window& w, const int button, const int action, co
             }
         }
         if (prismButton != prism::MouseButton::None) {
-            m_app->windowMouseButton(w.id, w.mouse, prismButton, true, w.clickCount);
+            m_app->windowMouseButton(w.id, w.mouse, prismButton, true, clicks);
         }
     } else if (action == GLFW_RELEASE) {
+#if defined(__ANDROID__)
+        const bool cancelled = AE::Window::AndroidGlfwMouseReleaseCancelled();
+#else
+        constexpr bool cancelled = false;
+#endif
+        if (cancelled) w.clickSequence.Cancel();
+        const int clicks = cancelled ? 0 : w.clickSequence.Release(button, w.mouse.x, w.mouse.y, hitTarget(), kClickDragSlop);
         if (slot >= 0) {
             const auto i = static_cast<std::size_t>(slot);
             w.down[i] = false;
-            w.released[i] = true;
+            w.released[i] = !cancelled;
+            if (cancelled) w.clicked[i] = false;
         }
         const bool wasResize = w.dragMode == Window::DragMode::Resize;
         const bool wasMove = w.dragMode == Window::DragMode::Move;
@@ -2157,17 +2219,17 @@ void EditorHost::OnMouseButton(Window& w, const int button, const int action, co
         }
         if (!wasResize && !wasPageDrag && !wasPageResize && prismButton != prism::MouseButton::None) {
             prism::Vec2 dragLocal{};
-            if (Window* const target = DragTarget(w, dragLocal)) {
+            if (cancelled) m_app->cancelDragDrop();
+            if (Window* const target = cancelled ? nullptr : DragTarget(w, dragLocal)) {
                 // The drop lands in the window under the pointer; the press's own window then sees
                 // its release (outside its widgets) so its capture ends.
-                const int clicks = w.clickCount;
                 static_cast<void>(InTargetScope(w, *target, [this, target, dragLocal, prismButton, clicks] {
                     m_app->windowMouseButton(target->id, dragLocal, prismButton, false, clicks);
                 }));
                 m_app->cancelDragDrop();
             }
             w.dragOverWindow = -1;
-            m_app->windowMouseButton(w.id, w.mouse, prismButton, false, w.clickCount);
+            m_app->windowMouseButton(w.id, w.mouse, prismButton, false, clicks);
         }
     }
 }
@@ -2202,6 +2264,7 @@ void EditorHost::UpdateWindowDrag(Window& w) {
 }
 
 void EditorHost::OnScroll(Window& w, const double dx, const double dy) {
+    w.clickSequence.Cancel();
     w.wheel += static_cast<float>(dy);
     m_app->windowMouseWheel(w.id, w.mouse, prism::Vec2{static_cast<float>(dx), static_cast<float>(dy)});
 }
@@ -2242,6 +2305,7 @@ void EditorHost::OnChar(Window& w, const unsigned int codepoint) {
 void EditorHost::OnCursorEnter(Window& w, const int entered) {
     w.mouseInside = entered != 0;
     if (!w.mouseInside && w.dragMode == Window::DragMode::None) {
+        w.clickSequence.Cancel();
         m_app->windowMouseLeave(w.id);
     }
 }

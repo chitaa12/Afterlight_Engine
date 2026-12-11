@@ -1,10 +1,14 @@
 // Copyright (c) 2026 Westward Studio. All Rights Reserved.
 
 #include "animation_clip_asset.h"
+#include "ae_file_envelope.h"
+#include "ae_plugin.hpp"
+#include "model_animations.h"
 #include "native_plugin_host.h"
 #include "plugin_services_runtime.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -70,7 +74,7 @@ Asset::AnimationClipAsset RisingHand() {
 
 TEST(PluginAnimationService, APluginReadsAClipsSkeletonAndSamplesItsBones) {
     Notes().clear();
-    const std::filesystem::path file = std::filesystem::temp_directory_path() / "ae_plugin_animation_test.aeanim";
+    const std::filesystem::path file = std::filesystem::temp_directory_path() / "ae_plugin_animation_test.acast";
     ASSERT_TRUE(Asset::SaveAnimationClipAsset(RisingHand(), file));
     Argument() = file.generic_string();
 
@@ -83,6 +87,9 @@ TEST(PluginAnimationService, APluginReadsAClipsSkeletonAndSamplesItsBones) {
     EXPECT_TRUE(loaded.IsLoaded()) << loaded.message;
 
     EXPECT_TRUE(Noted("missing file: refused"));
+    EXPECT_TRUE(Noted("summary duration=1 rest=2 tracks=2 events=2"));
+    EXPECT_TRUE(Noted("missing summary: unchanged"));
+    EXPECT_TRUE(Noted("short summary: refused"));
     EXPECT_TRUE(Noted("info duration=1 bones=2 skeletal=1"));
     EXPECT_TRUE(Noted("id rising-hand"));
     EXPECT_TRUE(Noted("bone 0 Shoulder parent=-1 y=0"));
@@ -98,6 +105,40 @@ TEST(PluginAnimationService, APluginReadsAClipsSkeletonAndSamplesItsBones) {
 
     UnregisterRuntimePluginServices(services);
     std::filesystem::remove(file);
+}
+
+TEST(PluginAnimationService, V2PrefixKeepsEventsWithoutAccessingTheV3Slot) {
+    AeAnimationService v2{};
+    v2.header = {static_cast<std::uint32_t>(offsetof(AeAnimationService, inspectClipFile)), 2U};
+    v2.eventCount = [](const AeHost*, AeClip) -> std::uint32_t { return 0U; };
+    v2.clipEvent = [](const AeHost*, AeClip, std::uint32_t, AeClipEvent*) -> AeResult { return AE_ERR_NOT_FOUND; };
+    EXPECT_TRUE(ae::AnimationServiceHasEvents(&v2));
+    EXPECT_FALSE(ae::AnimationServiceHasClipInspector(&v2));
+    v2.header.version = 3U;  // A short host table cannot be trusted even if it claims the new version.
+    EXPECT_FALSE(ae::AnimationServiceHasClipInspector(&v2));
+    --v2.header.structSize;
+    EXPECT_FALSE(ae::AnimationServiceHasEvents(&v2));
+}
+
+TEST(PluginAnimationService, InspectorFindsAnEmbeddedTakeThroughTheSameSdk) {
+    Notes().clear();
+    const auto model = std::filesystem::temp_directory_path() / "ae_plugin_animation_embedded.asset";
+    ASSERT_TRUE(Asset::WriteAeFile(model, Asset::AssetKind::Mesh, {std::byte{0}}));
+    ASSERT_TRUE(Asset::SaveModelAnimations(model, {RisingHand()}));
+    Argument() = Asset::MakeEmbeddedClipPath(model, "rising-hand").generic_string();
+
+    Plugins::PluginServiceRegistry services;
+    ASSERT_TRUE(services.Register("ae.report.v1", &Report()));
+    ASSERT_TRUE(RegisterRuntimePluginServices(services));
+    Plugins::NativePluginRegistry registry;
+    Plugins::NativePluginHost host(registry, &services);
+    const auto loaded = host.Load(kAnimationPluginPath);
+    ASSERT_TRUE(loaded.IsLoaded()) << loaded.message;
+    EXPECT_TRUE(Noted("summary duration=1 rest=2 tracks=2 events=2"));
+    EXPECT_TRUE(Noted("half: hand y=2"));
+    EXPECT_TRUE(host.Unload("ae.test-animation"));
+    UnregisterRuntimePluginServices(services);
+    std::filesystem::remove(model);
 }
 
 } // namespace

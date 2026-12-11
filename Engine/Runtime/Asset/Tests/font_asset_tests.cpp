@@ -40,7 +40,7 @@ TEST(FontAssetTest, IsValid_AcceptsEverySfntMagicAndRejectsTheRest) {
 }
 
 TEST(FontAssetTest, SaveThenLoad_RoundTripsFamilyAndBytes) {
-    const std::filesystem::path path = "ae_font_asset_tests_roundtrip.aefont";
+    const std::filesystem::path path = "ae_font_asset_tests_roundtrip.asset";
     RemoveFiles({path});
     const FontAsset font{"Liberation Sans", SfntBytes(0x00010000U)};
     ASSERT_TRUE(SaveFontAsset(font, path));
@@ -52,15 +52,15 @@ TEST(FontAssetTest, SaveThenLoad_RoundTripsFamilyAndBytes) {
 }
 
 TEST(FontAssetTest, Save_RefusesInvalidAssetsWithoutWriting) {
-    const std::filesystem::path path = "ae_font_asset_tests_invalid.aefont";
+    const std::filesystem::path path = "ae_font_asset_tests_invalid.asset";
     RemoveFiles({path});
     EXPECT_FALSE(SaveFontAsset(FontAsset{"Family", {}}, path));
     EXPECT_FALSE(std::filesystem::exists(path));
 }
 
 TEST(FontAssetTest, Load_RejectsWrongKindAndTruncatedPayloads) {
-    const std::filesystem::path wrongKind = "ae_font_asset_tests_wrongkind.aefont";
-    const std::filesystem::path truncated = "ae_font_asset_tests_truncated.aefont";
+    const std::filesystem::path wrongKind = "ae_font_asset_tests_wrongkind.asset";
+    const std::filesystem::path truncated = "ae_font_asset_tests_truncated.asset";
     RemoveFiles({wrongKind, truncated});
     ASSERT_TRUE(WriteAeFile(wrongKind, AssetKind::Blob, {std::byte{0x01}}));
     ASSERT_TRUE(WriteAeFile(truncated, AssetKind::Font, {std::byte{0x01}, std::byte{0x02}}));

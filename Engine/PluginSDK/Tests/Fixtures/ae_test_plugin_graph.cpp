@@ -5,6 +5,7 @@
 
 #include "ae_graph.h"
 
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 
@@ -72,6 +73,16 @@ void Destroy(void*, void* instance) {
 int32_t Step(void*, void* raw, const AeGraphStepContext* context, const AeGraphStep* step, AeGraphPlayback* out) {
     auto* instance = static_cast<Instance*>(raw);
     ++instance->steps;
+    if (step->structSize >= sizeof(AeGraphStep)) {
+        if (step->isLive == 0) {
+            Note("preview owner: absent");
+        } else {
+            char source[96];
+            std::snprintf(source, sizeof(source), "live owner %u:%u node %u", static_cast<unsigned>(step->ownerIndex),
+                          static_cast<unsigned>(step->ownerGeneration), static_cast<unsigned>(step->graphNodeId));
+            Note(source);
+        }
+    }
     double speed = 0.0;
     float target[3] = {};
     if (g_graph->parameterNumber(context, "speed", &speed) != AE_OK) {
@@ -118,7 +129,8 @@ int32_t Initialize(const AeHost* host) {
         return 1;
     }
     AeGraphNodeType type{};
-    type.structSize = sizeof(type);
+    type.structSize = static_cast<uint32_t>(offsetof(AeGraphNodeType, flags));
+    type.flags = AE_GRAPH_NODE_HIDE_FROM_PALETTE; // Outside the advertised prefix; the host must ignore it.
     type.typeName = "test.fixture_graph";
     type.validate = &Validate;
     type.create = &Create;
@@ -134,7 +146,11 @@ int32_t Initialize(const AeHost* host) {
     type.typeName = "test.incomplete";
     type.step = nullptr;
     Note(g_graph->registerNodeType(host, &type) == AE_ERR_INVALID_ARGUMENT ? "incomplete: refused" : "incomplete: accepted");
-    return 0;
+    type.typeName = "test.legacy_graph";
+    type.structSize = sizeof(type);
+    type.step = &Step;
+    type.flags = AE_GRAPH_NODE_HIDE_FROM_PALETTE;
+    return g_graph->registerNodeType(host, &type) == AE_OK ? 0 : 3;
 }
 
 void Shutdown(const AeHost*) {

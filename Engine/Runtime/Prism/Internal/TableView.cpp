@@ -140,9 +140,13 @@ Rect TableView::headerCell(int col) const {
   return {m_rect.x + colX(d) - m_scrollX, m_rect.y, m_cols[size_t(col)].width, m_headerH};
 }
 
+float TableView::maxScrollX() const {
+  const float viewW = std::max(0.f, m_rect.w - (vBarNeeded() ? VScrollbar::W : 0.f));
+  return std::max(0.f, totalWidth() - viewW);
+}
+
 void TableView::clampScroll() {
-  float viewW = m_rect.w - (vBarNeeded() ? VScrollbar::W : 0.f);
-  m_scrollX = std::clamp(m_scrollX, 0.f, std::max(0.f, totalWidth() - viewW));
+  m_scrollX = std::clamp(m_scrollX, 0.f, maxScrollX());
   m_scrollY = std::clamp(m_scrollY, 0.f, std::max(0.f, contentHeight() - body().h));
 }
 
@@ -270,11 +274,20 @@ bool TableView::onMouseDown(const MouseEvent& e) {
     return true;
   }
   if (e.pos.y < bd.y) return false;
-  if (e.button == MouseButton::Left && singleSurf && vBarNeeded()) {
+  if (e.button == MouseButton::Left && Application::exists() &&
+      Application::get().pointerKind() == PointerKind::Touch) {
+    // A touch might become a scroll. Do not select or open the cell's menu on press.
     m_drag = Drag::TouchScroll;
-    m_touchStartY = m_touchLastY = e.pos.y;
-    m_dragMoved = false;
+    m_touchPress = e;
+    m_touchLast = e.pos;
+    m_touchAxis = TouchAxis::Pending;
+    return true;
   }
+  return pressBody(e);
+}
+
+bool TableView::pressBody(const MouseEvent& e) {
+  const Rect bd = body();
   int v = e.pos.y >= bd.y && e.pos.x <= m_rect.right() ? viewRowAt(e.pos.y - bd.y + m_scrollY) : -1;
   if (v < 0 || e.pos.y - bd.y + m_scrollY > contentHeight()) {
     if (e.button == MouseButton::Left && !m_sel.empty()) { m_sel.clear(); fire(); invalidate(); }
@@ -303,12 +316,20 @@ bool TableView::onMouseDown(const MouseEvent& e) {
 }
 
 bool TableView::onMouseUp(const MouseEvent& e) {
-  Drag d = m_drag; m_drag = Drag::None; m_bar.mouseUp();
+  const Drag d = m_drag;
   if (d == Drag::TouchScroll) {
-    const bool moved = m_dragMoved;
-    m_dragMoved = false;
-    return moved;
+    // Account for an up position that arrived without a final move.
+    onMouseMove(e);
+    m_drag = Drag::None;
+    if (m_touchAxis == TouchAxis::Pending && body().contains(e.pos)) {
+      MouseEvent tap = m_touchPress;
+      tap.pos = e.pos;
+      return pressBody(tap);
+    }
+    return true;
   }
+  m_drag = Drag::None;
+  m_bar.mouseUp();
   if (d == Drag::Reorder) {
     if (m_dragMoved) {
       float x = e.pos.x; int target = 0; float best = 1e9f;
@@ -333,18 +354,19 @@ bool TableView::onMouseUp(const MouseEvent& e) {
 bool TableView::onMouseMove(const MouseEvent& e) {
   if (m_drag == Drag::VBar) { m_bar.mouseMove(e.pos, body(), contentHeight(), m_scrollY); clampScroll(); invalidate(); return true; }
   if (m_drag == Drag::TouchScroll) {
-    if (!m_dragMoved && std::abs(e.pos.y - m_touchStartY) >= 6.f) {
-      m_dragMoved = true;
-      m_touchLastY = e.pos.y;
+    if (m_touchAxis == TouchAxis::Pending) {
+      const float dx = std::abs(e.pos.x - m_touchPress.pos.x);
+      const float dy = std::abs(e.pos.y - m_touchPress.pos.y);
+      if (std::max(dx, dy) < 6.f) return false;
+      if (dx > dy) m_touchAxis = maxScrollX() > 0.f ? TouchAxis::Horizontal : TouchAxis::Blocked;
+      else m_touchAxis = vBarNeeded() ? TouchAxis::Vertical : TouchAxis::Blocked;
     }
-    if (m_dragMoved) {
-      m_scrollY -= (e.pos.y - m_touchLastY);
-      m_touchLastY = e.pos.y;
-      clampScroll();
-      invalidate();
-      return true;
-    }
-    return false;
+    if (m_touchAxis == TouchAxis::Horizontal) m_scrollX -= e.pos.x - m_touchLast.x;
+    if (m_touchAxis == TouchAxis::Vertical) m_scrollY -= e.pos.y - m_touchLast.y;
+    m_touchLast = e.pos;
+    clampScroll();
+    invalidate();
+    return true;
   }
   if (m_drag == Drag::Resize) { setColumnWidth(m_dragCol, m_dragStartW + e.pos.x - m_dragStartX); return true; }
   if (m_drag == Drag::Reorder) {

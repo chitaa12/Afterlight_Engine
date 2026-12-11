@@ -21,7 +21,7 @@ namespace AE::PoseDrive {
 // `partner.distance`, `partner.height`), so which row fits from the front, the back or the side is the author's choice of
 // ranges and never a name in code. Each row also says where its anchor is put, how close the characters have to be to
 // it to start, and what each character does when the clip ends and when it is interrupted: let go back to the graph, hand
-// over to the host's ragdoll with a push, or play another clip. The file is `.aetakedown`.
+// over to the host's ragdoll with a push, or play another clip. The file is `.asset`.
 
 inline constexpr std::uint32_t kTakedownSchemaVersion = 1U;
 inline constexpr std::size_t kMaximumTakedownRows = 64U;
@@ -87,7 +87,7 @@ struct TakedownRow final {
 
 struct TakedownSet final {
     std::string id;
-    /// The animation library (a project path such as "Animations/moves.aeanimlib") whose clips the roles name; empty
+    /// The animation library (a project path such as "Animations/moves.asset") whose clips the roles name; empty
     /// when none is chosen yet. Everything that plays the set finds its clips there, so a node or a command needs
     /// only the set.
     std::string library;

@@ -42,8 +42,12 @@ public:
 
     /// Runs `command` ("start", "interrupt" or "state") with its arguments; the answer is always one JSON object.
     [[nodiscard]] std::string Run(const std::string& command, const std::string& argumentsJson);
+    /// Canonical Interaction commands use initiator, recipient and variant instead of legacy argument names.
+    [[nodiscard]] std::string RunInteraction(const std::string& command, const std::string& argumentsJson);
 
 private:
+    [[nodiscard]] std::string RunWithNames(const std::string& command, const std::string& argumentsJson, bool interaction);
+
     std::shared_ptr<TakedownSessions> m_sessions;
     PrepareLibraryFn m_prepare;
 };

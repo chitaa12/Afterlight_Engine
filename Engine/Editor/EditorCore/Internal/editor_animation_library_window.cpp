@@ -1,4 +1,4 @@
-// The Animation Library window's state: a `.aanl` opened from Content. The window itself is
+// The Animation Library window's state: a typed `.asset` opened from Content. The window itself is
 // PRISM's (shell/anim_library/editor_animation_library_editor). Direct edits (remove, reorder,
 // rename) write the file at once; bulk clip additions run one-by-one through the paced queue so
 // adding dozens or hundreds of animations never stalls the UI or spikes RAM.
@@ -19,6 +19,7 @@
 
 #include "animation_clip_asset.h"
 #include "animation_library_asset.h"
+#include "asset_type_registry.h"
 
 namespace AE::Editor {
 namespace {
@@ -46,7 +47,11 @@ struct AnimationLibraryLoadPayload final {
 
 [[nodiscard]] bool IsAnimClipPath(const std::filesystem::path& path) {
     const std::string extension = LowerAscii(Utf8GenericString(path.extension()));
-    return extension == ".aanm" || extension == ".aanm";
+    if (extension != ".acast") {
+        return false;
+    }
+    // Montages and older libraries can share the .acast suffix. Only true clips can be added.
+    return Asset::ExpectedAssetKindForPath(path) == Asset::AssetKind::Animation;
 }
 
 [[nodiscard]] std::string NormalizeRelativeFolderKey(const std::filesystem::path& folder) {
@@ -247,7 +252,7 @@ std::size_t Editor::AppendClipsToAnimationLibrary(
         m_animationLibraryWindow->assetPath.lexically_normal() == libraryAbsolute.lexically_normal()) {
         return 0U;
     }
-    // Direct synchronous funnel (e.g. single-file drop onto a closed `.aanl` in Content):
+    // Direct synchronous funnel (e.g. single-file drop onto a closed library in Content):
     // validates via streaming SAX summary so keyframe curves are never allocated in RAM.
     Asset::AnimationLibraryAsset library;
     if (!Asset::LoadAnimationLibraryAsset(libraryAbsolute, library)) {
@@ -292,7 +297,7 @@ void Editor::QueueClipsForAnimationLibrary(const std::filesystem::path& libraryA
     }
     if (clipAbsolutePaths.empty()) {
         if (m_animationLibraryWindow.has_value() && m_animationLibraryWindow->assetPath == libraryAbsolute) {
-            m_animationLibraryWindow->status = "Nothing new to add: only .aanm clips not already listed join.";
+            m_animationLibraryWindow->status = "Nothing new to add: only .acast clips not already listed join.";
             m_animationLibraryWindow->statusIsError = false;
         }
         return;
@@ -424,7 +429,7 @@ bool Editor::PollAnimationLibraryAddQueue(const std::size_t maxClips, const doub
                 queue.addedCount > 0U
                     ? (queue.addedCount == 1U ? "Added 1 clip."
                                               : "Added " + std::to_string(queue.addedCount) + " clips.")
-                    : "Nothing new to add: only .aanm clips not already listed join.";
+                    : "Nothing new to add: only .acast clips not already listed join.";
             m_animationLibraryWindow->statusIsError = false;
         }
     }
@@ -443,14 +448,15 @@ std::vector<std::filesystem::path> Editor::CollectAnimationClipsInFolder(
 
     if (!snapshot.entries.empty()) {
         for (const Asset::ProjectFileEntry& entry : snapshot.entries) {
-            if (entry.kind != Asset::ProjectFileEntryKind::File || !IsAnimClipPath(entry.relativePath)) {
+            // Search direct children only, and inspect their headers using actual on-disk paths.
+            if (entry.kind != Asset::ProjectFileEntryKind::File ||
+                NormalizeRelativeFolderKey(entry.relativePath.parent_path()) != targetFolder) {
                 continue;
             }
-            // Strictly direct `.aanm` files inside `relativeFolder` — nested subfolders are excluded.
-            if (NormalizeRelativeFolderKey(entry.relativePath.parent_path()) != targetFolder) {
-                continue;
+            const std::filesystem::path absolute = (snapshot.contentRoot / entry.relativePath).lexically_normal();
+            if (IsAnimClipPath(absolute)) {
+                clips.push_back(absolute);
             }
-            clips.push_back((snapshot.contentRoot / entry.relativePath).lexically_normal());
         }
     } else if (!snapshot.contentRoot.empty()) {
         const std::filesystem::path folderAbs =
@@ -494,7 +500,7 @@ std::optional<std::filesystem::path> Editor::CreateAnimationLibraryFromFolder(
     const std::string rawFolderName =
         normalizedFolder.empty() ? std::string{"Animations"} : Utf8String(relativeFolder.lexically_normal().filename());
     const std::string baseStem = SafeLibraryId(rawFolderName.empty() || rawFolderName == "." ? "Animations" : rawFolderName);
-    const std::filesystem::path libraryPath = MakeUniqueContentPath(folderAbs, baseStem, ".aanl");
+    const std::filesystem::path libraryPath = MakeUniqueContentPath(folderAbs, baseStem, ".asset");
 
     Asset::AnimationLibraryAsset library;
     library.libraryId = SafeLibraryId(Utf8String(libraryPath.stem()));
@@ -508,8 +514,10 @@ std::optional<std::filesystem::path> Editor::CreateAnimationLibraryFromFolder(
     static_cast<void>(assetDatabase.Save());
     RefreshProjectFileIndex();
 
-    static_cast<void>(OpenAnimationLibrary(libraryPath));
     QueueClipsForAnimationLibrary(libraryPath, clips);
+    // Open the already-queued library. Starting the async load first would make the
+    // queue reject the initial batch while this newly written library is still loading.
+    static_cast<void>(OpenAnimationLibrary(libraryPath));
     m_contentStatusMessage = "Created " + Utf8String(libraryPath.filename()) + " (" +
                              std::to_string(clips.size()) +
                              (clips.size() == 1U ? " animation)." : " animations).");

@@ -44,16 +44,36 @@ typedef struct AeProjectService {
      * file is missing, is not an envelope of `kind` (AE_ASSET_KIND_*), or is empty. Only what fits in `capacity` is
      * copied: call again with a bigger buffer when the size is larger. */
     uint32_t (*readAssetFile)(const AeHost* host, const char* absolutePath, uint32_t kind, uint8_t* data, uint32_t capacity);
+
+    /* Minor version 2: calls `callback` for registered project assets whose envelope header has `kind`.
+     * Reads only the fixed-size asset header, never the payload. */
+    uint32_t (*listAssets)(const AeHost* host, uint32_t kind, AeProjectFileFn callback, void* user);
 } AeProjectService;
 
-/* The kind numbers of asset files a plugin meets (the `kind` of readAssetFile and of ae.assets' writeAssetFile). */
-#define AE_ASSET_KIND_ANIMATION_LIBRARY 14u /* `.aeanimlib`: JSON payload "ae-animation-library-v1" */
-#define AE_ASSET_KIND_POSE_DATABASE 20u     /* `.aeposedb` */
-#define AE_ASSET_KIND_POSE_ROUTER 21u       /* `.aeposerouter`: JSON payload, the plugin reads it */
-#define AE_ASSET_KIND_POSE_TAKEDOWN 25u     /* `.aetakedown`: JSON payload (takedown set), the plugin reads it */
-#define AE_ASSET_KIND_POSE_INTERACTION 24u  /* `.aeinteraction`: JSON payload (interaction set), the plugin reads it */
-#define AE_ASSET_KIND_POSE_ENVIRONMENT 23u  /* `.aeenvironment`: JSON payload (environment profile), the plugin reads it */
-#define AE_ASSET_KIND_POSE_TRAVERSAL 22u    /* `.aetraversal`: JSON payload (traversal rules), the plugin reads it */
+/* Stable kind numbers used by typed asset registration and project read/write services. */
+#define AE_ASSET_KIND_SCENE 1u
+#define AE_ASSET_KIND_PREFAB 2u
+#define AE_ASSET_KIND_MESH 5u
+#define AE_ASSET_KIND_TEXTURE 6u
+#define AE_ASSET_KIND_SHADER 7u
+#define AE_ASSET_KIND_MATERIAL 8u
+#define AE_ASSET_KIND_DATA_TABLE 10u
+#define AE_ASSET_KIND_AUDIO 11u
+#define AE_ASSET_KIND_ANIMATION 12u
+#define AE_ASSET_KIND_SKELETON 13u
+#define AE_ASSET_KIND_ANIMATION_LIBRARY 14u
+#define AE_ASSET_KIND_FONT 15u
+#define AE_ASSET_KIND_MOTION_MONTAGE 16u
+#define AE_ASSET_KIND_MONTAGE_LIBRARY 17u
+#define AE_ASSET_KIND_BLUEPRINT 18u
+#define AE_ASSET_KIND_PARTICLE_SYSTEM 19u
+#define AE_ASSET_KIND_POSE_DATABASE 20u
+#define AE_ASSET_KIND_POSE_ROUTER 21u
+#define AE_ASSET_KIND_POSE_TRAVERSAL 22u
+#define AE_ASSET_KIND_POSE_ENVIRONMENT 23u
+#define AE_ASSET_KIND_POSE_INTERACTION 24u
+#define AE_ASSET_KIND_POSE_TAKEDOWN 25u
+#define AE_ASSET_KIND_POSE_SCHEMA 26u
 
 #ifdef __cplusplus
 } /* extern "C" */

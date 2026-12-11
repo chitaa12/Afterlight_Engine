@@ -170,7 +170,7 @@ constexpr std::string_view kBmpSignature{"BM", 2U};
         }
 
         const std::filesystem::path texturePath =
-            destinationPath.parent_path() / (std::string(textureStem) + (destinationPath.extension() == ".amdl" ? ".atex" : ".aetex"));
+            destinationPath.parent_path() / (std::string(textureStem) + (".asset"));
         if (!PublishAssetAtomically(
                 texturePath, options.importerName, options.temporarySuffix,
                 [&texture](const std::filesystem::path& temporaryPath) {

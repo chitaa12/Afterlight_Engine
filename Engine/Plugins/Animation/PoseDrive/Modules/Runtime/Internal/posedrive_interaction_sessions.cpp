@@ -46,24 +46,24 @@ void TakedownSessions::Keep(SessionInfo info) {
 SessionStart TakedownSessions::Start(const StartRequest& request) {
     SessionStart result;
     if (!m_deps.world || !m_deps.findSet || !m_deps.clipDuration) {
-        result.problem = "takedowns are not set up here";
+        result.problem = "interactions are not set up here";
         return result;
     }
     if (request.attacker.empty() || request.victim.empty() || request.attacker == request.victim) {
-        result.problem = "a takedown needs two different characters";
+        result.problem = "an interaction needs two different characters";
         return result;
     }
     if (m_running.size() >= kMaximumActive) {
-        result.problem = "too many takedowns are running";
+        result.problem = "too many interactions are running";
         return result;
     }
     if (InUse(request.attacker) || InUse(request.victim)) {
-        result.problem = "a character is in a takedown already";
+        result.problem = "a character is already in an interaction";
         return result;
     }
     const std::shared_ptr<const TakedownSet> set = m_deps.findSet(request.set);
     if (set == nullptr) {
-        result.problem = "the takedown set \"" + request.set + "\" is not in the project";
+        result.problem = "the interaction set \"" + request.set + "\" is not in the project";
         return result;
     }
     PlanarPose attackerPose;
@@ -92,7 +92,7 @@ SessionStart TakedownSessions::Start(const StartRequest& request) {
     } else {
         const TakedownRow* named = FindRow(*set, request.row);
         if (named == nullptr) {
-            result.problem = "the takedown set \"" + request.set + "\" has no row \"" + request.row + "\"";
+            result.problem = "the interaction set \"" + request.set + "\" has no row \"" + request.row + "\"";
             return result;
         }
         row = static_cast<std::size_t>(named - set->rows.data());
@@ -184,11 +184,11 @@ void TakedownSessions::Update(const double deltaSeconds) {
         running.info.state = report.state;
         running.info.reason = report.reason;
         for (const std::string& what : report.refused) {
-            m_notices.push_back("takedown " + std::to_string(running.info.id) + ": " + what);
+            m_notices.push_back("interaction " + std::to_string(running.info.id) + ": " + what);
         }
         for (const std::string& who : report.ragdollUnavailable) {
             running.info.ragdollUnavailable.push_back(who);
-            m_notices.push_back("takedown " + std::to_string(running.info.id) + ": the world cannot ragdoll " + who + "; it was released instead");
+            m_notices.push_back("interaction " + std::to_string(running.info.id) + ": the world cannot ragdoll " + who + "; it was released instead");
         }
         if (report.finished) {
             running.info.finished = true;

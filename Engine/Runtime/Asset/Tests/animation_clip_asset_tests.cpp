@@ -40,7 +40,7 @@ AnimationClipAsset MakeValidClip() {
 } // namespace
 
 TEST(AnimationClipAssetTest, SaveThenLoad_RoundTripsBoundedPoseSamplesAndEvents) {
-    const std::filesystem::path path = TestPath("ae_animation_clip_asset_round_trip.aeanim");
+    const std::filesystem::path path = TestPath("ae_animation_clip_asset_round_trip.acast");
     std::filesystem::remove(path);
     const AnimationClipAsset original = MakeValidClip();
     ASSERT_TRUE(SaveAnimationClipAsset(original, path));
@@ -58,7 +58,7 @@ TEST(AnimationClipAssetTest, SaveThenLoad_RoundTripsBoundedPoseSamplesAndEvents)
 }
 
 TEST(AnimationClipAssetTest, SaveRejectsInvalidClipWithoutPublishingDestination) {
-    const std::filesystem::path path = TestPath("ae_animation_clip_asset_invalid.aeanim");
+    const std::filesystem::path path = TestPath("ae_animation_clip_asset_invalid.acast");
     std::filesystem::remove(path);
     AnimationClipAsset invalid = MakeValidClip();
     invalid.samples[1].timeSeconds = 1.25;
@@ -67,7 +67,7 @@ TEST(AnimationClipAssetTest, SaveRejectsInvalidClipWithoutPublishingDestination)
 }
 
 TEST(AnimationClipAssetTest, LoadWrongEnvelopeKindPreservesExistingOutput) {
-    const std::filesystem::path path = TestPath("ae_animation_clip_asset_wrong_kind.aeanim");
+    const std::filesystem::path path = TestPath("ae_animation_clip_asset_wrong_kind.acast");
     std::filesystem::remove(path);
     const std::vector<std::byte> payload{std::byte{'{'}, std::byte{'}'}};
     ASSERT_TRUE(WriteAeFile(path, AssetKind::Mesh, payload));
@@ -81,7 +81,7 @@ TEST(AnimationClipAssetTest, LoadWrongEnvelopeKindPreservesExistingOutput) {
 }
 
 TEST(AnimationClipAssetTest, SkeletalClipRoundTripsItsBoneTracks) {
-    const std::filesystem::path path = TestPath("ae_animation_clip_asset_skeletal.aeanim");
+    const std::filesystem::path path = TestPath("ae_animation_clip_asset_skeletal.acast");
     std::filesystem::remove(path);
     AnimationClipAsset clip;
     clip.clipId = "run";
@@ -103,7 +103,7 @@ TEST(AnimationClipAssetTest, SkeletalClipRoundTripsItsBoneTracks) {
 }
 
 TEST(AnimationClipAssetTest, RestSkeletonAndConformedFlagRoundTripAsVersionThree) {
-    const std::filesystem::path path = TestPath("ae_animation_clip_asset_rest.aeanim");
+    const std::filesystem::path path = TestPath("ae_animation_clip_asset_rest.acast");
     std::filesystem::remove(path);
     AnimationClipAsset clip;
     clip.clipId = "run";
@@ -172,7 +172,7 @@ TEST(AnimationClipAssetTest, BoneTracksAreValidatedLikeTheObjectTrack) {
 }
 
 TEST(AnimationClipAssetTest, AVersionOneFileStillLoads) {
-    const std::filesystem::path path = TestPath("ae_animation_clip_asset_v1.aeanim");
+    const std::filesystem::path path = TestPath("ae_animation_clip_asset_v1.acast");
     std::filesystem::remove(path);
     const std::string text =
         R"({"schema":"ae-animation-v1","clipId":"door","durationSeconds":1.0,"events":[],"samples":[)"
@@ -213,7 +213,7 @@ TEST(AnimationClipAssetTest, FacialClipWithOnlyMorphTracksIsValid) {
 }
 
 TEST(AnimationClipAssetTest, MorphTracksRoundTripAsVersionFour) {
-    const std::filesystem::path path = TestPath("morph_track_round_trip.aeanim");
+    const std::filesystem::path path = TestPath("morph_track_round_trip.acast");
     std::filesystem::remove(path);
     const AnimationClipAsset original = MakeFacialClip();
     ASSERT_TRUE(SaveAnimationClipAsset(original, path));
@@ -229,7 +229,7 @@ TEST(AnimationClipAssetTest, MorphTracksRoundTripAsVersionFour) {
 TEST(AnimationClipAssetTest, ClipWithoutMorphTracksStaysOnItsOldSchema) {
     // The schema version is a promise about what an older engine can read. A clip with no blend
     // shapes must not claim v4 merely because the format learned about them.
-    const std::filesystem::path path = TestPath("morph_free_clip.aeanim");
+    const std::filesystem::path path = TestPath("morph_free_clip.acast");
     std::filesystem::remove(path);
     const AnimationClipAsset clip = MakeValidClip();
     ASSERT_TRUE(SaveAnimationClipAsset(clip, path));
@@ -289,7 +289,7 @@ TEST(AnimationClipAssetTest, AClipWithNoMovementAtAllIsStillRejected) {
 namespace AE::Asset::Tests {
 
 TEST(AnimationClipAssetTest, OtherObjectTracksRoundTripAndOnlyAClipWithThemWritesThem) {
-    const std::filesystem::path path = TestPath("object_tracks_round_trip.aeanim");
+    const std::filesystem::path path = TestPath("object_tracks_round_trip.acast");
     std::filesystem::remove(path);
     AnimationClipAsset clip = MakeValidClip();
     AnimationAssetBoneTrack wheel;
@@ -324,13 +324,19 @@ TEST(AnimationClipAssetTest, OtherObjectTracksRoundTripAndOnlyAClipWithThemWrite
 TEST(AnimationClipAssetTest, InspectSummaryMatchesFullLoadAcrossSchemasAndStates) {
     const std::filesystem::path dir = ::AE::Tests::MakeTestCaseDirectory();
     // 1. Object-only v2 clip (no rest, no bones).
-    const std::filesystem::path objPath = dir / "obj.aeanim";
+    const std::filesystem::path objPath = dir / "obj.acast";
     ASSERT_TRUE(SaveAnimationClipAsset(MakeValidClip(), objPath));
     const AnimationClipSummary objSummary = InspectAnimationClipFileSummary(objPath);
     EXPECT_TRUE(objSummary.valid);
     EXPECT_FALSE(objSummary.conformed);
     EXPECT_FALSE(objSummary.hasRest);
     EXPECT_FALSE(objSummary.hasBones);
+    EXPECT_EQ(objSummary.objectSampleCount, 2U);
+    EXPECT_EQ(objSummary.eventCount, 1U);
+    EXPECT_EQ(objSummary.boneTrackCount, 0U);
+    EXPECT_EQ(objSummary.objectTrackCount, 0U);
+    EXPECT_EQ(objSummary.restBoneCount, 0U);
+    EXPECT_EQ(objSummary.morphTrackCount, 0U);
 
     // 2. Skeletal v3 clip with rest skeleton, unconformed.
     AnimationClipAsset skel;
@@ -340,28 +346,47 @@ TEST(AnimationClipAssetTest, InspectSummaryMatchesFullLoadAcrossSchemasAndStates
     skel.bones = {AnimationAssetBoneTrack{"Hips", {{0.0, pose}, {0.5, pose}}}};
     skel.rest = {AnimationAssetRestBone{"Hips", -1, {0.0F, 1.0F, 0.0F}, {}, {1.0F, 1.0F, 1.0F}}};
     skel.conformed = false;
-    const std::filesystem::path readyPath = dir / "ready.aeanim";
+    const std::filesystem::path readyPath = dir / "ready.acast";
     ASSERT_TRUE(SaveAnimationClipAsset(skel, readyPath));
     const AnimationClipSummary readySummary = InspectAnimationClipFileSummary(readyPath);
     EXPECT_TRUE(readySummary.valid);
     EXPECT_FALSE(readySummary.conformed);
     EXPECT_TRUE(readySummary.hasRest);
     EXPECT_TRUE(readySummary.hasBones);
+    EXPECT_EQ(readySummary.boneTrackCount, 1U);
+    EXPECT_EQ(readySummary.restBoneCount, 1U);
 
     // 3. Skeletal v3 clip already conformed.
     skel.conformed = true;
-    const std::filesystem::path donePath = dir / "done.aeanim";
+    const std::filesystem::path donePath = dir / "done.acast";
     ASSERT_TRUE(SaveAnimationClipAsset(skel, donePath));
     const AnimationClipSummary doneSummary = InspectAnimationClipFileSummary(donePath);
     EXPECT_TRUE(doneSummary.valid);
     EXPECT_TRUE(doneSummary.conformed);
     EXPECT_TRUE(doneSummary.hasRest);
     EXPECT_TRUE(doneSummary.hasBones);
+    EXPECT_EQ(doneSummary.boneTrackCount, 1U);
+    EXPECT_EQ(doneSummary.restBoneCount, 1U);
 
     // 4. Corrupt payload reports invalid.
     const std::vector<std::byte> junk{std::byte{'{'}, std::byte{'!'}};
     EXPECT_FALSE(InspectAnimationClipSummary(junk).valid);
-    EXPECT_FALSE(InspectAnimationClipFileSummary(dir / "missing.aeanim").valid);
+    EXPECT_FALSE(InspectAnimationClipFileSummary(dir / "missing.acast").valid);
+}
+
+TEST(AnimationClipAssetTest, InspectSummaryBoundsOnlyTheTopLevelTrackEntries) {
+    const auto inspect = [](const std::string& json) {
+        return InspectAnimationClipSummary(std::as_bytes(std::span{json.data(), json.size()}));
+    };
+    const std::string prefix = R"({"schema":"ae-animation-v3","clipId":"x","durationSeconds":1,"samples":[],"events":[],"bones":[)";
+    const auto one = inspect(prefix + R"({"samples":[{}, {}, {}]}]})");
+    ASSERT_TRUE(one.valid);
+    EXPECT_EQ(one.boneTrackCount, 1U);
+    EXPECT_EQ(one.objectSampleCount, 0U);
+    EXPECT_FALSE(inspect(prefix + "[[0]]}").valid);
+    std::string tooMany = prefix + "{}";
+    for (std::size_t i = 0U; i < kMaximumAnimationAssetBones; ++i) tooMany += ",{}";
+    EXPECT_FALSE(inspect(tooMany + "]}").valid);
 }
 
 } // namespace AE::Asset::Tests

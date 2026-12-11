@@ -1,13 +1,17 @@
 // Copyright (c) 2026 Westward Studio. All Rights Reserved.
 #include "model_animations.h"
+#include "model_payload_reader.h"
 
 #include "ae_file_envelope.h"
+#include "logging_macros.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <fstream>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <utility>
 
 namespace AE::Asset {
@@ -64,110 +68,144 @@ struct Take final {
     std::uint32_t payloadBytes = 0U;
 };
 
-[[nodiscard]] bool ReadTakes(const std::vector<std::byte>& payload, std::vector<Take>& out, std::uint64_t* stamp = nullptr) {
-    out.clear();
-    const std::optional<std::size_t> start = SectionStart(payload);
-    if (!start.has_value()) {
+// A model is an uncompressed envelope. The section and each clip have independent lengths;
+// opening an Entity or listing its takes must not materialize every clip in the file.
+class ModelInput final {
+public:
+    explicit ModelInput(const std::filesystem::path& path) {
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(path, error)) return;
+        stream.open(path, std::ios::binary);
+        if (!stream) return;
+        const auto header = ReadAeFileHeader(stream, size);
+        if (!header) return;
+        if (header->assetType != AssetKind::Mesh) { wrongKind = header->assetType; return; }
+        limit = geometryBytes = size;
+        valid = true;
+        if (size < kFooterBytes) return;
+        const std::uint64_t end = size - kFooterBytes;
+        std::uint64_t offset = 0;
+        std::uint32_t footerTag = 0, sectionTag = 0;
+        if (!Seek(end) || !ReadValue(offset) || !ReadValue(footerTag)) { valid = false; return; }
+        if (footerTag != kModelAnimationSectionTag || offset > end || end - offset < sizeof(sectionTag)) return;
+        if (!Seek(offset) || !ReadValue(sectionTag)) { valid = false; return; }
+        if (sectionTag == kModelAnimationSectionTag) geometryBytes = offset;
+    }
+
+    bool Geometry(const std::filesystem::path& path, std::vector<std::byte>& result) {
+        if (wrongKind) {
+            AE_ERROR("MeshAsset: \"{}\" is not a mesh file (asset type {})", path.string(), static_cast<std::uint32_t>(*wrongKind));
+            return false;
+        }
+        if (!valid || !Seek(0)) {
+            AE_ERROR("MeshAsset: could not read mesh geometry from {}", path.string());
+            return false;
+        }
+        result.resize(static_cast<std::size_t>(geometryBytes));
+        return Bytes(result.data(), result.size());
+    }
+
+    bool Index(std::vector<Take>& takes, std::uint64_t& stamp) {
+        if (!valid) return false;
+        if (geometryBytes == size) return true;
+        // The footer is never clip data. Reject a length that extends even one byte into it.
+        limit = size - kFooterBytes;
+        std::uint32_t version = 0, count = 0;
+        if (!Seek(geometryBytes + sizeof(std::uint32_t)) || !ReadValue(version) ||
+            version < 1U || version > kVersion || !ReadValue(count) || count > 65536U ||
+            (version >= 2U && !ReadValue(stamp))) return false;
+        for (std::uint32_t i = 0; i < count; ++i) {
+            Take take;
+            std::uint32_t nameBytes = 0;
+            if (!ReadValue(nameBytes) || nameBytes > 4096U || nameBytes > limit - pos) return false;
+            take.name.resize(nameBytes);
+            if (!Bytes(take.name.data(), nameBytes) || !ReadValue(take.duration) ||
+                !ReadValue(take.payloadBytes) || take.payloadBytes > limit - pos) return false;
+            take.payloadAt = static_cast<std::size_t>(pos);
+            if (!Seek(pos + take.payloadBytes)) return false;
+            takes.push_back(std::move(take));
+        }
         return true;
     }
-    std::size_t at = *start + sizeof(std::uint32_t);
-    std::uint32_t version = 0U;
-    std::uint32_t count = 0U;
-    std::uint64_t source = 0U;
-    if (!Read(payload, at, version) || version < 1U || version > kVersion || !Read(payload, at, count) || count > 65536U ||
-        (version >= 2U && !Read(payload, at, source))) {
-        return false;
+
+    bool Payload(const Take& take, std::vector<std::byte>& result) {
+        if (take.payloadBytes > kMaximumAnimationAssetPayloadBytes || !Seek(take.payloadAt)) return false;
+        result.resize(take.payloadBytes);
+        return Bytes(result.data(), result.size());
     }
-    if (stamp != nullptr) {
-        *stamp = source;
+
+private:
+    bool Seek(std::uint64_t at) {
+        if (at > limit) return false;
+        stream.seekg(static_cast<std::streamoff>(kAeFileEnvelopeHeaderBytes + at));
+        pos = at;
+        return static_cast<bool>(stream);
     }
-    for (std::uint32_t i = 0U; i < count; ++i) {
-        Take take;
-        std::uint32_t nameBytes = 0U;
-        if (!Read(payload, at, nameBytes) || nameBytes > 4096U || payload.size() - at < nameBytes) {
-            return false;
-        }
-        take.name.assign(reinterpret_cast<const char*>(payload.data() + at), nameBytes);
-        at += nameBytes;
-        if (!Read(payload, at, take.duration) || !Read(payload, at, take.payloadBytes) || payload.size() - at < take.payloadBytes) {
-            return false;
-        }
-        take.payloadAt = at;
-        at += take.payloadBytes;
-        out.push_back(std::move(take));
+    bool Bytes(void* dest, std::size_t count) {
+        if (count > limit - pos) return false;
+        if (count != 0 && !stream.read(static_cast<char*>(dest), static_cast<std::streamsize>(count))) return false;
+        pos += count;
+        return true;
     }
-    return true;
-}
+    template <class T> bool ReadValue(T& v) { return Bytes(&v, sizeof(T)); }
+
+    std::ifstream stream;
+    std::uint64_t size = 0, geometryBytes = 0, pos = 0, limit = 0;
+    std::optional<AssetKind> wrongKind;
+    bool valid = false;
+};
 
 [[nodiscard]] std::optional<std::vector<std::byte>> ReadMeshPayload(const std::filesystem::path& model) {
-    const std::optional<std::pair<AeFileHeader, std::vector<std::byte>>> file = ReadAeFile(model);
+    auto file = ReadAeFile(model);
     if (!file.has_value() || file->first.assetType != AssetKind::Mesh) {
         return std::nullopt;
     }
-    return file->second;
+    return std::move(file->second);
 }
 
 } // namespace
 
+bool ReadModelGeometryPayload(const std::filesystem::path& model, std::vector<std::byte>& geometry) {
+    return ModelInput(model).Geometry(model, geometry);
+}
+
 std::vector<ModelAnimationEntry> ListModelAnimations(const std::filesystem::path& model) {
-    std::vector<ModelAnimationEntry> out;
-    std::error_code error;
-    if (!std::filesystem::is_regular_file(model, error)) {
-        return out;
-    }
-    const std::optional<std::vector<std::byte>> payload = ReadMeshPayload(model);
+    ModelInput file(model);
     std::vector<Take> takes;
-    if (!payload.has_value() || !ReadTakes(*payload, takes)) {
-        return out;
-    }
-    for (const Take& take : takes) {
-        out.push_back(ModelAnimationEntry{take.name, take.duration});
-    }
+    std::uint64_t stamp = 0;
+    if (!file.Index(takes, stamp)) return {};
+    std::vector<ModelAnimationEntry> out;
+    out.reserve(takes.size());
+    for (Take& take : takes) out.push_back({std::move(take.name), take.duration});
     return out;
 }
 
 bool LoadModelAnimation(const std::filesystem::path& model, const std::string& name, AnimationClipAsset& outClip) {
-    const std::optional<std::vector<std::byte>> payload = ReadMeshPayload(model);
+    ModelInput file(model);
     std::vector<Take> takes;
-    if (!payload.has_value() || !ReadTakes(*payload, takes)) {
-        return false;
-    }
+    std::uint64_t stamp = 0;
+    if (!file.Index(takes, stamp)) return false;
+    std::vector<std::byte> bytes;
     for (const Take& take : takes) {
-        if (take.name == name) {
-            const std::vector<std::byte> clip(payload->begin() + static_cast<std::ptrdiff_t>(take.payloadAt),
-                                              payload->begin() + static_cast<std::ptrdiff_t>(take.payloadAt + take.payloadBytes));
-            return ParseAnimationClipPayload(clip, outClip);
-        }
+        if (take.name == name) return file.Payload(take, bytes) && ParseAnimationClipPayload(bytes, outClip);
     }
     return false;
 }
 
-bool LoadAllModelAnimations(const std::filesystem::path& model,
-                               std::vector<AnimationClipAsset>& outClips,
-                               std::uint64_t* outStamp) {
+bool LoadAllModelAnimations(const std::filesystem::path& model, std::vector<AnimationClipAsset>& outClips,
+                            std::uint64_t* outStamp) {
     outClips.clear();
-    if (outStamp != nullptr) {
-        *outStamp = 0U;
-    }
-    std::error_code error;
-    if (!std::filesystem::is_regular_file(model, error)) {
-        return false;
-    }
-    const std::optional<std::vector<std::byte>> payload = ReadMeshPayload(model);
+    if (outStamp != nullptr) *outStamp = 0U;
+    ModelInput file(model);
     std::vector<Take> takes;
-    std::uint64_t stamp = 0U;
-    if (!payload.has_value() || !ReadTakes(*payload, takes, &stamp)) {
-        return false;
-    }
-    if (outStamp != nullptr) {
-        *outStamp = stamp;
-    }
+    std::uint64_t stamp = 0;
+    if (!file.Index(takes, stamp)) return false;
+    if (outStamp != nullptr) *outStamp = stamp;
     outClips.reserve(takes.size());
+    std::vector<std::byte> bytes;
     for (const Take& take : takes) {
-        const std::vector<std::byte> bytes(payload->begin() + static_cast<std::ptrdiff_t>(take.payloadAt),
-                                           payload->begin() + static_cast<std::ptrdiff_t>(take.payloadAt + take.payloadBytes));
         AnimationClipAsset clip;
-        if (ParseAnimationClipPayload(bytes, clip)) {
+        if (file.Payload(take, bytes) && ParseAnimationClipPayload(bytes, clip)) {
             clip.clipId = take.name;
             outClips.push_back(std::move(clip));
         }
@@ -175,23 +213,29 @@ bool LoadAllModelAnimations(const std::filesystem::path& model,
     return true;
 }
 
-bool InspectModelAnimationsSummary(
-    const std::filesystem::path& model,
+AnimationClipSummary InspectModelAnimationSummary(const std::filesystem::path& model, const std::string& name) {
+    ModelInput file(model);
+    std::vector<Take> takes;
+    std::uint64_t stamp = 0;
+    if (!file.Index(takes, stamp)) return {};
+    std::vector<std::byte> bytes;
+    for (const Take& take : takes) {
+        if (take.name == name) return file.Payload(take, bytes) ? InspectAnimationClipSummary(bytes) : AnimationClipSummary{};
+    }
+    return {};
+}
+
+bool InspectModelAnimationsSummary(const std::filesystem::path& model,
     std::vector<std::pair<std::string, AnimationClipSummary>>& outSummaries) {
     outSummaries.clear();
-    std::error_code error;
-    if (!std::filesystem::is_regular_file(model, error)) {
-        return false;
-    }
-    const std::optional<std::vector<std::byte>> payload = ReadMeshPayload(model);
+    ModelInput file(model);
     std::vector<Take> takes;
-    if (!payload.has_value() || !ReadTakes(*payload, takes)) {
-        return false;
-    }
+    std::uint64_t stamp = 0;
+    if (!file.Index(takes, stamp)) return false;
     outSummaries.reserve(takes.size());
+    std::vector<std::byte> bytes;
     for (const Take& take : takes) {
-        const std::span<const std::byte> bytes(payload->data() + take.payloadAt, take.payloadBytes);
-        outSummaries.emplace_back(take.name, InspectAnimationClipSummary(bytes));
+        outSummaries.emplace_back(take.name, file.Payload(take, bytes) ? InspectAnimationClipSummary(bytes) : AnimationClipSummary{});
     }
     return true;
 }
@@ -205,16 +249,10 @@ std::vector<std::byte> ExtractModelAnimationSection(const std::vector<std::byte>
 }
 
 std::uint64_t ReadModelAnimationStamp(const std::filesystem::path& model) {
-    std::error_code error;
-    if (!std::filesystem::is_regular_file(model, error)) {
-        return 0U;
-    }
-    const std::optional<std::vector<std::byte>> payload = ReadMeshPayload(model);
+    ModelInput file(model);
     std::vector<Take> takes;
-    std::uint64_t stamp = 0U;
-    if (!payload.has_value() || !ReadTakes(*payload, takes, &stamp) || takes.empty()) {
-        return 0U;
-    }
+    std::uint64_t stamp = 0;
+    if (!file.Index(takes, stamp) || takes.empty()) return 0U;
     return stamp;
 }
 
@@ -258,7 +296,8 @@ bool SplitEmbeddedClipPath(const std::filesystem::path& path, std::filesystem::p
         return false;
     }
     const std::string file = text.substr(0U, hash);
-    if (file.size() < 8U || file.compare(file.size() - 8U, 8U, ".aemodel") != 0) {
+    constexpr std::string_view kModelExtension = ".asset";
+    if (file.size() <= kModelExtension.size() || !file.ends_with(kModelExtension)) {
         return false;
     }
     outModel = std::filesystem::path{std::u8string_view{reinterpret_cast<const char8_t*>(file.data()), file.size()}};
@@ -276,7 +315,7 @@ std::string AssetDisplayName(const std::filesystem::path& path) {
     if (!SplitEmbeddedClipPath(path, model, take)) {
         return utf8Of(path.stem());
     }
-    // "Hero.fbx.aemodel" reads as "Hero".
+    // "Hero.fbx.asset" reads as "Hero".
     std::filesystem::path owner = model.stem();
     while (owner.has_extension()) {
         owner = owner.stem();

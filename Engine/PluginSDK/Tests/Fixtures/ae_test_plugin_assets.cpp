@@ -5,6 +5,7 @@
 
 #include "ae_assets.h"
 
+#include <cstddef>
 #include <string>
 
 namespace {
@@ -56,8 +57,10 @@ int32_t Initialize(const AeHost* host) {
     g_assets = assets;
     g_host = host;
     AeAssetTypeDesc type{};
-    type.structSize = sizeof(type);
-    type.extension = ".aetest";
+    // Simulate the descriptor shipped before the optional flags field.
+    type.structSize = static_cast<uint32_t>(offsetof(AeAssetTypeDesc, flags));
+    type.extension = ".asset";
+    type.assetKind = AE_ASSET_KIND_POSE_DATABASE;
     type.label = "Test Asset";
     type.addGroup = "Tests";
     type.create = &Create;
@@ -69,7 +72,12 @@ int32_t Initialize(const AeHost* host) {
     Note(assets->registerAssetType(host, &type) == AE_ERR_BUSY ? "second register: busy" : "second register: accepted");
     type.extension = "no-dot";
     Note(assets->registerAssetType(host, &type) == AE_OK ? "bad extension: accepted" : "bad extension: refused");
-    return 0;
+    type.structSize = sizeof(type);
+    type.extension = ".aetest";
+    type.assetKind = 0U;
+    type.label = "Legacy Test Asset";
+    type.flags = AE_ASSET_TYPE_HIDE_FROM_ADD;
+    return assets->registerAssetType(host, &type) == AE_OK ? 0 : 3;
 }
 
 void Shutdown(const AeHost*) {

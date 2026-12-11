@@ -34,7 +34,7 @@ TEST(PoseEnvironmentAssetTest, ARegisteredExtensionMapsToItsKind) {
 }
 
 TEST(PoseEnvironmentAssetTest, SaveThenLoadRoundTripsTheText) {
-    const std::filesystem::path path = TestPath("ae_pose_environment_round_trip.aeenvironment");
+    const std::filesystem::path path = TestPath("ae_pose_environment_round_trip.asset");
     std::filesystem::remove(path);
     const PoseEnvironmentAsset original = MakeAsset();
     ASSERT_TRUE(SavePoseEnvironmentAsset(original, path));
@@ -62,7 +62,7 @@ TEST(PoseEnvironmentAssetTest, ValidationRefusesWhatCannotBeStored) {
 }
 
 TEST(PoseEnvironmentAssetTest, AnInvalidAssetIsNotWritten) {
-    const std::filesystem::path path = TestPath("ae_pose_environment_invalid.aeenvironment");
+    const std::filesystem::path path = TestPath("ae_pose_environment_invalid.asset");
     std::filesystem::remove(path);
     PoseEnvironmentAsset bad = MakeAsset();
     bad.json = "nope";
@@ -71,7 +71,7 @@ TEST(PoseEnvironmentAssetTest, AnInvalidAssetIsNotWritten) {
 }
 
 TEST(PoseEnvironmentAssetTest, ALoadRefusesAnotherKindAndLeavesTheOutputAlone) {
-    const std::filesystem::path path = TestPath("ae_pose_environment_wrong_kind.aeanimlib");
+    const std::filesystem::path path = TestPath("ae_pose_environment_wrong_kind.acast");
     std::filesystem::remove(path);
     AnimationLibraryAsset library;
     library.libraryId = "lib";
@@ -80,7 +80,7 @@ TEST(PoseEnvironmentAssetTest, ALoadRefusesAnotherKindAndLeavesTheOutputAlone) {
     const PoseEnvironmentAsset before = out;
     EXPECT_FALSE(LoadPoseEnvironmentAsset(path, out));
     EXPECT_EQ(out, before);
-    EXPECT_FALSE(LoadPoseEnvironmentAsset(TestPath("ae_pose_environment_missing.aeenvironment"), out));
+    EXPECT_FALSE(LoadPoseEnvironmentAsset(TestPath("ae_pose_environment_missing.asset"), out));
     std::filesystem::remove(path);
 }
 

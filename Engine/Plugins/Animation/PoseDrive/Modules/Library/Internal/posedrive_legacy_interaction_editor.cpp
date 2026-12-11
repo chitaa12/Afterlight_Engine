@@ -2,10 +2,15 @@
 
 #include "posedrive_takedown_editor.h"
 
+#include "posedrive_compact_workbench.h"
 #include "posedrive_editor_io.h"
+#include "posedrive_graph_node.h"
 #include "posedrive_ae_clip.h"
 #include "posedrive_api.h"
 #include "posedrive_library_clips.h"
+#include "posedrive_interaction_document.h"
+#include "posedrive_interaction_library.h"
+#include "posedrive_runtime_databases.h"
 
 #include <algorithm>
 #include <cctype>
@@ -92,10 +97,10 @@ namespace {
 
 /// A weak reference to `self`: a callback made with it does nothing once the editor is gone.
 template <class F>
-[[nodiscard]] auto Guard(const std::weak_ptr<TakedownEditor>& weak, F fn) {
+[[nodiscard]] auto Guard(const std::weak_ptr<LegacyInteractionEditor>& weak, F fn) {
     return [weak, fn = std::move(fn)](auto&&... args) {
-        using Result = std::invoke_result_t<const F&, TakedownEditor&, decltype(args)&...>;
-        if (const std::shared_ptr<TakedownEditor> self = weak.lock()) {
+        using Result = std::invoke_result_t<const F&, LegacyInteractionEditor&, decltype(args)&...>;
+        if (const std::shared_ptr<LegacyInteractionEditor> self = weak.lock()) {
             return fn(*self, args...);
         }
         if constexpr (!std::is_void_v<Result>) {
@@ -152,18 +157,18 @@ template <class F>
 
 } // namespace
 
-TakedownEditor::TakedownEditor(std::string path) : m_path(std::move(path)), m_document(MakeEditorIo()) {}
+LegacyInteractionEditor::LegacyInteractionEditor(std::string path) : m_path(std::move(path)), m_document(MakeEditorIo()) {}
 
-TakedownEditor::~TakedownEditor() = default;
+LegacyInteractionEditor::~LegacyInteractionEditor() = default;
 
-bool TakedownEditor::Start() {
+bool LegacyInteractionEditor::Start() {
     const DocumentResult result = m_document.Open(PathFromUtf8(m_path));
     if (!result.IsOk()) {
         m_error = result.message;
         return false;
     }
     m_libraries = ProjectLibraries();
-    // The library is part of the takedown (what plays it finds its clips there); this shows it.
+    // The library is part of the interaction (what plays it finds its clips there); this shows it.
     m_checkAgainst = m_document.Set().library;
     if (!m_checkAgainst.empty() && std::ranges::find(m_libraries, m_checkAgainst) == m_libraries.end()) {
         m_libraries.push_back(m_checkAgainst);   // named by the file, not found in the project: shown so, not dropped
@@ -175,25 +180,34 @@ bool TakedownEditor::Start() {
 
 // ------------------------------------------------------------------------------------------------ widgets
 
-ae::Widget TakedownEditor::Toolbar() {
+ae::Widget LegacyInteractionEditor::Toolbar() {
     return BuildToolbar();
 }
 
-ae::Widget TakedownEditor::Body(const bool toolbar) {
+ae::Widget LegacyInteractionEditor::Body(const bool toolbar) {
     ae::Widget window = ae::VBox();
     if (toolbar) {
         ae::Widget bar = ae::Panel();
         bar.Add(BuildToolbar());
         window.Add(bar);
     }
-    ae::Widget bottom = ae::SplitH();
-    bottom.Add(ae::Panel().Add(BuildPreviewPane()), ae::Slot::Pane(0.0F, 420.0F).Stretch(2.0F));
-    bottom.Add(ae::Panel().Add(ae::Scroll().Add(BuildTestPane())), ae::Slot::Pane(0.0F, 380.0F).Stretch(1.0F));
-    bottom.Add(ae::Panel().Add(BuildProblemsPane()), ae::Slot::Pane(0.0F, 260.0F).Stretch(1.0F));
-    ae::Widget body = ae::SplitV();
-    body.Add(ae::Panel().Add(BuildRowsPane()), ae::Slot::Pane(0.0F, 150.0F).Stretch(1.0F));
-    body.Add(bottom, ae::Slot::Pane(520.0F, 300.0F));
-    window.Add(body, ae::Slot::Fill());
+    if constexpr (kCompactPoseWorkbench) {
+        window.Add(CompactPoseWorkbench({
+            {"Variants", BuildRowsPane()},
+            {"Preview", BuildPreviewPane()},
+            {"Test", CompactPoseForm(BuildTestPane())},
+            {"Problems", BuildProblemsPane()},
+        }), ae::Slot::Fill());
+    } else {
+        ae::Widget bottom = ae::SplitH();
+        bottom.Add(ae::Panel().Add(BuildPreviewPane()), ae::Slot::Pane(0.0F, 420.0F).Stretch(2.0F));
+        bottom.Add(ae::Panel().Add(ae::Scroll().Add(BuildTestPane())), ae::Slot::Pane(0.0F, 380.0F).Stretch(1.0F));
+        bottom.Add(ae::Panel().Add(BuildProblemsPane()), ae::Slot::Pane(0.0F, 260.0F).Stretch(1.0F));
+        ae::Widget body = ae::SplitV();
+        body.Add(ae::Panel().Add(BuildRowsPane()), ae::Slot::Pane(0.0F, 150.0F).Stretch(1.0F));
+        body.Add(bottom, ae::Slot::Pane(520.0F, 300.0F));
+        window.Add(body, ae::Slot::Fill());
+    }
 
     m_status = Dim("");
     ae::Widget footer = ae::HBox(8.0);
@@ -203,22 +217,22 @@ ae::Widget TakedownEditor::Body(const bool toolbar) {
     return window;
 }
 
-ae::Widget TakedownEditor::BuildToolbar() {
-    const std::weak_ptr<TakedownEditor> weak = weak_from_this();
+ae::Widget LegacyInteractionEditor::BuildToolbar() {
+    const std::weak_ptr<LegacyInteractionEditor> weak = weak_from_this();
     ae::Widget row = ae::HBox(4.0);
     row.Padding(4.0);
-    m_saveButton = ae::ToolButton("save", "Save the takedowns", "Save");
-    m_saveButton.OnClick(Guard(weak, [](TakedownEditor& self) { self.Save(); }));
+    m_saveButton = ae::ToolButton("save", "Save the interaction set", "Save");
+    m_saveButton.OnClick(Guard(weak, [](LegacyInteractionEditor& self) { self.Save(); }));
     row.Add(m_saveButton, Centre());
     m_undoButton = ae::ToolButton("undo", "Undo the last edit");
-    m_undoButton.OnClick(Guard(weak, [](TakedownEditor& self) {
+    m_undoButton.OnClick(Guard(weak, [](LegacyInteractionEditor& self) {
         if (self.m_document.Undo()) {
             self.Changed();
         }
     }));
     row.Add(m_undoButton, Centre());
     m_redoButton = ae::ToolButton("redo", "Redo");
-    m_redoButton.OnClick(Guard(weak, [](TakedownEditor& self) {
+    m_redoButton.OnClick(Guard(weak, [](LegacyInteractionEditor& self) {
         if (self.m_document.Redo()) {
             self.Changed();
         }
@@ -227,17 +241,19 @@ ae::Widget TakedownEditor::BuildToolbar() {
     return row;
 }
 
-ae::Widget TakedownEditor::BuildRowsPane() {
-    const std::weak_ptr<TakedownEditor> weak = weak_from_this();
+ae::Widget LegacyInteractionEditor::BuildRowsPane() {
+    const std::weak_ptr<LegacyInteractionEditor> weak = weak_from_this();
     ae::Widget column = ae::VBox(4.0);
     column.Padding(8.0);
     ae::Widget header = ae::HBox(4.0);
-    header.Add(Heading("Takedowns"), ae::Slot::Aligned(AE_ALIGN_FILL, AE_ALIGN_CENTER).Stretch(1.0F));
+    header.Add(Heading("Legacy Interaction Variants"), ae::Slot::Aligned(AE_ALIGN_FILL, AE_ALIGN_CENTER).Stretch(1.0F));
     ae::Widget add = ae::ToolButton("plus", "Add a row at the end", "Row");
-    add.OnClick(Guard(weak, [](TakedownEditor& self) { self.AddRowDialog(static_cast<int>(self.m_document.Set().rows.size()) - 1); }));
+    add.OnClick(Guard(weak, [](LegacyInteractionEditor& self) { self.AddRowDialog(static_cast<int>(self.m_document.Set().rows.size()) - 1); }));
     header.Add(add, Centre());
     column.Add(header);
-    column.Add(Dim("A row fits when all its start conditions hold; the search ranks the rows that fit. Click a cell to edit it."));
+    column.Add(Dim(kCompactPoseWorkbench
+                       ? "Tap a cell to edit it. Swipe sideways for clips and results."
+                       : "A row fits when all its start conditions hold; the search ranks the rows that fit. Click a cell to edit it."));
     m_rows.Columns({{"row", "Row", 90.0F, 60.0F, AE_ALIGN_START},
                     {"anchor", "Pair stands", 100.0F, 70.0F, AE_ALIGN_START},
                     {"tolerance", "Tolerance", 120.0F, 70.0F, AE_ALIGN_START},
@@ -247,25 +263,30 @@ ae::Widget TakedownEditor::BuildRowsPane() {
                     {"exit", "At the end", 150.0F, 80.0F, AE_ALIGN_START},
                     {"interrupted", "When interrupted", 150.0F, 80.0F, AE_ALIGN_START},
                     {"test", "Test", 200.0F, 80.0F, AE_ALIGN_START}});
-    m_rows.Cells(Guard(weak, [](TakedownEditor& self, const int row, const int col) { return self.CellText(row, col); }));
+    m_rows.Cells(Guard(weak, [](LegacyInteractionEditor& self, const int row, const int col) { return self.CellText(row, col); }));
     m_rows.Sortable(false);
-    m_rows.OnCellClick(Guard(weak, [](TakedownEditor& self, const ae::Event& event) { self.CellClicked(event.row, event.column, event.x, event.y); }));
-    m_rows.OnContext(Guard(weak, [](TakedownEditor& self, const ae::Event& event) { self.ShowRowMenu(event.row, event.x, event.y); }));
+    m_rows.OnCellClick(Guard(weak, [](LegacyInteractionEditor& self, const ae::Event& event) { self.CellClicked(event.row, event.column, event.x, event.y); }));
+    m_rows.OnContext(Guard(weak, [](LegacyInteractionEditor& self, const ae::Event& event) { self.ShowRowMenu(event.row, event.x, event.y); }));
     column.Add(m_rows, ae::Slot::Fill());
     return column;
 }
 
-ae::Widget TakedownEditor::BuildTestPane() {
-    const std::weak_ptr<TakedownEditor> weak = weak_from_this();
+ae::Widget LegacyInteractionEditor::BuildTestPane() {
+    const std::weak_ptr<LegacyInteractionEditor> weak = weak_from_this();
     ae::Widget column = ae::VBox(6.0);
     column.Padding(8.0);
     column.Add(Heading("Test"));
-    column.Add(Dim("Where the two characters stand: the attacker by numbers (x right, z ahead, yaw in radians), the victim by distance, bearing and facing from the attacker. The Test column says which rows fit."));
-    const auto field = [&](const std::string& label, PlanarPose TakedownEditor::*pose, const int part) {
+    if constexpr (kCompactPoseWorkbench) {
+        column.Add(Dim("Attacker: x right, z forward, yaw in radians."));
+        column.Add(Dim("Victim: distance, bearing and facing relative to the attacker."));
+    } else {
+        column.Add(Dim("Where the two characters stand: the attacker by numbers (x right, z ahead, yaw in radians), the victim by distance, bearing and facing from the attacker. The Test column says which rows fit."));
+    }
+    const auto field = [&](const std::string& label, PlanarPose LegacyInteractionEditor::*pose, const int part) {
         const PlanarPose& current = this->*pose;
         const float value = part == 0 ? current.position.x : part == 1 ? current.position.z : current.yaw;
         ae::Widget input = ae::TextInput(FormatNumber(value), "0");
-        input.OnChanged(Guard(weak, [pose, part](TakedownEditor& self, const ae::Event& event) {
+        input.OnChanged(Guard(weak, [pose, part](LegacyInteractionEditor& self, const ae::Event& event) {
             float parsed = 0.0F;
             if (!ParseFloat(event.text, parsed)) {
                 return;
@@ -277,26 +298,29 @@ ae::Widget TakedownEditor::BuildTestPane() {
         }));
         column.Add(Row(label, input));
     };
-    field("Attacker x", &TakedownEditor::m_attacker, 0);
-    field("Attacker z", &TakedownEditor::m_attacker, 1);
-    field("Attacker yaw", &TakedownEditor::m_attacker, 2);
-    const auto slider = [&](const std::string& label, const double low, const double high, const double value, ae::Widget TakedownEditor::*readout,
-                            const std::function<void(TakedownEditor&, float)>& set) {
+    field("Attacker x", &LegacyInteractionEditor::m_attacker, 0);
+    field("Attacker z", &LegacyInteractionEditor::m_attacker, 1);
+    field("Attacker yaw", &LegacyInteractionEditor::m_attacker, 2);
+    const auto slider = [&](const std::string& label, const double low, const double high, const double value, ae::Widget LegacyInteractionEditor::*readout,
+                            const std::function<void(LegacyInteractionEditor&, float)>& set) {
         ae::Widget input = ae::Slider(low, high, value);
-        input.OnChanged(Guard(weak, [set](TakedownEditor& self, const ae::Event& event) {
+        input.OnChanged(Guard(weak, [set](LegacyInteractionEditor& self, const ae::Event& event) {
             set(self, static_cast<float>(event.value));
             self.PlaceVictim();
             self.m_testStale = true;
         }));
         this->*readout = Dim("");
+        if constexpr (kCompactPoseWorkbench) {
+            (this->*readout).FixedWidth(62.0);
+        }
         ae::Widget line = ae::HBox(6.0);
         line.Add(input, ae::Slot::Aligned(AE_ALIGN_FILL, AE_ALIGN_CENTER).Stretch(1.0F));
         line.Add(this->*readout, ae::Slot::Aligned(AE_ALIGN_END, AE_ALIGN_CENTER));
         column.Add(Row(label, line));
     };
-    slider("Victim distance", 0.0, 6.0, m_distance, &TakedownEditor::m_distanceLabel, [](TakedownEditor& self, const float v) { self.m_distance = v; });
-    slider("Victim bearing", -std::numbers::pi, std::numbers::pi, m_bearing, &TakedownEditor::m_bearingLabel, [](TakedownEditor& self, const float v) { self.m_bearing = v; });
-    slider("Victim facing", -std::numbers::pi, std::numbers::pi, m_facing, &TakedownEditor::m_facingLabel, [](TakedownEditor& self, const float v) { self.m_facing = v; });
+    slider("Victim distance", 0.0, 6.0, m_distance, &LegacyInteractionEditor::m_distanceLabel, [](LegacyInteractionEditor& self, const float v) { self.m_distance = v; });
+    slider("Victim bearing", -std::numbers::pi, std::numbers::pi, m_bearing, &LegacyInteractionEditor::m_bearingLabel, [](LegacyInteractionEditor& self, const float v) { self.m_bearing = v; });
+    slider("Victim facing", -std::numbers::pi, std::numbers::pi, m_facing, &LegacyInteractionEditor::m_facingLabel, [](LegacyInteractionEditor& self, const float v) { self.m_facing = v; });
     PlaceVictim();
     m_numberRows = ae::VBox(4.0);
     column.Add(m_numberRows);
@@ -306,8 +330,8 @@ ae::Widget TakedownEditor::BuildTestPane() {
     return column;
 }
 
-ae::Widget TakedownEditor::BuildProblemsPane() {
-    const std::weak_ptr<TakedownEditor> weak = weak_from_this();
+ae::Widget LegacyInteractionEditor::BuildProblemsPane() {
+    const std::weak_ptr<LegacyInteractionEditor> weak = weak_from_this();
     ae::Widget column = ae::VBox(4.0);
     column.Padding(8.0);
     column.Add(Heading("Problems"));
@@ -315,7 +339,7 @@ ae::Widget TakedownEditor::BuildProblemsPane() {
     m_problemSummary = Dim("");
     column.Add(m_problemSummary);
     m_problems.Columns({{"problem", "What", 640.0F, 120.0F, AE_ALIGN_START}});
-    m_problems.Cells(Guard(weak, [](TakedownEditor& self, const int row, const int) -> std::string {
+    m_problems.Cells(Guard(weak, [](LegacyInteractionEditor& self, const int row, const int) -> std::string {
         if (row < 0 || row >= static_cast<int>(self.m_problemList.size())) {
             return {};
         }
@@ -326,35 +350,53 @@ ae::Widget TakedownEditor::BuildProblemsPane() {
     return column;
 }
 
-std::vector<ae::MenuItem> TakedownEditor::Menus() {
-    const std::weak_ptr<TakedownEditor> weak = weak_from_this();
+std::vector<ae::MenuItem> LegacyInteractionEditor::Menus() {
+    const std::weak_ptr<LegacyInteractionEditor> weak = weak_from_this();
     std::vector<ae::MenuItem> menus;
     menus.push_back(ae::MenuItem::Submenu(
-        "File", {ae::MenuItem::Item("Save", Guard(weak, [](TakedownEditor& self) { self.Save(); }), "Ctrl+S", "save")}));
+        "File", {ae::MenuItem::Item("Save", Guard(weak, [](LegacyInteractionEditor& self) { self.Save(); }), "Ctrl+S", "save"),
+                 ae::MenuItem::Sep(),
+                 ae::MenuItem::Item("Create Interaction Copy", Guard(weak, [](LegacyInteractionEditor& self) {
+                     if (self.m_document.IsDirty()) {
+                         self.SetStatus("Save or undo your edits before creating an Interaction copy.", true);
+                         return;
+                     }
+                     static_cast<void>(LoadProjectDatabases());
+                     std::filesystem::path createdPath;
+                     const auto result = ExportLegacyInteractionCopy(MakeEditorIo(), PathFromUtf8(self.m_path),
+                         [](const std::string& id) {
+                             return FindProjectInteractionVariants(id) != nullptr || LoadedInteractions()->Find(id) != nullptr;
+                         }, &createdPath);
+                     if (result.IsOk() && !ae::RegisterWrittenProjectAsset(PathToUtf8(createdPath), kPoseInteractionKind)) {
+                         self.SetStatus(result.message + " Could not register the copy in the project.", true);
+                         return;
+                     }
+                     self.SetStatus(result.message, !result.IsOk());
+                 }), "", "plus")}));
     menus.push_back(ae::MenuItem::Submenu(
-        "Edit", {ae::MenuItem::Item("Undo", Guard(weak, [](TakedownEditor& self) {
+        "Edit", {ae::MenuItem::Item("Undo", Guard(weak, [](LegacyInteractionEditor& self) {
                      if (self.m_document.Undo()) {
                          self.Changed();
                      }
                  }), "Ctrl+Z", "undo"),
-                 ae::MenuItem::Item("Redo", Guard(weak, [](TakedownEditor& self) {
+                 ae::MenuItem::Item("Redo", Guard(weak, [](LegacyInteractionEditor& self) {
                      if (self.m_document.Redo()) {
                          self.Changed();
                      }
                  }), "Ctrl+Y", "redo"),
                  ae::MenuItem::Sep(),
-                 ae::MenuItem::Item("Add a row...", Guard(weak, [](TakedownEditor& self) {
+                 ae::MenuItem::Item("Add a row...", Guard(weak, [](LegacyInteractionEditor& self) {
                      self.AddRowDialog(static_cast<int>(self.m_document.Set().rows.size()) - 1);
                  }), "", "plus")}));
     menus.push_back(ae::MenuItem::Submenu(
-        "Help", {ae::MenuItem::Item("A takedown row pairs an attacker's clip with a victim's clip.", {}).Disabled(),
+        "Help", {ae::MenuItem::Item("An interaction row pairs the initiator and recipient clips.", {}).Disabled(),
                  ae::MenuItem::Item("It fits when its start conditions hold; the clips' names are those in the animation library.", {}).Disabled()}));
     return menus;
 }
 
 // ------------------------------------------------------------------------------------------------ frame
 
-void TakedownEditor::Frame() {
+void LegacyInteractionEditor::Frame() {
     // Undo and redo bring the library back with the rest of the document.
     if (m_checkAgainst != m_document.Set().library) {
         m_checkAgainst = m_document.Set().library;
@@ -373,13 +415,13 @@ void TakedownEditor::Frame() {
     }
 }
 
-void TakedownEditor::SetStatus(const std::string& text, const bool problem) {
+void LegacyInteractionEditor::SetStatus(const std::string& text, const bool problem) {
     if (m_status) {
         m_status.Text(text).Color(problem ? "error" : "dim");
     }
 }
 
-void TakedownEditor::Report(const std::string& refusal) {
+void LegacyInteractionEditor::Report(const std::string& refusal) {
     if (refusal.empty()) {
         Changed();
         SetStatus({});
@@ -388,7 +430,7 @@ void TakedownEditor::Report(const std::string& refusal) {
     }
 }
 
-std::vector<std::string> TakedownEditor::GraphNumbersRead() const {
+std::vector<std::string> LegacyInteractionEditor::GraphNumbersRead() const {
     std::vector<std::string> names;
     for (const TakedownRow& row : m_document.Set().rows) {
         for (const TraversalCondition& condition : row.pair.start) {
@@ -400,7 +442,7 @@ std::vector<std::string> TakedownEditor::GraphNumbersRead() const {
     return names;
 }
 
-void TakedownEditor::Refresh() {
+void LegacyInteractionEditor::Refresh() {
     m_saveButton.Enabled(m_document.IsDirty());
     m_undoButton.Enabled(m_document.CanUndo());
     m_redoButton.Enabled(m_document.CanRedo());
@@ -433,15 +475,15 @@ void TakedownEditor::Refresh() {
     m_rows.Rows(static_cast<int>(m_document.Set().rows.size())).Refresh();
 }
 
-void TakedownEditor::RebuildNumbersStrip() {
-    const std::weak_ptr<TakedownEditor> weak = weak_from_this();
+void LegacyInteractionEditor::RebuildNumbersStrip() {
+    const std::weak_ptr<LegacyInteractionEditor> weak = weak_from_this();
     m_numberRows.Clear();
     const std::vector<std::string> names = GraphNumbersRead();
     std::erase_if(m_graphNumbers, [&](const auto& entry) { return std::ranges::find(names, entry.first) == names.end(); });
     for (const std::string& name : names) {
         const auto found = m_graphNumbers.find(name);
         ae::Widget field = ae::TextInput(found == m_graphNumbers.end() ? std::string{} : FormatNumber(found->second), "not set");
-        field.OnChanged(Guard(weak, [name](TakedownEditor& self, const ae::Event& event) {
+        field.OnChanged(Guard(weak, [name](LegacyInteractionEditor& self, const ae::Event& event) {
             double value = 0.0;
             if (ParseNumber(event.text, value)) {
                 self.m_graphNumbers[name] = value;
@@ -454,7 +496,7 @@ void TakedownEditor::RebuildNumbersStrip() {
     }
 }
 
-void TakedownEditor::RunTest() {
+void LegacyInteractionEditor::RunTest() {
     const std::map<std::string, double> numbers = m_graphNumbers;
     m_test = m_document.Test(m_attacker, m_victim, [numbers](const std::string& name, double& out) {
         const auto found = numbers.find(name);
@@ -482,7 +524,7 @@ void TakedownEditor::RunTest() {
 
 // ------------------------------------------------------------------------------------------------ the table
 
-std::string TakedownEditor::CellText(const int row, const int column) const {
+std::string LegacyInteractionEditor::CellText(const int row, const int column) const {
     const TakedownRow* value = RowAt(m_document.Set(), row);
     if (value == nullptr) {
         return {};
@@ -523,7 +565,7 @@ std::string TakedownEditor::CellText(const int row, const int column) const {
     return std::string(best ? "BEST" : "fits") + (test.ready ? ", in place" : ", needs to move (" + FormatNumber(test.attackerGround) + " / " + FormatNumber(test.victimGround) + " m)");
 }
 
-void TakedownEditor::CellClicked(const int row, const int column, const float x, const float y) {
+void LegacyInteractionEditor::CellClicked(const int row, const int column, const float x, const float y) {
     switch (column) {
     case 0:
         ShowRowMenu(row, x, y);
@@ -554,15 +596,15 @@ void TakedownEditor::CellClicked(const int row, const int column, const float x,
     }
 }
 
-void TakedownEditor::ShowRowMenu(const int row, const float x, const float y) {
+void LegacyInteractionEditor::ShowRowMenu(const int row, const float x, const float y) {
     const auto& rows = m_document.Set().rows;
     if (RowAt(m_document.Set(), row) == nullptr) {
         return;
     }
-    const std::weak_ptr<TakedownEditor> weak = weak_from_this();
+    const std::weak_ptr<LegacyInteractionEditor> weak = weak_from_this();
     const std::size_t index = static_cast<std::size_t>(row);
     std::vector<ae::MenuItem> items;
-    items.push_back(ae::MenuItem::Item("Rename...", Guard(weak, [index](TakedownEditor& self) {
+    items.push_back(ae::MenuItem::Item("Rename...", Guard(weak, [index](LegacyInteractionEditor& self) {
                         const auto& all = self.m_document.Set().rows;
                         if (index >= all.size()) {
                             return;
@@ -573,54 +615,54 @@ void TakedownEditor::ShowRowMenu(const int row, const float x, const float y) {
                             }
                         });
                     }), "", "settings"));
-    items.push_back(ae::MenuItem::Item("Add a row below...", Guard(weak, [row](TakedownEditor& self) { self.AddRowDialog(row); }), "", "plus"));
-    items.push_back(ae::MenuItem::Item("Duplicate", Guard(weak, [index](TakedownEditor& self) { self.Report(self.m_document.DuplicateRow(index)); }), "", "duplicate"));
-    items.push_back(ae::MenuItem::Item("Clip anchors...", Guard(weak, [row](TakedownEditor& self) { self.AnchorsDialog(row); })));
+    items.push_back(ae::MenuItem::Item("Add a row below...", Guard(weak, [row](LegacyInteractionEditor& self) { self.AddRowDialog(row); }), "", "plus"));
+    items.push_back(ae::MenuItem::Item("Duplicate", Guard(weak, [index](LegacyInteractionEditor& self) { self.Report(self.m_document.DuplicateRow(index)); }), "", "duplicate"));
+    items.push_back(ae::MenuItem::Item("Clip anchors...", Guard(weak, [row](LegacyInteractionEditor& self) { self.AnchorsDialog(row); })));
     items.push_back(ae::MenuItem::Sep());
-    ae::MenuItem up = ae::MenuItem::Item("Move up", Guard(weak, [index](TakedownEditor& self) { self.Report(self.m_document.MoveRow(index, index - 1U)); }));
+    ae::MenuItem up = ae::MenuItem::Item("Move up", Guard(weak, [index](LegacyInteractionEditor& self) { self.Report(self.m_document.MoveRow(index, index - 1U)); }));
     up.enabled = index > 0U;
-    ae::MenuItem down = ae::MenuItem::Item("Move down", Guard(weak, [index](TakedownEditor& self) { self.Report(self.m_document.MoveRow(index, index + 1U)); }));
+    ae::MenuItem down = ae::MenuItem::Item("Move down", Guard(weak, [index](LegacyInteractionEditor& self) { self.Report(self.m_document.MoveRow(index, index + 1U)); }));
     down.enabled = index + 1U < rows.size();
     items.push_back(std::move(up));
     items.push_back(std::move(down));
     items.push_back(ae::MenuItem::Sep());
-    ae::MenuItem remove = ae::MenuItem::Item("Remove", Guard(weak, [index](TakedownEditor& self) { self.Report(self.m_document.RemoveRow(index)); }), "", "trash");
+    ae::MenuItem remove = ae::MenuItem::Item("Remove", Guard(weak, [index](LegacyInteractionEditor& self) { self.Report(self.m_document.RemoveRow(index)); }), "", "trash");
     remove.enabled = rows.size() > 1U;
     items.push_back(std::move(remove));
     ae::ShowMenu(items, x, y);
 }
 
-void TakedownEditor::ShowAnchorMenu(const int row, const float x, const float y) {
+void LegacyInteractionEditor::ShowAnchorMenu(const int row, const float x, const float y) {
     if (RowAt(m_document.Set(), row) == nullptr) {
         return;
     }
-    const std::weak_ptr<TakedownEditor> weak = weak_from_this();
+    const std::weak_ptr<LegacyInteractionEditor> weak = weak_from_this();
     const std::size_t index = static_cast<std::size_t>(row);
     std::vector<ae::MenuItem> items;
     for (const AnchorSide side : {AnchorSide::Between, AnchorSide::Attacker, AnchorSide::Victim}) {
-        items.push_back(ae::MenuItem::Item(DescribeSide(side), Guard(weak, [index, side](TakedownEditor& self) {
+        items.push_back(ae::MenuItem::Item(DescribeSide(side), Guard(weak, [index, side](LegacyInteractionEditor& self) {
                                                self.Report(self.m_document.SetAnchorSide(index, side));
                                            })));
     }
     ae::ShowMenu(items, x, y);
 }
 
-void TakedownEditor::ShowConditionsMenu(const int row, const float x, const float y) {
+void LegacyInteractionEditor::ShowConditionsMenu(const int row, const float x, const float y) {
     const TakedownRow* value = RowAt(m_document.Set(), row);
     if (value == nullptr) {
         return;
     }
-    const std::weak_ptr<TakedownEditor> weak = weak_from_this();
+    const std::weak_ptr<LegacyInteractionEditor> weak = weak_from_this();
     const std::size_t index = static_cast<std::size_t>(row);
     std::vector<ae::MenuItem> items;
-    items.push_back(ae::MenuItem::Item("Add a condition...", Guard(weak, [row](TakedownEditor& self) { self.ConditionDialog(row, -1); }), "", "plus"));
+    items.push_back(ae::MenuItem::Item("Add a condition...", Guard(weak, [row](LegacyInteractionEditor& self) { self.ConditionDialog(row, -1); }), "", "plus"));
     std::vector<ae::MenuItem> edit;
     std::vector<ae::MenuItem> remove;
     for (std::size_t i = 0U; i < value->pair.start.size(); ++i) {
         const std::string text = DescribeCondition(value->pair.start[i]);
         const int condition = static_cast<int>(i);
-        edit.push_back(ae::MenuItem::Item(text, Guard(weak, [row, condition](TakedownEditor& self) { self.ConditionDialog(row, condition); })));
-        remove.push_back(ae::MenuItem::Item(text, Guard(weak, [index, i](TakedownEditor& self) {
+        edit.push_back(ae::MenuItem::Item(text, Guard(weak, [row, condition](LegacyInteractionEditor& self) { self.ConditionDialog(row, condition); })));
+        remove.push_back(ae::MenuItem::Item(text, Guard(weak, [index, i](LegacyInteractionEditor& self) {
                              self.Report(self.m_document.RemoveStartCondition(index, i));
                          })));
     }
@@ -629,14 +671,14 @@ void TakedownEditor::ShowConditionsMenu(const int row, const float x, const floa
     ae::ShowMenu(items, x, y);
 }
 
-void TakedownEditor::ShowClipMenu(const int row, const TakedownWho who, const float x, const float y) {
+void LegacyInteractionEditor::ShowClipMenu(const int row, const TakedownWho who, const float x, const float y) {
     if (RowAt(m_document.Set(), row) == nullptr) {
         return;
     }
-    const std::weak_ptr<TakedownEditor> weak = weak_from_this();
+    const std::weak_ptr<LegacyInteractionEditor> weak = weak_from_this();
     const std::size_t index = static_cast<std::size_t>(row);
     std::vector<ae::MenuItem> items;
-    items.push_back(ae::MenuItem::Item("Type a name...", Guard(weak, [index, who](TakedownEditor& self) {
+    items.push_back(ae::MenuItem::Item("Type a name...", Guard(weak, [index, who](LegacyInteractionEditor& self) {
                         const auto& all = self.m_document.Set().rows;
                         if (index >= all.size() || all[index].pair.roles.size() < 2U) {
                             return;
@@ -657,7 +699,7 @@ void TakedownEditor::ShowClipMenu(const int row, const TakedownWho who, const fl
     }
     items.push_back(ae::MenuItem::Sep());
     for (const std::string& clip : clips) {
-        items.push_back(ae::MenuItem::Item(clip, Guard(weak, [index, who, clip](TakedownEditor& self) {
+        items.push_back(ae::MenuItem::Item(clip, Guard(weak, [index, who, clip](LegacyInteractionEditor& self) {
                                                self.Report(self.m_document.SetClip(index, who, clip));
                                            }),
                                            "", "anim_clip"));
@@ -665,22 +707,22 @@ void TakedownEditor::ShowClipMenu(const int row, const TakedownWho who, const fl
     ae::ShowMenu(items, x, y);
 }
 
-void TakedownEditor::ShowHandoffMenu(const int row, const HandoffSlot slot, const float x, const float y) {
+void LegacyInteractionEditor::ShowHandoffMenu(const int row, const HandoffSlot slot, const float x, const float y) {
     if (RowAt(m_document.Set(), row) == nullptr) {
         return;
     }
-    const std::weak_ptr<TakedownEditor> weak = weak_from_this();
+    const std::weak_ptr<LegacyInteractionEditor> weak = weak_from_this();
     std::vector<ae::MenuItem> items;
     for (const TakedownWho who : {TakedownWho::Attacker, TakedownWho::Victim}) {
         const std::string name = who == TakedownWho::Attacker ? "The attacker..." : "The victim...";
-        items.push_back(ae::MenuItem::Item(name, Guard(weak, [row, slot, who](TakedownEditor& self) { self.HandoffDialog(row, slot, who); }), "", "settings"));
+        items.push_back(ae::MenuItem::Item(name, Guard(weak, [row, slot, who](LegacyInteractionEditor& self) { self.HandoffDialog(row, slot, who); }), "", "settings"));
     }
     ae::ShowMenu(items, x, y);
 }
 
 // ------------------------------------------------------------------------------------------------ dialogs
 
-void TakedownEditor::AskText(const std::string& title, const std::string& label, const std::string& initial, const std::string& accept,
+void LegacyInteractionEditor::AskText(const std::string& title, const std::string& label, const std::string& initial, const std::string& accept,
                              std::function<void(const std::string&)> onAccepted) {
     const ae::Widget field = ae::TextInput(initial, label);
     ae::Widget form = ae::VBox(6.0);
@@ -692,8 +734,8 @@ void TakedownEditor::AskText(const std::string& title, const std::string& label,
                    380.0F);
 }
 
-void TakedownEditor::AddRowDialog(const int after) {
-    const std::weak_ptr<TakedownEditor> weak = weak_from_this();
+void LegacyInteractionEditor::AddRowDialog(const int after) {
+    const std::weak_ptr<LegacyInteractionEditor> weak = weak_from_this();
     AskText("Add Row", "Name", {}, "Add", [weak, after](const std::string& id) {
         if (const auto editor = weak.lock()) {
             editor->Report(editor->m_document.AddRow(after, id));
@@ -701,7 +743,7 @@ void TakedownEditor::AddRowDialog(const int after) {
     });
 }
 
-void TakedownEditor::ToleranceDialog(const int row) {
+void LegacyInteractionEditor::ToleranceDialog(const int row) {
     const TakedownRow* value = RowAt(m_document.Set(), row);
     if (value == nullptr) {
         return;
@@ -713,10 +755,10 @@ void TakedownEditor::ToleranceDialog(const int row) {
     form.Add(Dim("How far each character may stand from where its clip wants it for the row to start at once."));
     form.Add(Row("Ground", ground, "Metres on the ground"));
     form.Add(Row("Turn", turn, "Radians of facing"));
-    const std::weak_ptr<TakedownEditor> weak = weak_from_this();
+    const std::weak_ptr<LegacyInteractionEditor> weak = weak_from_this();
     ae::ShowDialog("Tolerance", form,
                    {{"Cancel", false, {}},
-                    {"Apply", true, Guard(weak, [row, ground, turn](TakedownEditor& self) {
+                    {"Apply", true, Guard(weak, [row, ground, turn](LegacyInteractionEditor& self) {
                          float g = 0.0F;
                          float t = 0.0F;
                          if (!ParseFloat(ground.GetText(), g) || !ParseFloat(turn.GetText(), t)) {
@@ -728,7 +770,7 @@ void TakedownEditor::ToleranceDialog(const int row) {
                    400.0F);
 }
 
-void TakedownEditor::ConditionDialog(const int row, const int condition) {
+void LegacyInteractionEditor::ConditionDialog(const int row, const int condition) {
     const TakedownRow* value = RowAt(m_document.Set(), row);
     if (value == nullptr || condition >= static_cast<int>(value->pair.start.size())) {
         return;
@@ -751,10 +793,10 @@ void TakedownEditor::ConditionDialog(const int row, const int condition) {
     form.Add(Row("Number", number, "A partner number or a graph parameter"));
     form.Add(Row("From", low, "The lowest value that fits, included; empty for no lower limit"));
     form.Add(Row("To", high, "The highest value that fits, included; empty for no upper limit"));
-    const std::weak_ptr<TakedownEditor> weak = weak_from_this();
+    const std::weak_ptr<LegacyInteractionEditor> weak = weak_from_this();
     ae::ShowDialog(condition >= 0 ? "Edit Condition" : "Add Condition", form,
                    {{"Cancel", false, {}},
-                    {"Apply", true, Guard(weak, [row, condition, number, low, high](TakedownEditor& self) {
+                    {"Apply", true, Guard(weak, [row, condition, number, low, high](LegacyInteractionEditor& self) {
                          TraversalCondition parsed;
                          parsed.name = Trim(number.GetText());
                          if (!Trim(low.GetText()).empty() && !(parsed.hasMin = ParseNumber(low.GetText(), parsed.min))) {
@@ -772,7 +814,7 @@ void TakedownEditor::ConditionDialog(const int row, const int condition) {
                    520.0F);
 }
 
-void TakedownEditor::HandoffDialog(const int row, const HandoffSlot slot, const TakedownWho who) {
+void LegacyInteractionEditor::HandoffDialog(const int row, const HandoffSlot slot, const TakedownWho who) {
     const TakedownRow* value = RowAt(m_document.Set(), row);
     if (value == nullptr) {
         return;
@@ -787,17 +829,17 @@ void TakedownEditor::HandoffDialog(const int row, const HandoffSlot slot, const 
     const ae::Widget iz = ae::TextInput(FormatNumber(current.impulse.z), "ahead, m/s");
     ae::Widget form = ae::VBox(6.0);
     form.Padding(8.0);
-    form.Add(Dim(std::string("What happens to the ") + WhoName(who) + (slot == HandoffSlot::Exit ? " when the clip ends." : " when the takedown is interrupted.")));
+    form.Add(Dim(std::string("What happens to the ") + WhoName(who) + (slot == HandoffSlot::Exit ? " when the clip ends." : " when the interaction is interrupted.")));
     form.Add(Row("Then", kind));
     form.Add(Row("Clip", clip, "The clip played after, for Clip"));
     form.Add(Row("Blend", blend, "Seconds to blend, 0 to 10"));
     form.Add(Row("Push right", ix, "Ragdoll start velocity in the character's own frame, m/s"));
     form.Add(Row("Push up", iy));
     form.Add(Row("Push ahead", iz));
-    const std::weak_ptr<TakedownEditor> weak = weak_from_this();
+    const std::weak_ptr<LegacyInteractionEditor> weak = weak_from_this();
     ae::ShowDialog("Handoff of the " + std::string(WhoName(who)), form,
                    {{"Cancel", false, {}},
-                    {"Apply", true, Guard(weak, [row, slot, who, kind, clip, blend, ix, iy, iz](TakedownEditor& self) {
+                    {"Apply", true, Guard(weak, [row, slot, who, kind, clip, blend, ix, iy, iz](LegacyInteractionEditor& self) {
                          Handoff parsed;
                          const int selected = kind.SelectedIndex();
                          parsed.kind = selected == 1 ? HandoffKind::Ragdoll : selected == 2 ? HandoffKind::Clip : HandoffKind::Release;
@@ -818,7 +860,7 @@ void TakedownEditor::HandoffDialog(const int row, const HandoffSlot slot, const 
                    460.0F);
 }
 
-void TakedownEditor::AnchorsDialog(const int row) {
+void LegacyInteractionEditor::AnchorsDialog(const int row) {
     const TakedownRow* value = RowAt(m_document.Set(), row);
     if (value == nullptr || value->pair.roles.size() < 2U) {
         return;
@@ -837,10 +879,10 @@ void TakedownEditor::AnchorsDialog(const int row) {
             form.Add(Row(name + labels[i], fields.back()));
         }
     }
-    const std::weak_ptr<TakedownEditor> weak = weak_from_this();
+    const std::weak_ptr<LegacyInteractionEditor> weak = weak_from_this();
     ae::ShowDialog("Clip Anchors", form,
                    {{"Cancel", false, {}},
-                    {"Apply", true, Guard(weak, [row, fields](TakedownEditor& self) {
+                    {"Apply", true, Guard(weak, [row, fields](LegacyInteractionEditor& self) {
                          PlanarPose anchors[2];
                          for (std::size_t who = 0U; who < 2U; ++who) {
                              float parts[4] = {};
@@ -865,8 +907,8 @@ void TakedownEditor::AnchorsDialog(const int row) {
 
 // ------------------------------------------------------------------------------------------------ preview
 
-ae::Widget TakedownEditor::BuildPreviewPane() {
-    const std::weak_ptr<TakedownEditor> weak = weak_from_this();
+ae::Widget LegacyInteractionEditor::BuildPreviewPane() {
+    const std::weak_ptr<LegacyInteractionEditor> weak = weak_from_this();
     ae::Widget column = ae::VBox(4.0);
     column.Padding(8.0);
     column.Add(Heading("Preview"));
@@ -876,17 +918,18 @@ ae::Widget TakedownEditor::BuildPreviewPane() {
     }
     const auto chosen = std::ranges::find(m_libraries, m_checkAgainst);
     m_libraryCombo = ae::Combo(items, chosen == m_libraries.end() ? 0 : static_cast<int>(chosen - m_libraries.begin()) + 1);
-    m_libraryCombo.OnChanged(Guard(weak, [](TakedownEditor& self, const ae::Event& event) {
+    m_libraryCombo.OnChanged(Guard(weak, [](LegacyInteractionEditor& self, const ae::Event& event) {
         const int index = event.row - 1;
         const std::string chosen = index >= 0 && index < static_cast<int>(self.m_libraries.size()) ? self.m_libraries[static_cast<std::size_t>(index)] : std::string{};
         // Kept in the takedown (saved with it), so a node or a command needs only the takedown.
         self.Report(self.m_document.SetLibrary(chosen));
     }));
-    column.Add(Row("Animation library", m_libraryCombo, "The library the clips come from, saved with the takedown; it also checks the clip names under Problems"));
+    column.Add(Row("Animation library", m_libraryCombo, "The library the clips come from, saved with the interaction; it also checks the clip names under Problems"));
+    ae::Widget clipRow = kCompactPoseWorkbench ? ae::HBox(8.0) : ae::Widget{};
     for (std::size_t who = 0U; who < 2U; ++who) {
         m_clipCombos[who] = ae::Combo({"(choose a clip)"}, 0);
         const TakedownWho role = who == 0U ? TakedownWho::Attacker : TakedownWho::Victim;
-        m_clipCombos[who].OnChanged(Guard(weak, [role](TakedownEditor& self, const ae::Event& event) {
+        m_clipCombos[who].OnChanged(Guard(weak, [role](LegacyInteractionEditor& self, const ae::Event& event) {
             const std::vector<std::string> clips = self.LibraryClips();
             const int index = event.row - 1;
             if (index < 0 || index >= static_cast<int>(clips.size())) {
@@ -894,7 +937,16 @@ ae::Widget TakedownEditor::BuildPreviewPane() {
             }
             self.Report(self.m_document.SetClip(static_cast<std::size_t>(self.SelectedRow()), role, clips[static_cast<std::size_t>(index)]));
         }));
-        column.Add(Row(who == 0U ? "Attacker clip" : "Victim clip", m_clipCombos[who], "The clip this character plays in the selected row"));
+        ae::Widget picker = Row(who == 0U ? "Attacker clip" : "Victim clip", m_clipCombos[who],
+                                "The clip this character plays in the selected row");
+        if constexpr (kCompactPoseWorkbench) {
+            clipRow.Add(picker, ae::Slot::Fill().Stretch(1.0F));
+        } else {
+            column.Add(picker);
+        }
+    }
+    if constexpr (kCompactPoseWorkbench) {
+        column.Add(clipRow);
     }
     m_previewNote = Dim("");
     column.Add(m_previewNote);
@@ -905,10 +957,10 @@ ae::Widget TakedownEditor::BuildPreviewPane() {
     }
     ae::Widget transport = ae::HBox(6.0);
     m_playButton = ae::ToolButton("pause", "Play or pause both clips");
-    m_playButton.OnClick(Guard(weak, [](TakedownEditor& self) { self.m_playing = !self.m_playing; }));
+    m_playButton.OnClick(Guard(weak, [](LegacyInteractionEditor& self) { self.m_playing = !self.m_playing; }));
     transport.Add(m_playButton, Centre());
     m_scrubber = ae::Slider(0.0, 1.0, 0.0);
-    m_scrubber.OnChanged(Guard(weak, [](TakedownEditor& self, const ae::Event& event) {
+    m_scrubber.OnChanged(Guard(weak, [](LegacyInteractionEditor& self, const ae::Event& event) {
         self.m_seeking = true;
         double duration = 0.0;
         for (const auto& clip : self.m_previewClips) {
@@ -916,7 +968,7 @@ ae::Widget TakedownEditor::BuildPreviewPane() {
         }
         self.m_time = static_cast<double>(event.value) * duration;
     }));
-    m_scrubber.OnCommit(Guard(weak, [](TakedownEditor& self, const ae::Event&) { self.m_seeking = false; }));
+    m_scrubber.OnCommit(Guard(weak, [](LegacyInteractionEditor& self, const ae::Event&) { self.m_seeking = false; }));
     transport.Add(m_scrubber, ae::Slot::Aligned(AE_ALIGN_FILL, AE_ALIGN_CENTER).Stretch(1.0F));
     m_clock = Dim("0.00 / 0.00 s", "regular");
     transport.Add(m_clock, Centre());
@@ -924,7 +976,7 @@ ae::Widget TakedownEditor::BuildPreviewPane() {
     return column;
 }
 
-int TakedownEditor::SelectedRow() const {
+int LegacyInteractionEditor::SelectedRow() const {
     const int count = static_cast<int>(m_document.Set().rows.size());
     for (const int row : m_rows.Selection()) {
         if (row >= 0 && row < count) {
@@ -934,7 +986,7 @@ int TakedownEditor::SelectedRow() const {
     return 0;
 }
 
-void TakedownEditor::PlaceVictim() {
+void LegacyInteractionEditor::PlaceVictim() {
     const float sine = std::sin(m_bearing + m_attacker.yaw);
     const float cosine = std::cos(m_bearing + m_attacker.yaw);
     m_victim.position = Math::Vector3{m_attacker.position.x + m_distance * sine, m_attacker.position.y, m_attacker.position.z + m_distance * cosine};
@@ -954,7 +1006,7 @@ void TakedownEditor::PlaceVictim() {
     }
 }
 
-void TakedownEditor::SyncClipCombos(const TakedownRow& row) {
+void LegacyInteractionEditor::SyncClipCombos(const TakedownRow& row) {
     const std::vector<std::string> clips = LibraryClips();
     std::vector<std::string> items{clips.empty() ? "(no library chosen)" : "(choose a clip)"};
     items.insert(items.end(), clips.begin(), clips.end());
@@ -965,7 +1017,7 @@ void TakedownEditor::SyncClipCombos(const TakedownRow& row) {
     }
 }
 
-void TakedownEditor::LoadPreviewClips() {
+void LegacyInteractionEditor::LoadPreviewClips() {
     for (auto& clip : m_previewClips) {
         clip.reset();
     }
@@ -1031,7 +1083,7 @@ void AddFacing(std::vector<AeViewBone>& bones, const PlanarPose& pose, const flo
 
 } // namespace
 
-std::vector<AeViewBone> TakedownEditor::PreviewBones(const TakedownRow& row) {
+std::vector<AeViewBone> LegacyInteractionEditor::PreviewBones(const TakedownRow& row) {
     std::vector<AeViewBone> bones;
     const TakedownAlignment alignment = AlignTakedown(row, m_attacker, m_victim);
     // Where the two stand now: a cross and an arrow for the facing, in the character's colour (dark).
@@ -1082,7 +1134,7 @@ std::vector<AeViewBone> TakedownEditor::PreviewBones(const TakedownRow& row) {
     return bones;
 }
 
-void TakedownEditor::TickPreview() {
+void LegacyInteractionEditor::TickPreview() {
     if (!m_view) {
         return;
     }
@@ -1148,16 +1200,16 @@ void TakedownEditor::TickPreview() {
 
 // ------------------------------------------------------------------------------------------------ the project
 
-std::vector<std::string> TakedownEditor::ProjectLibraries() const {
+std::vector<std::string> LegacyInteractionEditor::ProjectLibraries() const {
     std::vector<std::string> paths;
-    for (const ae::ProjectFile& file : ae::ListFiles(".aeanimlib")) {
+    for (const ae::ProjectFile& file : ae::ListAssets(AE_ASSET_KIND_ANIMATION_LIBRARY)) {
         paths.push_back(file.path);
     }
     std::ranges::sort(paths);
     return paths;
 }
 
-std::vector<std::string> TakedownEditor::LibraryClips() const {
+std::vector<std::string> LegacyInteractionEditor::LibraryClips() const {
     std::vector<std::string> names;
     if (m_checkAgainst.empty()) {
         return names;
@@ -1170,13 +1222,13 @@ std::vector<std::string> TakedownEditor::LibraryClips() const {
 
 // ------------------------------------------------------------------------------------------------ saving and closing
 
-void TakedownEditor::Save() {
+void LegacyInteractionEditor::Save() {
     const DocumentResult result = m_document.Save();
     Changed();
     SetStatus(result.IsOk() ? "Saved." : result.message, !result.IsOk());
 }
 
-void TakedownEditor::RequestClose(std::function<void()> onClosed) {
+void LegacyInteractionEditor::RequestClose(std::function<void()> onClosed) {
     if (m_closeAsked) {
         return;
     }
@@ -1186,25 +1238,25 @@ void TakedownEditor::RequestClose(std::function<void()> onClosed) {
     }
     m_closeAsked = true;
     m_onClosed = std::move(onClosed);
-    const std::weak_ptr<TakedownEditor> weak = weak_from_this();
-    ae::Widget content = ae::Label("These takedowns have unsaved changes.");
+    const std::weak_ptr<LegacyInteractionEditor> weak = weak_from_this();
+    ae::Widget content = ae::Label("This interaction set has unsaved changes.");
     content.Padding(8.0);
     std::vector<ae::DialogButton> buttons;
-    buttons.push_back({"Cancel", false, Guard(weak, [](TakedownEditor& self) { self.m_closeAsked = false; })});
-    buttons.push_back({"Don't Save", false, Guard(weak, [](TakedownEditor& self) {
+    buttons.push_back({"Cancel", false, Guard(weak, [](LegacyInteractionEditor& self) { self.m_closeAsked = false; })});
+    buttons.push_back({"Don't Save", false, Guard(weak, [](LegacyInteractionEditor& self) {
                            self.m_closeAsked = false;
                            if (self.m_onClosed) {
                                self.m_onClosed();
                            }
                        })});
-    buttons.push_back({"Save", true, Guard(weak, [](TakedownEditor& self) {
+    buttons.push_back({"Save", true, Guard(weak, [](LegacyInteractionEditor& self) {
                            self.m_closeAsked = false;
                            self.Save();
                            if (!self.m_document.IsDirty() && self.m_onClosed) {
                                self.m_onClosed();
                            }
                        })});
-    ae::ShowDialog("Close Takedowns", content, std::move(buttons), 420.0F);
+    ae::ShowDialog("Close Interaction", content, std::move(buttons), 420.0F);
 }
 
 } // namespace AE::PoseDrive

@@ -150,6 +150,10 @@ public:
     /// The same for window `id` (not the main one), presented at once; the main context is
     /// current again when it returns.
     void RenderWindow(int id, std::span<const ViewImage> views);
+    /// Collects potentially expensive viewport images only when this secondary window can be presented.
+    /// Input edges are still retired for covered pages and minimized native windows.
+    using CollectWindowViews = std::function<void(std::vector<ViewImage>&)>;
+    void RenderWindowWithViews(int id, const CollectWindowViews& collect);
     /// Times the GPU work the main context gets between these two calls; the result is read a few
     /// frames later, never waited for. GpuFrameMs: the latest one, 0 where the GL cannot time.
     void BeginGpuTimer();
@@ -200,6 +204,7 @@ private:
     void Composite(Window& w, std::uint32_t uiTexture, std::uint32_t vao, std::span<const ViewImage> views);
     void CompositePageOverlay(Window& w, std::uint32_t uiTexture, std::span<const ViewImage> views);
     void EndInputFrame(Window& w);
+    void RenderWindowImpl(int id, std::span<const ViewImage> views, const CollectWindowViews* collect);
     /// Single-surface platforms (Android): another window is a page over the main one. The page on
     /// top, unless hidden (its title bar's minimize), takes the screen and the input.
     [[nodiscard]] Window* VisiblePage() const;

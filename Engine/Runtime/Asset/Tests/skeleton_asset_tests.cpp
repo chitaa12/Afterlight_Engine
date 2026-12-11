@@ -94,7 +94,7 @@ TEST(SkeletonAssetTest, AModelSkeletonBecomesAStandaloneSkeletonUnchanged) {
 }
 
 TEST(SkeletonAssetTest, SaveThenLoad_RoundTripsJointsVerbatim) {
-    const std::filesystem::path path = TestPath("ae_skeleton_asset_round_trip.aeskel");
+    const std::filesystem::path path = TestPath("ae_skeleton_asset_round_trip.arig");
     std::filesystem::remove(path);
     const SkeletonAsset original = MakeValidSkeleton();
     ASSERT_TRUE(SaveSkeletonAsset(original, path));
@@ -113,7 +113,7 @@ TEST(SkeletonAssetTest, SaveThenLoad_RoundTripsJointsVerbatim) {
 }
 
 TEST(SkeletonAssetTest, SaveRejectsInvalidSkeletonWithoutPublishingDestination) {
-    const std::filesystem::path path = TestPath("ae_skeleton_asset_invalid.aeskel");
+    const std::filesystem::path path = TestPath("ae_skeleton_asset_invalid.arig");
     std::filesystem::remove(path);
     SkeletonAsset skeleton = MakeValidSkeleton();
     skeleton.skeletonId.clear();
@@ -191,7 +191,7 @@ TEST(SkeletonAssetTest, ValidationRejects_BadPoses) {
 TEST(SkeletonAssetTest, LoadRejects_WrongKindEnvelope) {
     // A clip envelope is structurally a valid .aee file but the wrong kind — and saving it
     // proves the Animation path is undisturbed by the new Skeleton kind beside it.
-    const std::filesystem::path path = TestPath("ae_skeleton_asset_wrong_kind.aeanim");
+    const std::filesystem::path path = TestPath("ae_skeleton_asset_wrong_kind.acast");
     std::filesystem::remove(path);
     AnimationClipAsset clip;
     clip.clipId = "walk";
@@ -205,7 +205,7 @@ TEST(SkeletonAssetTest, LoadRejects_WrongKindEnvelope) {
 }
 
 TEST(SkeletonAssetTest, LoadRejects_MalformedPayload) {
-    const std::filesystem::path garbage = TestPath("ae_skeleton_asset_garbage.aeskel");
+    const std::filesystem::path garbage = TestPath("ae_skeleton_asset_garbage.arig");
     std::filesystem::remove(garbage);
     {
         std::ofstream stream(garbage, std::ios::binary);
@@ -216,7 +216,7 @@ TEST(SkeletonAssetTest, LoadRejects_MalformedPayload) {
 
     // Right kind, wrong bytes: proves Skeleton flows through the envelope bound (a stale
     // Animation-capped bound would reject the kind before the payload is even inspected).
-    const std::filesystem::path badJson = TestPath("ae_skeleton_asset_bad_json.aeskel");
+    const std::filesystem::path badJson = TestPath("ae_skeleton_asset_bad_json.arig");
     std::filesystem::remove(badJson);
     const std::string payload = "{\"schema\":\"ae-skeleton-v1\"}"; // no skeletonId/joints
     const auto* const bytes = reinterpret_cast<const std::byte*>(payload.data());

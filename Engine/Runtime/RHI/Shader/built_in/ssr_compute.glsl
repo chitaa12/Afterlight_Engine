@@ -5,7 +5,7 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(binding = 0) uniform sampler2D uColorTexture;
-layout(binding = 1) uniform sampler2D uDepthTexture;
+layout(binding = 1) uniform highp sampler2D uDepthTexture;
 layout(binding = 2) uniform sampler2D uNormalRoughnessTexture;
 layout(rgba16f, binding = 3) uniform writeonly image2D uDestSsr;
 

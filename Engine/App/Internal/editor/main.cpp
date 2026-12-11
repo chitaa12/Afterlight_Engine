@@ -733,7 +733,11 @@ int AE::App::RunEditor(const int argc, char** argv, const EditorPlatform& platfo
             viewportHost = std::make_unique<AE::App::Viewports::EditorViewportHost>(editor, engine);
             viewportHost->BindToEditor(editor);
         }
-        engine.SetPostRenderCallback([&editor] { editor.RenderOverlay(); });
+        engine.SetPostRenderCallback([&editor, &engine] {
+            const auto& frame = engine.GetFrameStats();
+            AE::PluginServices::CapturePluginReplayFrame(editor, frame.frameNumber, frame.totalTimeSeconds);
+            editor.RenderOverlay();
+        });
 
         // The Entity Editor is opened, and its simulation started, a fixed number of frames in so the
         // window and the first layout exist before either happens.

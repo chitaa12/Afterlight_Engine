@@ -107,9 +107,13 @@ private:
     bool EditNode(std::uint32_t id, const std::function<void(Node&)>& change);
     /// A slider or number drag: changes the component live (the preview follows), and the release
     /// records the whole gesture as one undo step.
-    void LiveNode(std::uint32_t id, const std::function<void(Node&)>& change);
+    enum class LivePlayback : std::uint8_t { Hold, KeepPlaying };
+    void BeginLiveEdit(const Graph& graph, LivePlayback playback);
+    void LiveNode(std::uint32_t id, const std::function<void(Node&)>& change,
+                  LivePlayback playback = LivePlayback::Hold);
     /// `axis` 0..2 sets that component of a Vector3 parameter; -1 its value.
-    void LiveParameter(std::size_t index, float value, int axis = -1);
+    void LiveParameter(std::size_t index, float value, int axis = -1,
+                       LivePlayback playback = LivePlayback::Hold);
     void CommitLive();
 
     // ---- the side panel ---------------------------------------------------------------------------
@@ -139,6 +143,7 @@ private:
     Editor& m_editor;
     Editor::AnimationGraphPanelView m_view;
     std::shared_ptr<prism::BlueprintGraph> m_graph;
+    std::uint64_t m_nodeLibraryRevision = 0U;
     std::shared_ptr<prism::StackSwitcher> m_canvas;
     std::shared_ptr<StateMachineView> m_stateView;
     std::shared_ptr<BlendSpaceView> m_spaceView;
@@ -166,6 +171,8 @@ private:
     bool m_sideDirty = true;
     /// A live gesture's starting point (see LiveNode).
     std::optional<Graph> m_liveBefore;
+    Scene::Entity m_liveTree = Scene::kInvalidEntity;
+    LivePlayback m_livePlayback = LivePlayback::Hold;
     /// Widgets the refresh keeps current while the preview runs.
     struct ParameterRow final {
         std::string name;

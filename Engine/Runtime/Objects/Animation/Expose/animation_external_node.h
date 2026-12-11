@@ -3,6 +3,7 @@
 #pragma once
 
 #include <memory>
+#include <atomic>
 #include <span>
 #include <mutex>
 #include <optional>
@@ -123,11 +124,14 @@ public:
     bool Unregister(std::string_view typeName);
     [[nodiscard]] std::shared_ptr<const IAnimationExternalNodeType> Find(std::string_view typeName) const;
     [[nodiscard]] std::size_t Count() const;
+    /// Changes only when a type is added or removed. Lets graphs notice reloads without per-frame lookups.
+    [[nodiscard]] std::uint64_t Revision() const noexcept { return m_revision.load(std::memory_order_acquire); }
     /// The names of the registered types, in order.
     [[nodiscard]] std::vector<std::string> Names() const;
 
 private:
     mutable std::mutex m_mutex;
+    std::atomic<std::uint64_t> m_revision{1U};
     std::unordered_map<std::string, std::shared_ptr<const IAnimationExternalNodeType>> m_types;
 };
 

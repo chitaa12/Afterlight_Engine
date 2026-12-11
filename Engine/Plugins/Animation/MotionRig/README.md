@@ -51,7 +51,21 @@ pass a modifier's input through. Bone selections use exact, case-sensitive names
 Solver tests cover anchor pitch sweeps, orientation, reach and bend limits, unequal limbs,
 zero weight, blending, bad inputs, uniform scale and concurrent independent characters.
 Host tests cover transactional pose commit, old ABI descriptors, unload and bone fields.
-These are included in the `AETests` target. Standalone Linux runs also use ASan/UBSan.
+These are included in the `AETests` target. The headless Linux harness also runs the real
+plugin through the graph evaluator, covering live setting edits without resetting the input
+clip, repairing bone selections during playback, plugin reload, cloned graphs, delayed plugin
+resources, and parameter/ragdoll weights.
+ASan/UBSan are enabled by default. From the repository root, with ThirdParty dependencies populated:
+
+```sh
+cmake -S Engine/Plugins/Animation/MotionRig/Tests -B .aebt/motionrig-headless -DCMAKE_BUILD_TYPE=Debug
+cmake --build .aebt/motionrig-headless -j4
+ctest --test-dir .aebt/motionrig-headless --output-on-failure
+```
+
+No window or graphics context is created by this harness. It does not replace testing the editor UI.
+Authored settings changes recreate only the affected external node. Registry changes let an
+existing graph recover after plugin reload without resetting its input clip or state machine.
 
 This is not a production or AAA certification. Full editor linking/playback and Android /
 Windows device measurements are still required. Dedicated target/pole viewport gizmos,

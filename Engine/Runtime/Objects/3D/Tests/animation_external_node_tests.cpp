@@ -122,6 +122,31 @@ protected:
     };
 };
 
+
+TEST_F(AnimationExternalNodeTest, RetriesCreationWhenPluginResourcesBecomeAvailable) {
+    class DeferredType final : public IAnimationExternalNodeType {
+    public:
+        explicit DeferredType(std::shared_ptr<bool> available) : ready(std::move(available)), source(
+            [](int, const AnimationExternalContext&) -> std::optional<AnimationExternalPlayback> {
+                AnimationExternalPlayback playback; playback.clip = Asset::AssetGuid{8U}; return playback;
+            }) {}
+        std::string_view TypeName() const noexcept override { return source.TypeName(); }
+        std::string Validate(const AnimationGraphNode&) const override { return *ready ? "" : "Resources still loading"; }
+        std::unique_ptr<IAnimationExternalNodeInstance> Create(const AnimationGraphNode& node) const override {
+            return *ready ? source.Create(node) : nullptr;
+        }
+    private:
+        std::shared_ptr<bool> ready;
+        ScriptedType source;
+    };
+    auto ready = std::make_shared<bool>(false);
+    ASSERT_TRUE(AnimationExternalNodes().Register(std::make_shared<DeferredType>(ready)));
+    EXPECT_FALSE(Step());
+    *ready = true;
+    ASSERT_TRUE(Step());
+    EXPECT_FLOAT_EQ(HandHeight(), 3.0F);
+}
+
 TEST_F(AnimationExternalNodeTest, ATypeChoosesTheClipAndTheEngineSamplesIt) {
     Register([](const int step, const AnimationExternalContext& context) -> std::optional<AnimationExternalPlayback> {
         if (step == 0) {
@@ -263,7 +288,9 @@ TEST(AnimationExternalNodeValidationTest, ChecksWhatTheGraphCanCheck) {
     EXPECT_EQ(DescribeAnimationGraphProblem(graph), "");
 
     graph.nodes[1].inputs = {0U};
-    EXPECT_NE(DescribeAnimationGraphProblem(graph), "") << "an External node has no inputs";
+    EXPECT_EQ(DescribeAnimationGraphProblem(graph), "") << "a plugin modifier accepts one pose input";
+    graph.nodes[1].inputs = {0U, 0U};
+    EXPECT_NE(DescribeAnimationGraphProblem(graph), "") << "external nodes accept at most one pose input";
     graph.nodes[1].inputs.clear();
 
     AnimationGraphComponent clipGraph;

@@ -16,6 +16,7 @@
 #include "vector3.h"
 
 namespace AE::Scene {
+class IAnimationExternalNodeType;
 
 inline constexpr std::size_t kMaximumAnimationGraphNodes = 256U;
 inline constexpr std::size_t kMaximumAnimationParameters = 128U;
@@ -94,8 +95,8 @@ enum class AnimationGraphNodeKind : std::uint8_t {
     /// once per step, at the weight of whoever asks first.
     UsePose,
     /// A node a plugin supplies: `externalType` names the plugin's node type, `externalParameters` configure it, and the
-    /// type decides which animation plays and where in it (see animation_external_node.h). No inputs. A type nobody has
-    /// registered (its plugin is not loaded) shows no pose, as a clip that is still loading does.
+    /// type either supplies playback (no inputs) or modifies one input pose. A missing modifier passes its input
+    /// through; a missing playback source shows no pose (see animation_external_node.h).
     External,
 };
 
@@ -500,6 +501,14 @@ struct AnimationGraphNodeState final {
     float inertialSeconds = 0.0F;
     /// External: what its type keeps (made on the first step), and what it is playing now and what it left.
     AnimationExternalInstanceHandle external;
+    // Last authored configuration. Compared without allocations; only changed nodes are recreated.
+    std::shared_ptr<const IAnimationExternalNodeType> externalDefinition;
+    std::string externalConfiguredType;
+    std::string externalConfiguredName;
+    std::vector<AnimationExternalParameter> externalConfiguredParameters;
+    std::uint64_t externalRegistryRevision = 0U;
+    bool externalConfigured = false;
+    bool externalCanCreate = false;
     Asset::AssetGuid externalClip{};
     double externalTimeSeconds = 0.0;
     float externalSpeed = 1.0F;

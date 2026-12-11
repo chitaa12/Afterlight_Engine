@@ -231,12 +231,34 @@ public:
     /// leaves when the type switches.
     [[nodiscard]] Result EvaluateExternal(const AnimationGraphNode& node, AnimationGraphNodeState& state,
                                           const float deltaSeconds, const float weight, const std::optional<float> phase) {
-        if (state.external.IsEmpty()) {
-            const std::shared_ptr<const IAnimationExternalNodeType> type = AnimationExternalNodes().Find(node.externalType);
-            if (type == nullptr) {
-                return node.inputs.size() == 1U ? EvaluateInput(node, 0U, deltaSeconds, weight, phase) : Result{};
+        auto& registry = AnimationExternalNodes();
+        const std::uint64_t revision = registry.Revision();
+        const bool edited = !state.externalConfigured || state.externalConfiguredType != node.externalType ||
+            state.externalConfiguredName != node.name || state.externalConfiguredParameters != node.externalParameters;
+        if (edited || state.externalRegistryRevision != revision) {
+            const auto type = registry.Find(node.externalType);
+            if (edited || type != state.externalDefinition) {
+                // Retire only this instance; keep the input clip's time, events and state machine intact.
+                state.external.Reset();
+                state.externalClip = {};
+                state.externalTimeSeconds = 0.0;
+                state.externalStarted = false;
+                state.externalFromClip = {};
+                state.externalFadeSeconds = 0.0F;
+                state.externalFadeElapsedSeconds = 0.0F;
+                state.externalDefinition = type;
+                state.externalConfiguredType = node.externalType;
+                state.externalConfiguredName = node.name;
+                state.externalConfiguredParameters = node.externalParameters;
+                state.externalConfigured = true;
+                state.externalCanCreate = type &&
+                    node.inputs.size() == (type->IsPoseModifier() ? 1U : 0U);
             }
-            state.external = AnimationExternalInstanceHandle(type->Create(node));
+            state.externalRegistryRevision = revision;
+        }
+        // A valid type may temporarily lack the resources needed to create an instance. Keep retrying that case.
+        if (state.externalCanCreate && state.external.IsEmpty()) {
+            state.external = AnimationExternalInstanceHandle(state.externalDefinition->Create(node));
         }
         auto* const instance = dynamic_cast<IAnimationExternalNodeInstance*>(state.external.Get());
         if (instance == nullptr) {

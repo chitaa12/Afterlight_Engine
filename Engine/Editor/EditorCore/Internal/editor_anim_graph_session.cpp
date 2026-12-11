@@ -150,8 +150,7 @@ bool Editor::EditAnimationGraph(const Scene::Entity tree,
         m_animGraph.status = problem.empty() ? std::string{"That change could not be recorded."} : problem;
         return false;
     }
-    // The shape may have changed: the runtime rebuilds its per-node state from the new graph.
-    component.nodeStates.clear();
+    UpdateAnimationGraphPlaybackAfterEdit(original, component);
     const EditorSelectionSnapshot selection = CaptureSelectionSnapshot();
     const bool dirtyBefore = m_sceneDirty;
     m_sceneDirty = true;

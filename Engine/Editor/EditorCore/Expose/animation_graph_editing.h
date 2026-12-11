@@ -17,6 +17,11 @@ namespace AE::Editor {
 /// testable without a window. Every one leaves a valid graph valid: it refuses what would break it
 /// (a cycle, a second Output, deleting the Output) rather than repairing afterwards.
 
+/// Keep existing playback clocks for edits to the settings of existing external nodes only.
+/// The runtime notices those settings changes and refreshes the affected plugin instance itself.
+void UpdateAnimationGraphPlaybackAfterEdit(const Scene::AnimationGraphComponent& before,
+                                           Scene::AnimationGraphComponent& after);
+
 /// A graph the editor shows: the top tree (machine 0), or the graph of a State Machine's state.
 struct AnimationGraphScope final {
     std::uint32_t machine = 0U;

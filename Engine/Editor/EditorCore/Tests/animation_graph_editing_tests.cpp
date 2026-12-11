@@ -23,6 +23,41 @@ using Kind = Scene::AnimationGraphNodeKind;
     return *std::ranges::find(objects, id, &Scene::AnimationGraphNode::id);
 }
 
+TEST(AnimationGraphEditingTest, ExternalSettingsPreservePlaybackButClipAndWireEditsResetIt) {
+    Scene::AnimationGraphComponent before;
+    const std::uint32_t external = AddAnimationGraphNode(before.nodes, Kind::External, {});
+    ASSERT_NE(external, 0U);
+    auto& plugin = before.nodes.back();
+    plugin.externalType = "example.modifier";
+    plugin.inputs = {0U};
+    ASSERT_TRUE(ConnectAnimationGraphNodes(before.nodes, external, 0U, 2U));
+    ASSERT_TRUE(ConnectAnimationGraphNodes(before.nodes, 1U, 0U, external));
+    plugin.externalParameters = {{"weight", Scene::AnimationExternalValueKind::Float, 1.0F, {}}};
+    before.nodeStates.resize(before.nodes.size());
+    before.nodeStates[1].timeSeconds = 1.25;
+    before.nodeStates[1].started = true;
+
+    auto after = before;
+    after.nodes.back().externalParameters.front().value = 0.5F;
+    UpdateAnimationGraphPlaybackAfterEdit(before, after);
+    EXPECT_EQ(after.nodeStates, before.nodeStates);
+
+    after = before;
+    after.nodes[1].clip = Asset::AssetGuid{42};
+    UpdateAnimationGraphPlaybackAfterEdit(before, after);
+    EXPECT_TRUE(after.nodeStates.empty());
+
+    after = before;
+    ASSERT_TRUE(DisconnectAnimationGraphInput(after.nodes, external, 0U));
+    UpdateAnimationGraphPlaybackAfterEdit(before, after);
+    EXPECT_TRUE(after.nodeStates.empty());
+
+    after = before;
+    after.nodes.back().externalType = "example.other_modifier";
+    UpdateAnimationGraphPlaybackAfterEdit(before, after);
+    EXPECT_TRUE(after.nodeStates.empty());
+}
+
 TEST(AnimationGraphEditingTest, AddsObjectsWithTheSlotsTheirKindNeeds) {
     auto objects = Scene::AnimationGraphComponent::MakeDefaultAnimationGraph();
     const std::uint32_t blend = AddAnimationGraphNode(objects, Kind::Blend2, {10.0F, 20.0F});

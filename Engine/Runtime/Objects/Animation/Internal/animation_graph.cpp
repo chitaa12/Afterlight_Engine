@@ -214,7 +214,7 @@ public:
             case Kind::ModifyBone:
                 return EvaluateModifyBone(node, deltaSeconds, weight, phase);
             case Kind::LookAt:
-                return EvaluateLookAt(node, deltaSeconds, weight, phase);
+                return EvaluateLookAt(node, state, deltaSeconds, weight, phase);
             case Kind::BlendByBool:
                 return EvaluateBlendByBool(node, state, deltaSeconds, weight, phase);
             case Kind::SavePose:
@@ -222,7 +222,7 @@ public:
             case Kind::UsePose:
                 return EvaluateUsePose(node, deltaSeconds, weight, phase);
             case Kind::External:
-                return EvaluateExternal(node, state, deltaSeconds, weight);
+                return EvaluateExternal(node, state, deltaSeconds, weight, phase);
         }
         return {};
     }
@@ -230,20 +230,61 @@ public:
     /// External: the node's type picks the clip and the place in it; this plays it, and fades from the one it
     /// leaves when the type switches.
     [[nodiscard]] Result EvaluateExternal(const AnimationGraphNode& node, AnimationGraphNodeState& state,
-                                          const float deltaSeconds, const float weight) {
-        if (state.external.IsEmpty()) {
-            const std::shared_ptr<const IAnimationExternalNodeType> type = AnimationExternalNodes().Find(node.externalType);
-            if (type == nullptr) {
-                return {};   // the plugin that supplies this type is not loaded: no pose
+                                          const float deltaSeconds, const float weight, const std::optional<float> phase) {
+        auto& registry = AnimationExternalNodes();
+        const std::uint64_t revision = registry.Revision();
+        const bool edited = !state.externalConfigured || state.externalConfiguredType != node.externalType ||
+            state.externalConfiguredName != node.name || state.externalConfiguredParameters != node.externalParameters;
+        if (edited || state.externalRegistryRevision != revision) {
+            const auto type = registry.Find(node.externalType);
+            if (edited || type != state.externalDefinition) {
+                // Retire only this instance; keep the input clip's time, events and state machine intact.
+                state.external.Reset();
+                state.externalClip = {};
+                state.externalTimeSeconds = 0.0;
+                state.externalStarted = false;
+                state.externalFromClip = {};
+                state.externalFadeSeconds = 0.0F;
+                state.externalFadeElapsedSeconds = 0.0F;
+                state.externalDefinition = type;
+                state.externalConfiguredType = node.externalType;
+                state.externalConfiguredName = node.name;
+                state.externalConfiguredParameters = node.externalParameters;
+                state.externalConfigured = true;
+                state.externalCanCreate = type &&
+                    node.inputs.size() == (type->IsPoseModifier() ? 1U : 0U);
             }
-            state.external = AnimationExternalInstanceHandle(type->Create(node));
+            state.externalRegistryRevision = revision;
+        }
+        // A valid type may temporarily lack the resources needed to create an instance. Keep retrying that case.
+        if (state.externalCanCreate && state.external.IsEmpty()) {
+            state.external = AnimationExternalInstanceHandle(state.externalDefinition->Create(node));
         }
         auto* const instance = dynamic_cast<IAnimationExternalNodeInstance*>(state.external.Get());
         if (instance == nullptr) {
-            return {};
+            return node.inputs.size() == 1U ? EvaluateInput(node, 0U, deltaSeconds, weight, phase) : Result{};
         }
         const AnimationExternalContext context{node, m_tree.parameters, deltaSeconds, state.externalClip,
                                                state.externalTimeSeconds, state.externalStarted, m_liveOwner};
+        if (instance->IsPoseModifier()) {
+            Result input = EvaluateInput(node, 0U, deltaSeconds, weight, phase);
+            if (input.pose && m_skeleton && input.pose->size() == m_skeleton->bones.size()) {
+                const float influence = std::isfinite(m_skeleton->ragdollWeight)
+                    ? 1.0F - std::clamp(m_skeleton->ragdollWeight, 0.0F, 1.0F) : 1.0F;
+                if (influence > 0.0F && input.pose->size() <= kMaximumSkeletonBones) {
+                    if (influence < 1.0F) {
+                        std::array<Math::Quaternion, kMaximumSkeletonBones> original{};
+                        for (std::size_t i = 0; i < input.pose->size(); ++i) original[i] = (*input.pose)[i].rotation;
+                        instance->ModifyPose(context, m_skeleton->bones, *input.pose);
+                        for (std::size_t i = 0; i < input.pose->size(); ++i)
+                            (*input.pose)[i].rotation = Slerp(original[i], (*input.pose)[i].rotation, influence);
+                    } else {
+                        instance->ModifyPose(context, m_skeleton->bones, *input.pose);
+                    }
+                }
+            }
+            return input;
+        }
         if (const std::optional<AnimationExternalPlayback> next = instance->Step(context)) {
             const bool hadAnimation = state.externalStarted || state.externalClip.value != 0U;
             if (hadAnimation && next->fadeSeconds > 0.0F && state.externalClip.value != 0U) {
@@ -1116,6 +1157,9 @@ private:
     void SeekSubtree(const std::size_t index, const double seconds) {
         const AnimationGraphNode& node = m_tree.nodes[index];
         AnimationGraphNodeState& state = m_tree.nodeStates[index];
+        if (node.kind == Kind::LookAt) {
+            state.lookAtSteering = {};
+        }
         if (node.kind == Kind::Clip) {
             const Asset::AnimationClipAsset* const clip = m_clips ? m_clips(node.clip) : nullptr;
             const double duration = clip != nullptr ? std::max(clip->durationSeconds, 0.0) : 0.0;
@@ -1365,28 +1409,222 @@ private:
         return result;
     }
 
+    // Look At's first bone is the head. Optional ancestors after it share large yaw turns.
+    // The planted turn begins unwinding before the target crosses directly behind.
+    static float SteerLookAtYaw(AnimationLookAtSteeringState& state, const float rawYaw,
+                                const float maxYaw, const float deltaSeconds) {
+        constexpr float toRadians = 3.14159265358979F / 180.0F;
+        constexpr float rearStart = 150.0F * toRadians;
+        constexpr float rearNeutral = 179.0F * toRadians;
+        constexpr float maxSpeed = 150.0F * toRadians;
+        constexpr float acceleration = 900.0F * toRadians;
+        const float magnitude = std::abs(rawYaw);
+        const float approach = std::clamp((magnitude - rearStart) / (rearNeutral - rearStart), 0.0F, 1.0F);
+        // Smoothly fade each side to the same forward pose. A small neutral band
+        // absorbs atan2 sign jitter without latching the pose on either shoulder.
+        const float rearWeight = 1.0F - approach * approach * (3.0F - 2.0F * approach);
+        const float desired = std::copysign(std::min(magnitude, maxYaw) * rearWeight, rawYaw);
+        const bool inRearApproach = magnitude > rearStart;
+        if (!state.initialized) {
+            state.initialized = true;
+            state.inRearApproach = inRearApproach;
+            state.yaw = desired;
+            return state.yaw;
+        }
+        const float yawChange = std::abs(desired - state.yaw);
+        const bool largeEdit = yawChange > 90.0F * toRadians;
+        const bool needsTransition = state.transitioning || largeEdit ||
+            ((inRearApproach || state.inRearApproach) && deltaSeconds > 0.0F &&
+             yawChange > maxSpeed * std::min(deltaSeconds, 0.1F));
+        if (!std::isfinite(deltaSeconds) || deltaSeconds < 0.0F) {
+            return state.yaw;
+        }
+        if (deltaSeconds == 0.0F) {
+            // A held editor pose can show a small target drag without advancing
+            // an ongoing turn or jumping across the front for a large edit.
+            return needsTransition ? state.yaw : desired;
+        }
+        state.inRearApproach = inRearApproach;
+        if (!needsTransition) {
+            state.yaw = desired;
+            return state.yaw;
+        }
+        state.transitioning = true;
+        // Integrate in bounded substeps; a slow frame can't teleport the look to the other side.
+        float remaining = std::min(deltaSeconds, 0.1F);
+        while (remaining > 0.0F) {
+            const float dt = std::min(remaining, 1.0F / 120.0F);
+            remaining -= dt;
+            const float error = desired - state.yaw;
+            if (std::abs(error) < 1.0e-5F) {
+                state.transitioning = false;
+                state.yaw = desired;
+                state.velocity = 0.0F;
+                break;
+            }
+            const float brakingSpeed = std::sqrt(2.0F * acceleration * std::abs(error));
+            const float goalVelocity = std::copysign(std::min(maxSpeed, brakingSpeed), error);
+            state.velocity += std::clamp(goalVelocity - state.velocity, -acceleration * dt, acceleration * dt);
+            const float step = state.velocity * dt;
+            if (std::signbit(step) == std::signbit(error) && std::abs(step) >= std::abs(error)) {
+                state.transitioning = false;
+                state.yaw = desired;
+                state.velocity = 0.0F;
+                break;
+            }
+            const float next = state.yaw + step;
+            state.yaw = std::clamp(next, -maxYaw, maxYaw);
+            if (state.yaw != next) {
+                state.velocity = 0.0F;
+            }
+        }
+        return state.yaw;
+    }
+
+    // The existing graph bone list keeps single-bone assets and serialization unchanged.
+    bool ApplyLookAtSpine(const AnimationGraphNode& node, AnimationLookAtSteeringState& steering,
+                         const std::size_t head, const float alpha, const float deltaSeconds,
+                         Math::Vector3& target, const Math::Vector3 localAim,
+                         const std::vector<GlobalPose>& globals, Channels& pose) const {
+        if (node.bones.size() < 2U) {
+            steering = {};
+            return false;
+        }
+        const auto parent = [&](const std::size_t bone) {
+            const auto index = m_skeleton->bones[bone].parentIndex;
+            return index >= 0 && static_cast<std::size_t>(index) < bone ? static_cast<std::size_t>(index) : pose.size();
+        };
+        const auto ancestorOf = [&](const std::size_t upstream, std::size_t bone) {
+            while (bone < pose.size()) {
+                if (bone == upstream) {
+                    return true;
+                }
+                bone = parent(bone);
+            }
+            return false;
+        };
+        const auto isBodyPivot = [&](const std::size_t bone) {
+            if (parent(bone) == pose.size()) {
+                return true; // Never turn the skeleton root as part of a look.
+            }
+            std::string_view name = m_skeleton->bones[bone].name;
+            if (const auto separator = name.find_last_of(":|"); separator != std::string_view::npos) {
+                name.remove_prefix(separator + 1U);
+            }
+            const auto equals = [&](const std::string_view token) {
+                return std::ranges::equal(name, token, [](const char left, const char right) {
+                    return std::tolower(static_cast<unsigned char>(left)) == right;
+                });
+            };
+            return equals("hips") || equals("hip") || equals("pelvis") || equals("root");
+        };
+        std::array<std::size_t, 8> chain{};
+        std::size_t count = 0;
+        const auto targetBone = node.targetSource == AnimationGraphTargetSource::Bone ? BoneIndex(node.targetBone)
+                                                                                       : std::nullopt;
+        for (std::size_t i = 1; i < node.bones.size() && count < chain.size(); ++i) {
+            const auto bone = BoneIndex(node.bones[i]);
+            if (!bone || *bone == head || isBodyPivot(*bone) || !ancestorOf(*bone, head) ||
+                std::find(chain.begin(), chain.begin() + count, *bone) != chain.begin() + count) {
+                continue;
+            }
+            // A target under the driven chain would move with the aim; leave this Look At unassisted.
+            if (targetBone && ancestorOf(*bone, *targetBone)) {
+                steering = {};
+                return false;
+            }
+            chain[count++] = *bone;
+        }
+        if (count == 0U) {
+            steering = {};
+            return false;
+        }
+        // Ancestors are laid out parents first, regardless of authoring order.
+        std::sort(chain.begin(), chain.begin() + count);
+        const auto upVector = globals[head].position - globals[chain.front()].position;
+        if (!Math::IsFinite(upVector) || Math::LengthSquared(upVector) < 1.0e-8F) {
+            steering = {};
+            return false;
+        }
+        const auto up = Math::Normalize(upVector);
+        const auto flatten = [&](const Math::Vector3 v) { return v - up * Math::Dot(up, v); };
+        const auto from = flatten(Math::RotateVector(globals[head].rotation, localAim));
+        const auto toward = flatten(target - globals[head].position);
+        if (!Math::IsFinite(from) || !Math::IsFinite(toward) ||
+            Math::LengthSquared(from) < 1.0e-8F || Math::LengthSquared(toward) < 1.0e-8F) {
+            return false; // vertical aim has no meaningful yaw; retain the previous side
+        }
+        const auto f = Math::Normalize(from), t = Math::Normalize(toward);
+        const float rawYaw = std::atan2(Math::Dot(up, Math::Cross(f, t)), Math::Dot(f, t));
+        constexpr float radians = 3.14159265358979F / 180.0F;
+        constexpr float assistStart = 45.0F * radians;
+        const float budget = std::min(45.0F, 15.0F * static_cast<float>(count)) * radians;
+        // Match the useful yaw range of this chain, rather than starting the
+        // rear return with the head and torso still pinned at their limits.
+        const float maxYaw = 75.0F * radians + budget;
+        const float yaw = SteerLookAtYaw(steering, rawYaw, maxYaw, deltaSeconds);
+        if (std::abs(yaw - rawYaw) > 1.0e-5F) {
+            // Both head and spine consume the same steered target. Keep the source height
+            // and horizontal range, but turn its azimuth through the front during a side change.
+            const auto across = Math::Cross(up, f);
+            const auto horizontal = (f * std::cos(yaw) + across * std::sin(yaw)) * Math::Length(toward);
+            target = globals[head].position + horizontal + up * Math::Dot(up, target - globals[head].position);
+        }
+        const float excess = std::abs(yaw) - assistStart;
+        if (!(excess > 0.0F)) {
+            return false;
+        }
+        // Let the neck handle most of the initial turn. Budget the spine as a chain
+        // rather than dumping the remaining yaw into the torso or a lone joint.
+        // Reach full spine twist at the yaw limit, with no flat stretch at
+        // the top: backing off the yaw should also start unwinding the torso.
+        const float shareOfBudget = std::clamp(excess / (maxYaw - assistStart), 0.0F, 1.0F);
+        const float total = std::copysign(budget * shareOfBudget, yaw) * alpha;
+        const float weightSum = static_cast<float>(count * (count + 1U)) * 0.5F;
+        for (std::size_t i = 0U; i < count; ++i) {
+            const auto bone = chain[i];
+            // All preceding twists use the same skeleton-space axis, so they leave that axis invariant.
+            const auto localUp = Math::RotateVector(InverseOrIdentity(ParentRotation(globals, bone)), up);
+            const float lag = count > 1U
+                ? 12.0F * radians * static_cast<float>(count - 1U - i) / static_cast<float>(count - 1U) : 0.0F;
+            const float blend = std::clamp((excess - lag) / (20.0F * radians), 0.0F, 1.0F);
+            const float share = (blend * blend * (3.0F - 2.0F * blend)) * static_cast<float>(i + 1U) / weightSum;
+            Math::Quaternion twist{};
+            if (share > 0.0F && Math::TryMakeAxisAngle(localUp, total * share, twist)) {
+                pose[bone].rotation = Math::Multiply(twist, pose[bone].rotation);
+            }
+        }
+        return true;
+    }
+
     /// The input with one bone turned to look at the target, no further than its clamp.
-    [[nodiscard]] Result EvaluateLookAt(const AnimationGraphNode& node, const float deltaSeconds, const float weight,
-                                              const std::optional<float> phase) {
+    [[nodiscard]] Result EvaluateLookAt(const AnimationGraphNode& node, AnimationGraphNodeState& state,
+                                        const float deltaSeconds, const float weight, const std::optional<float> phase) {
         Result result = EvaluateInput(node, 0U, deltaSeconds, weight, phase);
         const float alpha = Alpha(node);
         if (!result.pose.has_value() || m_skeleton == nullptr || node.bones.empty() || !(alpha > 0.0F) ||
             result.pose->size() != m_skeleton->bones.size()) {
+            state.lookAtSteering = {};
             return result;
         }
         const std::optional<std::size_t> bone = BoneIndex(node.bones.front());
         if (!bone.has_value()) {
+            state.lookAtSteering = {};
             return result;
         }
         Channels& pose = *result.pose;
-        const std::vector<GlobalPose> globals = Globals(pose);
-        const std::optional<Math::Vector3> target = Target(node, globals);
-        if (!target.has_value()) {
+        std::vector<GlobalPose> globals = Globals(pose);
+        std::optional<Math::Vector3> target = Target(node, globals);
+        if (!target || !Math::IsFinite(*target)) {
+            state.lookAtSteering = {};
             return result;
+        }
+        const Math::Vector3 axis = Math::LengthSquared(node.pole) > 1.0e-8F ? Math::Normalize(node.pole) : Math::Vector3{0.0F, 0.0F, 1.0F};
+        if (ApplyLookAtSpine(node, state.lookAtSteering, *bone, alpha, deltaSeconds, *target, axis, globals, pose)) {
+            globals = Globals(pose);
         }
         const GlobalPose& now = globals[*bone];
         const Math::Vector3 toTarget = *target - now.position;
-        const Math::Vector3 axis = Math::LengthSquared(node.pole) > 1.0e-8F ? Math::Normalize(node.pole) : Math::Vector3{0.0F, 0.0F, 1.0F};
         const Math::Vector3 aim = Math::RotateVector(now.rotation, axis);
         if (Math::LengthSquared(toTarget) < 1.0e-10F || Math::LengthSquared(aim) < 1.0e-10F) {
             return result;
@@ -1402,7 +1640,10 @@ private:
             // Straight behind: turn about any axis across the aim.
             turnAxis = Math::Cross(from, std::abs(from.y) < 0.9F ? Math::Vector3{0.0F, 1.0F, 0.0F} : Math::Vector3{1.0F, 0.0F, 0.0F});
         }
-        angle = std::min(angle, std::max(0.0F, node.clampDegrees) * 3.14159265358979F / 180.0F);
+        // Extra spine slots opt into the bounded humanoid profile. A plain Look At
+        // keeps its authored clamp for existing graphs and non-humanoid joints.
+        const float headLimit = node.bones.size() > 1U ? std::min(node.clampDegrees, 75.0F) : node.clampDegrees;
+        angle = std::min(angle, std::max(0.0F, headLimit) * 3.14159265358979F / 180.0F);
         Math::Quaternion delta{};
         if (!Math::TryMakeAxisAngle(Math::Normalize(turnAxis), angle, delta)) {
             return result;

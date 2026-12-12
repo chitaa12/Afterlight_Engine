@@ -13,20 +13,16 @@ bool AnimationExternalNodeRegistry::Register(std::shared_ptr<const IAnimationExt
         return false;
     }
     std::lock_guard lock(m_mutex);
-    if (!m_types.emplace(std::string{type->TypeName()}, std::move(type)).second) {
-        return false;
-    }
-    ++m_revision;
-    return true;
+    const bool added = m_types.emplace(std::string{type->TypeName()}, std::move(type)).second;
+    if (added) m_revision.fetch_add(1U, std::memory_order_release);
+    return added;
 }
 
 bool AnimationExternalNodeRegistry::Unregister(const std::string_view typeName) {
     std::lock_guard lock(m_mutex);
-    if (m_types.erase(std::string{typeName}) == 0U) {
-        return false;
-    }
-    ++m_revision;
-    return true;
+    const bool removed = m_types.erase(std::string{typeName}) > 0U;
+    if (removed) m_revision.fetch_add(1U, std::memory_order_release);
+    return removed;
 }
 
 std::shared_ptr<const IAnimationExternalNodeType> AnimationExternalNodeRegistry::Find(const std::string_view typeName) const {
@@ -63,6 +59,7 @@ std::string ValidateAnimationExternalNode(const AnimationGraphNode& node) {
         return {};
     }
     const std::shared_ptr<const IAnimationExternalNodeType> type = AnimationExternalNodes().Find(node.externalType);
+    if (type && node.inputs.size() != (type->IsPoseModifier() ? 1U : 0U)) return "Wrong number of plugin pose inputs.";
     return type == nullptr ? std::string{} : type->Validate(node);
 }
 
@@ -108,6 +105,8 @@ std::vector<AnimationExternalField> ParseAnimationExternalFields(const std::stri
             field.kind = AnimationExternalField::Kind::Number;
         } else if (column[0] == "bool") {
             field.kind = AnimationExternalField::Kind::Bool;
+        } else if (column[0] == "bone") {
+            field.kind = AnimationExternalField::Kind::Bone;
         } else if (column[0] == "text") {
             field.kind = AnimationExternalField::Kind::Text;
         } else if (column[0] == "choice") {
@@ -181,6 +180,7 @@ AnimationExternalValueKind StoredKind(const AnimationExternalField::Kind kind) {
     switch (kind) {
         case AnimationExternalField::Kind::Number: return AnimationExternalValueKind::Float;
         case AnimationExternalField::Kind::Bool: return AnimationExternalValueKind::Bool;
+        case AnimationExternalField::Kind::Bone:
         case AnimationExternalField::Kind::Text:
         case AnimationExternalField::Kind::Choice: break;
     }
@@ -226,12 +226,14 @@ bool SetAnimationExternalSetting(AnimationGraphNode& node, const AnimationExtern
 }
 
 bool InitializeAnimationExternalNode(AnimationGraphNode& node, const std::string_view typeName) {
-    if (AnimationExternalNodes().Find(typeName) == nullptr) {
+    const auto type = AnimationExternalNodes().Find(typeName);
+    if (type == nullptr) {
         return false;
     }
     node.kind = AnimationGraphNodeKind::External;
     node.externalType = std::string{typeName};
     node.externalParameters.clear();
+    node.inputs.assign(type->IsPoseModifier() ? 1U : 0U, 0U);
     // Fields can depend on the settings set so far (for example, roles can depend on the selected interaction), so each is set in turn
     // and the description asked for again.
     for (std::size_t round = 0U; round < kMaximumAnimationExternalParameters; ++round) {

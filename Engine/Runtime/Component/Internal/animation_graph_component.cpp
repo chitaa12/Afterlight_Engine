@@ -158,7 +158,8 @@ std::string DescribeAnimationGraphProblem(const AnimationGraphComponent& compone
         const std::string label = node.name.empty() ? std::string{KindName(node.kind)} : node.name;
         const InputRule rule = InputRuleFor(node.kind);
         if (node.inputs.size() > kMaximumAnimationObjectInputs ||
-            (rule.atLeast ? node.inputs.size() < rule.count : node.inputs.size() != rule.count)) {
+            (node.kind == Kind::External ? node.inputs.size() > 1U :
+             (rule.atLeast ? node.inputs.size() < rule.count : node.inputs.size() != rule.count))) {
             return label + ": wrong number of inputs";
         }
         for (const std::uint32_t input : node.inputs) {

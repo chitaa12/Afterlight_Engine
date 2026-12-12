@@ -16,6 +16,7 @@
 #include "vector3.h"
 
 namespace AE::Scene {
+class IAnimationExternalNodeType;
 
 inline constexpr std::size_t kMaximumAnimationGraphNodes = 256U;
 inline constexpr std::size_t kMaximumAnimationParameters = 128U;
@@ -94,8 +95,8 @@ enum class AnimationGraphNodeKind : std::uint8_t {
     /// once per step, at the weight of whoever asks first.
     UsePose,
     /// A node a plugin supplies: `externalType` names the plugin's node type, `externalParameters` configure it, and the
-    /// type decides which animation plays and where in it (see animation_external_node.h). No inputs. A type nobody has
-    /// registered (its plugin is not loaded) shows no pose, as a clip that is still loading does.
+    /// type either supplies playback (no inputs) or modifies one input pose. A missing modifier passes its input
+    /// through; a missing playback source shows no pose (see animation_external_node.h).
     External,
 };
 
@@ -452,6 +453,17 @@ struct AnimationGraphNode final {
     [[nodiscard]] bool operator==(const AnimationGraphNode&) const = default;
 };
 
+/// Look At: a signed steering angle, never interpolated across the rear angle wrap.
+struct AnimationLookAtSteeringState final {
+    float yaw = 0.0F;      // radians relative to the incoming pose
+    float velocity = 0.0F; // radians per second during a large turn
+    bool initialized = false;
+    bool inRearApproach = false;
+    bool transitioning = false;
+
+    [[nodiscard]] bool operator==(const AnimationLookAtSteeringState&) const = default;
+};
+
 /// What a node remembers between steps. Kept beside the graph, index for index, and rebuilt
 /// whenever the graph's shape changes; never saved.
 struct AnimationGraphNodeState final {
@@ -500,6 +512,14 @@ struct AnimationGraphNodeState final {
     float inertialSeconds = 0.0F;
     /// External: what its type keeps (made on the first step), and what it is playing now and what it left.
     AnimationExternalInstanceHandle external;
+    // Last authored configuration. Compared without allocations; only changed nodes are recreated.
+    std::shared_ptr<const IAnimationExternalNodeType> externalDefinition;
+    std::string externalConfiguredType;
+    std::string externalConfiguredName;
+    std::vector<AnimationExternalParameter> externalConfiguredParameters;
+    std::uint64_t externalRegistryRevision = 0U;
+    bool externalConfigured = false;
+    bool externalCanCreate = false;
     Asset::AssetGuid externalClip{};
     double externalTimeSeconds = 0.0;
     float externalSpeed = 1.0F;
@@ -513,6 +533,8 @@ struct AnimationGraphNodeState final {
     bool externalFromStarted = false;
     float externalFadeElapsedSeconds = 0.0F;
     float externalFadeSeconds = 0.0F;
+
+    AnimationLookAtSteeringState lookAtSteering;
 
     [[nodiscard]] bool operator==(const AnimationGraphNodeState&) const = default;
 };

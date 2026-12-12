@@ -48,6 +48,7 @@ public class CoreTestsModule : ModuleRules
             "PluginServices",
             "PluginRuntime",
             "PoseDriveRuntime",
+            "MotionRigRuntime",
             "ProjectCheck",
             "Blueprint",
             "World",
@@ -81,6 +82,7 @@ public class CoreTestsModule : ModuleRules
         });
 
         ExtraSourceDirectories.AddRange(new string[] {
+            "../Plugins/Animation/MotionRig/Tests",
             "../Runtime/AI/Tests",
             "../Runtime/Animation/Tests",
             "../Runtime/Asset/Tests",

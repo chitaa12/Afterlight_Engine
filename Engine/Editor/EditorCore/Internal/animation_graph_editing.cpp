@@ -15,6 +15,31 @@
 #include <string>
 
 namespace AE::Editor {
+
+void UpdateAnimationGraphPlaybackAfterEdit(const Scene::AnimationGraphComponent& before,
+                                           Scene::AnimationGraphComponent& after) {
+    const bool sameGraphSettings =
+        before.sequencer == after.sequencer && before.montageSequencer == after.montageSequencer &&
+        before.parameters == after.parameters && before.comments == after.comments;
+    const bool sameNodesExceptExternalSettings = sameGraphSettings && std::ranges::equal(
+        before.nodes, after.nodes, [](const Scene::AnimationGraphNode& oldNode,
+                                     const Scene::AnimationGraphNode& newNode) {
+            if (oldNode == newNode) {
+                return true;
+            }
+            if (oldNode.kind != Scene::AnimationGraphNodeKind::External ||
+                newNode.kind != Scene::AnimationGraphNodeKind::External) {
+                return false;
+            }
+            Scene::AnimationGraphNode withNewSettings = oldNode;
+            withNewSettings.externalParameters = newNode.externalParameters;
+            return withNewSettings == newNode;
+        });
+    if (!sameNodesExceptExternalSettings) {
+        after.nodeStates.clear();
+    }
+}
+
 namespace {
 
 using Kind = Scene::AnimationGraphNodeKind;

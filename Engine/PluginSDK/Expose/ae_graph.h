@@ -10,14 +10,16 @@
  *
  * A plugin supplies a node type; an author puts nodes of it in an animation graph and sets its settings. Each step the
  * type decides which clip the node plays and where in it; the engine does the rest as for a clip node (sampling,
- * conforming to the skeleton, root motion, events, fading). A plugin never touches bones or poses.
+ * conforming to the skeleton, root motion, events, fading). Optional pose modifiers receive a bounded parent-local
+ * pose after their input is sampled.
  *
  * Instances belong to the graphs that made them and may be stepped on any thread, one step at a time per instance.
  * When the plugin unloads, the host destroys every instance that is still alive (through `destroy`) before the
- * library goes, and the nodes then show no pose.
+ * library goes. Playback nodes then show no pose; modifiers pass their input through.
  */
 
 #include "ae_plugin_abi.h"
+#include "ae_animation.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -25,6 +27,7 @@ extern "C" {
 
 #define AE_SERVICE_GRAPH "ae.graph.v1"
 #define AE_CAPABILITY_RUNTIME_GRAPH "ae.runtime.graph"
+#define AE_GRAPH_POSE_MODIFIER_VERSION 3u
 
 /* What a node holds: its settings. Valid for the call it is passed to. */
 typedef struct AeGraphNodeView AeGraphNodeView;
@@ -60,6 +63,20 @@ typedef struct AeGraphPlayback {
     float fadeSeconds; /* from what was playing (0 cuts) */
 } AeGraphPlayback;
 
+/* Borrowed for one modifyPose call. Parents precede children; units are meters.
+ * A modifier must return AE_OK to commit its output. Failure preserves the input.
+ * Only rotations may change; translation and scale remain owned by the input animation. */
+typedef struct AeGraphPoseBone {
+    const char* name;
+    int32_t parent;
+} AeGraphPoseBone;
+typedef struct AeGraphPose {
+    uint32_t structSize;
+    uint32_t boneCount;
+    const AeGraphPoseBone* bones;
+    AeBoneTransform* local;
+} AeGraphPose;
+
 /* A saved node of this type still loads, edits and steps, but cannot be added from the new-node palette. */
 #define AE_GRAPH_NODE_HIDE_FROM_PALETTE 1u
 
@@ -84,11 +101,15 @@ typedef struct AeGraphNodeType {
     /* The settings an author can set on the node, for the editor's controls (same copy-out as validate; 0: the type
      * describes none). One line per setting, fields separated by a tab:
      *   kind  name  label  tooltip  minimum  maximum  step  defaultNumber  defaultText  [choice ...]
-     * kind is "number", "bool", "text" or "choice". The numbers are plain decimals (empty: the default). A text holds
+     * kind is "number", "bool", "text", "bone" or "choice". The numbers are plain decimals (empty: the default). A text holds
      * no tab and no line break. May be NULL; read only when `structSize` covers it. */
     uint32_t (*describe)(void* user, const AeGraphNodeView* node, char* buffer, uint32_t capacity);
-    /* Optional: flags are read only when covered by structSize. */
+    /* Optional: flags are read only when covered by structSize. Unassigned bits must be zero. */
     uint64_t flags;
+    /* Optional extension, read only when structSize covers it. Non-NULL means a single-input
+     * pose modifier, not a playback source. No pointer may be retained after the call. */
+    AeResult (*modifyPose)(void* user, void* instance, const AeGraphStepContext* context,
+                           float deltaSeconds, AeGraphPose* pose);
 } AeGraphNodeType;
 
 typedef struct AeGraphService {
@@ -111,6 +132,8 @@ typedef struct AeGraphService {
     /* The graph's parameters, read only. AE_ERR_NOT_FOUND when the graph has no such parameter. */
     AeResult (*parameterNumber)(const AeGraphStepContext* context, const char* name, double* value);
     AeResult (*parameterVector)(const AeGraphStepContext* context, const char* name, float* xyz);
+    /* Largest node descriptor understood by this host. Check header.structSize before reading. */
+    uint32_t nodeTypeStructSize;
 } AeGraphService;
 
 #ifdef __cplusplus

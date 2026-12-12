@@ -5,6 +5,7 @@
 import io
 import os
 import subprocess
+import json
 import sys
 import tarfile
 import tempfile
@@ -91,6 +92,23 @@ class ShipPluginsTest(unittest.TestCase):
             shipped = binary / "Plugins" / "PoseDrive" / "PoseDrive.plugin"
             self.assertTrue(shipped.is_file())
             self.assertFalse((shipped.parent / "plugin.plugin").exists())
+
+
+class MotionRigBuildWiringTest(unittest.TestCase):
+    def test_core_tests_discover_solver_tests_but_not_the_benchmark_main(self) -> None:
+        module = Path(__file__).resolve().parents[1] / "Tests" / "CoreTests.Build.cs"
+        for platform in ("Linux", "Windows"):
+            source_names = {p.name for p in aebt.CSharpParser.parse_build_cs(module, platform).source_files}
+            self.assertIn("motionrig_tests.cpp", source_names)
+            self.assertNotIn("motionrig_benchmark.cpp", source_names)
+
+    def test_manifest_names_match_link_outputs(self) -> None:
+        plugin = Path(__file__).resolve().parents[1] / "Plugins" / "Animation" / "MotionRig"
+        manifest = aebt.plugin_manifest(plugin)
+        self.assertEqual(manifest, plugin / "MotionRig.plugin")
+        libraries = json.loads(manifest.read_text(encoding="utf-8"))["libraries"]
+        for platform in ("Linux", "Windows", "Android"):
+            self.assertEqual(libraries[platform.lower()], aebt.plugin_library_filename("MotionRigLibrary", platform))
 
 
 class AndroidPluginStagingTest(unittest.TestCase):

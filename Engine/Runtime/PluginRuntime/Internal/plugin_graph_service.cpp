@@ -5,14 +5,19 @@
 #include "animation_external_node.h"
 #include "animation_graph_component.h"
 #include "plugin_host_context.h"
+#include "skeleton_3d.h"
+#include "time_pose_contract.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <atomic>
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <unordered_set>
 
@@ -59,6 +64,7 @@ struct Binding final {
     AeGraphNodeType type{};
     std::string name;
     std::mutex mutex;
+    mutable std::shared_mutex calls;
     std::unordered_set<void*> live;
     std::atomic<bool> alive{true};
 
@@ -71,6 +77,7 @@ struct Binding final {
     }
     /// Destroys `instance` through the plugin if it is still the plugin's to destroy.
     void Release(void* instance) {
+        std::unique_lock call(calls);
         if (instance == nullptr) {
             return;
         }
@@ -83,6 +90,7 @@ struct Binding final {
         type.destroy(type.user, instance);
     }
     void Retire() {
+        std::unique_lock call(calls);
         std::unordered_set<void*> rest;
         {
             std::scoped_lock lock(mutex);
@@ -105,6 +113,8 @@ public:
     Instance& operator=(const Instance&) = delete;
 
     [[nodiscard]] std::unique_ptr<Scene::IAnimationExternalInstance> Clone() const override {
+        std::scoped_lock instanceGuard(m_instanceMutex);
+        std::shared_lock callGuard(m_binding->calls);
         if (!m_binding->alive.load()) {
             return nullptr;
         }
@@ -113,6 +123,8 @@ public:
     }
 
     [[nodiscard]] std::optional<Scene::AnimationExternalPlayback> Step(const Scene::AnimationExternalContext& context) override {
+        std::scoped_lock instanceGuard(m_instanceMutex);
+        std::shared_lock callGuard(m_binding->calls);
         if (!m_binding->alive.load()) {
             return std::nullopt;
         }
@@ -143,13 +155,56 @@ public:
         return playback;
     }
 
+    [[nodiscard]] bool IsPoseModifier() const noexcept override { return m_binding->type.modifyPose != nullptr; }
+    void ModifyPose(const Scene::AnimationExternalContext &context, std::span<const Scene::SkeletonBone> bones,
+                    std::span<Core::TransformPose> pose) override {
+        std::scoped_lock instanceGuard(m_instanceMutex);
+        std::shared_lock callGuard(m_binding->calls);
+        if (!m_binding->alive.load() || !IsPoseModifier() || bones.size() != pose.size() ||
+            pose.size() > Scene::kMaximumSkeletonBones)
+            return;
+        std::array<AeGraphPoseBone, Scene::kMaximumSkeletonBones> names{};
+        std::array<AeBoneTransform, Scene::kMaximumSkeletonBones> local{};
+        for (std::size_t i = 0; i < pose.size(); ++i) {
+            names[i] = {bones[i].name.c_str(), bones[i].parentIndex};
+            const auto &p = pose[i];
+            local[i] = {{p.position.x, p.position.y, p.position.z},
+                        {p.rotation.x, p.rotation.y, p.rotation.z, p.rotation.w},
+                        {p.scale.x, p.scale.y, p.scale.z}};
+        }
+        AeGraphPose view{sizeof(AeGraphPose), static_cast<uint32_t>(pose.size()), names.data(), local.data()};
+        const AeGraphStepContext step{&context.parameters};
+        if (m_binding->type.modifyPose(m_binding->type.user, m_handle, &step, context.deltaSeconds, &view) != AE_OK)
+            return;
+        // Validate the entire output before committing any bone. Plugins cannot stretch the skeleton.
+        for (std::size_t i = 0; i < pose.size(); ++i) {
+            float length = 0.0F;
+            for (float q : local[i].rotation) {
+                if (!std::isfinite(q))
+                    return;
+                length += q * q;
+            }
+            if (!std::isfinite(length) || length < 1.0e-8F)
+                return;
+        }
+        for (std::size_t i = 0; i < pose.size(); ++i) {
+            const auto &q = local[i].rotation;
+            const auto &original = pose[i].rotation;
+            if (q[0] == original.x && q[1] == original.y && q[2] == original.z && q[3] == original.w)
+                continue;
+            const float inverse = 1.0F / std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+            pose[i].rotation = Math::Quaternion{q[0] * inverse, q[1] * inverse, q[2] * inverse, q[3] * inverse};
+        }
+    }
     [[nodiscard]] std::string Explain() const override {
+        std::scoped_lock instanceGuard(m_instanceMutex);
+        std::shared_lock callGuard(m_binding->calls);
         if (!m_binding->alive.load() || m_binding->type.explain == nullptr) {
             return {};
         }
         struct Call {
-            const Binding* binding;
-            void* handle;
+            const Binding *binding;
+            void *handle;
         } call{m_binding.get(), m_handle};
         return TextOut(
             [](void* raw, char* buffer, const std::uint32_t capacity) {
@@ -162,6 +217,7 @@ public:
 private:
     std::shared_ptr<Binding> m_binding;
     void* m_handle;
+    mutable std::mutex m_instanceMutex;
 };
 
 /// How much of `AeGraphNodeType` a plugin built before `describe` filled in.
@@ -174,6 +230,7 @@ class NodeType final : public Scene::IAnimationExternalNodeType {
 public:
     explicit NodeType(std::shared_ptr<Binding> binding) : m_binding(std::move(binding)) {}
 
+    [[nodiscard]] bool IsPoseModifier() const noexcept override { return m_binding->type.modifyPose != nullptr; }
     [[nodiscard]] std::string_view TypeName() const noexcept override {
         return m_binding->name;
     }
@@ -181,6 +238,7 @@ public:
         return (m_binding->type.flags & AE_GRAPH_NODE_HIDE_FROM_PALETTE) == 0U;
     }
     [[nodiscard]] std::string Validate(const Scene::AnimationGraphNode& node) const override {
+        std::shared_lock callGuard(m_binding->calls);
         if (!m_binding->alive.load()) {
             return {};
         }
@@ -196,6 +254,7 @@ public:
             &call);
     }
     [[nodiscard]] std::vector<Scene::AnimationExternalField> Fields(const Scene::AnimationGraphNode& node) const override {
+        std::shared_lock callGuard(m_binding->calls);
         if (!m_binding->alive.load() || m_binding->type.structSize < DescribeEnd() || m_binding->type.describe == nullptr) {
             return {};
         }
@@ -212,6 +271,7 @@ public:
         return Scene::ParseAnimationExternalFields(text);
     }
     [[nodiscard]] std::unique_ptr<Scene::IAnimationExternalNodeInstance> Create(const Scene::AnimationGraphNode& node) const override {
+        std::shared_lock callGuard(m_binding->calls);
         if (!m_binding->alive.load()) {
             return nullptr;
         }
@@ -246,6 +306,14 @@ AeResult RegisterNodeType(const AeHost* host, const AeGraphNodeType* type) {
     constexpr auto flagsEnd = offsetof(AeGraphNodeType, flags) + sizeof(AeGraphNodeType::flags);
     if (type->structSize >= flagsEnd) {
         binding->type.flags = type->flags;
+    }
+    constexpr auto modifyPoseEnd = offsetof(AeGraphNodeType, modifyPose) + sizeof(AeGraphNodeType::modifyPose);
+    if (type->structSize >= modifyPoseEnd) {
+        binding->type.modifyPose = type->modifyPose;
+    } else if ((binding->type.flags & ~std::uint64_t{AE_GRAPH_NODE_HIDE_FROM_PALETTE}) != 0U) {
+        // The pre-merge experimental descriptor put a callback in the upstream flags slot.
+        // Refuse reserved flags in that old layout instead of registering an inert playback node.
+        return AE_ERR_INVALID_ARGUMENT;
     }
     binding->name = type->typeName;
     // Whatever the plugin passed by pointer stays its own; the name is ours.
@@ -365,7 +433,7 @@ AeResult ParameterVector(const AeGraphStepContext* context, const char* name, fl
 }
 
 const AeGraphService kTable{
-    {static_cast<std::uint32_t>(sizeof(AeGraphService)), 1U},
+    {static_cast<std::uint32_t>(sizeof(AeGraphService)), AE_GRAPH_POSE_MODIFIER_VERSION},
     &RegisterNodeType,
     &SettingCount,
     &SettingName,
@@ -374,6 +442,7 @@ const AeGraphService kTable{
     &NodeName,
     &ParameterNumber,
     &ParameterVector,
+    sizeof(AeGraphNodeType),
 };
 
 } // namespace

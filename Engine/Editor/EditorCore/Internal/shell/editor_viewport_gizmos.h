@@ -5,6 +5,7 @@
 
 #include "editor.h"
 #include "editor_icons.h"
+#include "editor_motionrig_guide.h"
 #include "editor_tooling_services.h"
 
 #include "prism/Gizmo.h"
@@ -17,6 +18,8 @@
 #include <vector>
 
 namespace AE::Editor {
+
+class EditorAnimGraphPanel;
 
 /// Every viewport gizmo, drawn by PRISM over the engine's image of the scene (stacked on the
 /// viewport's EngineView). The data and the actions are the engine's:
@@ -43,6 +46,7 @@ public:
 
     /// Refreshes the camera, pivot, marquee box, and billboards from the view the renderer just produced.
     void Sync();
+    void SetAnimGraphPanel(EditorAnimGraphPanel* panel) noexcept { m_animGraphPanel = panel; }
     /// Samples the Android-only floating dual-stick touch controller into `state` (no-op on Desktop
     /// and auto-hidden whenever a hardware mouse or external keyboard is connected).
     void ApplyTouchControllerToState(Editor::ViewportOverlayState& state);
@@ -62,11 +66,12 @@ public:
     bool onMouseMove(const prism::MouseEvent& e) override;
     bool onMouseUp(const prism::MouseEvent& e) override;
     void onMouseLeave() override;
+    bool onKeyDown(const prism::KeyEvent& e) override;
     bool consumesHostInput() const override { return m_hot || m_dragging != Drag::None; }
     bool focusable() const override { return true; }
 
 private:
-    enum class Drag : std::uint8_t { None, Transform, Nav, TerrainBrush };
+    enum class Drag : std::uint8_t { None, Transform, RigTarget, Nav, TerrainBrush };
     /// The PRISM glyph an object is drawn with, from its own components.
     enum class Glyph : std::uint8_t { Icon, Camera, DirectionalLight, SpotLight };
     struct Billboard final {
@@ -110,6 +115,15 @@ private:
     prism::GizmoCamera m_camera;
     bool m_cameraValid = false;
     prism::TransformGizmo m_gizmo;
+    EditorAnimGraphPanel* m_animGraphPanel = nullptr;
+    std::optional<Math::Vector3> m_rigTarget;
+    std::optional<EditorMotionRigGuide> m_rigGuide;
+    void DrawRigGuide(prism::Canvas& c) const;
+    std::vector<EditorLookAtMarker> m_lookAtMarkers;
+    std::uint32_t m_hotLookAt = 0U;
+    [[nodiscard]] std::uint32_t LookAtMarkerAt(prism::Vec2 p) const;
+    void DrawLookAtMarkers(prism::Canvas& c) const;
+    void EndRigDrag(bool commit);
     prism::NavGizmo m_nav;
     std::vector<Billboard> m_billboards;
 

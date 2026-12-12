@@ -803,6 +803,7 @@ prism::Ref<prism::Widget> EditorEntityEditor::BuildCentre() {
     m_viewport->mode = prism::EngineView::Mode::Hole;
     m_viewport->onInput = [](const prism::EngineInput&) {};
     m_gizmos = prism::make<EditorViewportGizmos>(m_editor);
+    m_gizmos->SetAnimGraphPanel(&m_animGraphPanel);
     m_cameraScreen = prism::make<CameraScreen>();
     m_cameraScreen->setVisible(false);
     auto view = prism::make<prism::Overlay>();

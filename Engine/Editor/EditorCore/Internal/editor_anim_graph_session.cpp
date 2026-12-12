@@ -151,10 +151,9 @@ bool Editor::EditAnimationGraph(const Scene::Entity tree,
         m_animGraph.status = problem.empty() ? std::string{"That change could not be recorded."} : problem;
         return false;
     }
-    // Structural edits may invalidate runtime state. A preview-position edit only changes values
-    // on existing Blend Space nodes/parameters, so releasing its handle must not rewind the clips.
+    // Keep upstream Blend Space preview edits and MotionRig settings edits from rewinding the clips.
     if (playback == GraphEditPlayback::Reset) {
-        component.nodeStates.clear();
+        UpdateAnimationGraphPlaybackAfterEdit(original, component);
     }
     const EditorSelectionSnapshot selection = CaptureSelectionSnapshot();
     const bool dirtyBefore = m_sceneDirty;

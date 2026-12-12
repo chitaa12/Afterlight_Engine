@@ -186,3 +186,14 @@ its feet or pelvis, the node releases its cached stance rather than dragging
 the animated feet back. Use this in an idle/standing branch, not during
 locomotion or on uneven terrain. The node does not know where the ground is
 and does not adjust entity translation.
+
+### Quick Setup
+
+Select a MotionRig node in the Entity Editor graph. In the right inspector,
+**Map Left** or **Map Right** binds a Hand Anchor or Arm IK node; **Map Stance**
+binds both legs, pelvis and orientation axes on Planted Turn. This explicit
+action replaces the matched fields on that node, and one **Undo** restores
+them. It never renames bones, changes the skeleton asset, creates a target or
+overwrites target settings. Review the result on the preview. Direct leg and
+arm chains are required; uncertain axes or ambiguous chains are reported
+instead of silently forcing them.

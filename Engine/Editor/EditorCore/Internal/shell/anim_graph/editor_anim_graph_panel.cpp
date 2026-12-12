@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Westward Studio. All Rights Reserved.
 #include "editor_anim_graph_panel.h"
 #include "editor_fit_width.h"
+#include "editor_motionrig_quick_setup.h"
 
 #include "editor_blend_space_view.h"
 #include "editor_chrome.h"
@@ -1558,6 +1559,51 @@ void EditorAnimGraphPanel::BuildSelected(prism::PropertyGrid& grid, const Graph&
     auto name = prism::make<prism::TextInput>(node.name, "Name");
     name->onCommit = [this, id](const std::string& to) { RenameNode(id, to); };
     grid.addRow(category, "Name", name, AnimationGraphKindHelp(node.kind));
+
+    const std::string& type = node.externalType;
+    const bool turnSetup = type == "motionrig.planted_turn";
+    const bool armSetup = type == "motionrig.hand_anchor" || type == "motionrig.two_bone_arm_ik";
+    if (node.kind == Kind::External && (turnSetup || armSetup)) {
+        auto actions = prism::hbox(4.0F);
+        const auto addSetup = [&](const char* label, bool rightArm) {
+            auto button = prism::make<prism::Button>(label, prism::Icon::AnimTree, prism::ButtonStyle::Default);
+            button->setTooltip("Replaces this node's mapped bones and axes using the selected rest skeleton. Undo restores your settings.");
+            button->onClick = [this, id, type, rightArm] {
+                const auto& em = m_editor.m_services->GetEntityManager();
+                if (m_view.skeleton == Scene::kInvalidEntity ||
+                    !em.HasComponent<Scene::Skeleton3DComponent>(m_view.skeleton)) {
+                    m_editor.m_animGraph.status = "Select a humanoid skeleton first.";
+                    return;
+                }
+                const auto plan = PlanMotionRigQuickSetup(
+                    em.GetComponent<Scene::Skeleton3DComponent>(m_view.skeleton), type, rightArm);
+                if (!plan.values.empty()) {
+                    EditNode(id, [&plan, &type](Node& n) {
+                        if (n.externalType != type) {
+                            return;
+                        }
+                        for (const auto& value : plan.values) {
+                            const auto existing = std::ranges::find(n.externalParameters, value.name,
+                                                                    &Scene::AnimationExternalParameter::name);
+                            if (existing == n.externalParameters.end())
+                                n.externalParameters.push_back(value);
+                            else
+                                *existing = value;
+                        }
+                    });
+                }
+                m_editor.m_animGraph.status = plan.message;
+            };
+            actions->add(button, prism::Slot{1.0F});
+        };
+        if (turnSetup)
+            addSetup("Map Stance", false);
+        else {
+            addSetup("Map Left", false);
+            addSetup("Map Right", true);
+        }
+        grid.addRow(category, "Quick Setup", actions);
+    }
 
     // Its parameter: the name the gameplay sets it by. Typing a name renames it everywhere (or,
     // with none bound yet, makes one).

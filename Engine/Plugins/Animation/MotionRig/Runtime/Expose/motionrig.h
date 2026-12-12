@@ -42,5 +42,26 @@ enum class SolveStatus { Applied, Clamped, Disabled, InvalidSettings, InvalidSke
 // Positive uniform scale is supported; shear, negative and nonuniform scale pass through unchanged.
 [[nodiscard]] SolveStatus ApplyArm(AeGraphPose &pose, const ArmSettings &settings,
                                    ElbowClearanceState *clearanceState = nullptr, float deltaSeconds = 0.0F) noexcept;
+// Opt-in stationary pose correction. The ankle positions and orientations in
+// the incoming pose are the anchors. No terrain queries or automatic steps.
+struct PlantedTurnSettings final {
+    std::string pelvis = "hips";
+    std::string target = "LookAt_Target";  // existing target bone, outside the pelvis subtree
+    std::string stabilize;     // optional head to retain the orientation from upstream Look At
+    std::string thigh[2]{"upperleg_l", "upperleg_r"};
+    std::string shin[2]{"lowerleg_l", "lowerleg_r"};
+    std::string foot[2]{"foot_l", "foot_r"};
+    float up[3]{0, 1, 0};       // skeleton-space up
+    float forward[3]{0, 0, 1};  // pelvis-local forward
+    float startDegrees = 70.0F;
+    float maxDegrees = 30.0F;
+    float speedDegrees = 90.0F;
+    float weight = 1.0F;
+};
+struct PlantedTurnState final {
+    float yaw = 0.0F; // radians applied on the preceding frame
+};
+[[nodiscard]] SolveStatus ApplyPlantedTurn(AeGraphPose &pose, const PlantedTurnSettings &settings,
+                                           PlantedTurnState &state, float deltaSeconds) noexcept;
 [[nodiscard]] const char *DescribeStatus(SolveStatus status) noexcept;
 } // namespace AE::MotionRig

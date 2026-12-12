@@ -161,3 +161,20 @@ weight is required to guarantee the output matches the checked pose.
 If the wrist target or elbow limits leave no clear bend, MotionRig keeps
 the resolved wrist and reports the clearance limit instead of stretching
 the arm. Use different proxy settings for different character proportions.
+
+
+### Planted Turn
+
+Add **Planted Turn** after **Look At** and before **Hand Anchor** for a
+stationary character. Share one Look At target bone between Planted Turn and
+Look At; it must not move with the pelvis. Set **Preserve look bone** to the
+head to keep the incoming gaze orientation. Pick the pelvis and two direct
+thigh → shin → ankle chains. Use the skeleton's vertical axis and the
+pelvis-local forward axis. With these axes set, the pelvis contributes to
+large turns and eases back toward neutral when the target crosses behind.
+
+The input pose supplies the two ankle frames. The node preserves their
+positions and orientations, changing only rotations; a pose with legs at
+their reach limit receives less pelvis turn. Use it on a stance with both
+feet down. It is not a terrain-contact solver or a turn-in-place step
+planner; it does not place sliding or airborne input feet on the floor.

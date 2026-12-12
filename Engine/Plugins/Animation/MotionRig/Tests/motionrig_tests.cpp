@@ -6,6 +6,7 @@
 #include <cstring>
 #include <gtest/gtest.h>
 #include <limits>
+#include <numbers>
 #include <thread>
 
 namespace AE::MotionRig {
@@ -377,6 +378,120 @@ TEST(MotionRig, StillRejectsNonuniformOrReflectedScale) {
         EXPECT_EQ(r.Solve(), SolveStatus::UnsupportedScale);
         EXPECT_EQ(std::memcmp(before.data(), r.local.data(), sizeof(before)), 0);
     }
+}
+
+struct StandingRig {
+    std::array<AeGraphPoseBone, 10> bones{{
+        {"root", -1}, {"hips", 0}, {"upperleg_l", 1}, {"lowerleg_l", 2}, {"foot_l", 3},
+        {"upperleg_r", 1}, {"lowerleg_r", 5}, {"foot_r", 6}, {"LookAt_Target", 0}, {"head", 1}}};
+    std::array<AeBoneTransform, 10> local{};
+    StandingRig() {
+        const float positions[10][3]{{0,0,0}, {0,0.9F,0}, {0.19F,0,0}, {0,-0.42F,0.15F},
+                                    {0,-0.39F,-0.1F}, {-0.19F,0,0}, {0,-0.42F,0.15F},
+                                    {0,-0.39F,-0.1F}, {3,0.9F,0}, {0,0.75F,0}};
+        for (std::size_t i = 0; i < local.size(); ++i) {
+            std::copy_n(positions[i], 3, local[i].position);
+            local[i].rotation[3] = 1;
+            std::fill_n(local[i].scale, 3, 1);
+        }
+    }
+    SolveStatus Step(PlantedTurnState &state, float dt, const PlantedTurnSettings &settings = {}) {
+        AeGraphPose p{sizeof(p), static_cast<uint32_t>(bones.size()), bones.data(), local.data()};
+        return ApplyPlantedTurn(p, settings, state, dt);
+    }
+    Matrix World(int i) const {
+        return bones[i].parent < 0 ? MatrixOf(local[i]) : Product(World(bones[i].parent), MatrixOf(local[i]));
+    }
+};
+
+TEST(MotionRig, TurnsThePelvisWhileBothAnkleTransformsStayPlanted) {
+    StandingRig input;
+    PlantedTurnSettings settings;
+    settings.startDegrees = 60.0F;
+    PlantedTurnState state;
+    for (int frame = 0; frame < 60; ++frame) {
+        StandingRig animated = input;
+        ASSERT_EQ(animated.Step(state, 1.0F/60.0F, settings), SolveStatus::Applied);
+        for (int foot : {4, 7}) {
+            const auto original = input.World(foot), planted = animated.World(foot);
+            for (int i = 0; i < 3; ++i)
+                for (int j = 0; j < 4; ++j)
+                    EXPECT_NEAR(planted[i][j], original[i][j], 0.0001);
+        }
+        EXPECT_NEAR(animated.World(0)[0][0], 1, 1e-6);
+        EXPECT_NEAR(animated.World(1)[1][3], 0.9F, 1e-6);
+    }
+    EXPECT_NEAR(state.yaw, 30.0F * std::numbers::pi_v<float>/180.0F, 0.0001);
+}
+TEST(MotionRig, PlantedTurnCanPreserveTheLookSolvedUpstream) {
+    StandingRig original;
+    original.local[9].rotation[1] = 0.6F;
+    original.local[9].rotation[3] = 0.8F;
+    PlantedTurnSettings settings;
+    settings.stabilize = "head";
+    PlantedTurnState state;
+    StandingRig modified = original;
+    ASSERT_EQ(modified.Step(state, 0.1F, settings), SolveStatus::Applied);
+    EXPECT_GT(state.yaw, 0.05F);
+    const auto before = original.World(9), after = modified.World(9);
+    for (int row = 0; row < 3; ++row)
+        for (int col = 0; col < 3; ++col)
+            EXPECT_NEAR(before[row][col], after[row][col], 0.0001);
+    settings.stabilize = "foot_l";
+    EXPECT_EQ(modified.Step(state, 0.1F, settings), SolveStatus::InvalidSkeleton);
+}
+
+TEST(MotionRig, RootPelvisIsSupportedWhenTheControlTargetIsSeparate) {
+    StandingRig r;
+    r.bones[1].parent = -1;
+    const auto left = r.World(4), right = r.World(7);
+    PlantedTurnState state;
+    ASSERT_EQ(r.Step(state, 0.1F), SolveStatus::Applied);
+    EXPECT_GT(state.yaw, 0.05F);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_NEAR(r.World(4)[i][3], left[i][3], 0.0001);
+        EXPECT_NEAR(r.World(7)[i][3], right[i][3], 0.0001);
+    }
+}
+
+TEST(MotionRig, TurnWithStraightLegsGivesUpTwistBeforeMovingAnkles) {
+    StandingRig input;
+    for (int i : {3,4,6,7}) input.local[i].position[2] = 0;
+    auto solved = input;
+    PlantedTurnState state;
+    EXPECT_EQ(solved.Step(state, 0.1F), SolveStatus::Clamped);
+    EXPECT_FLOAT_EQ(state.yaw, 0.0F);
+    EXPECT_EQ(std::memcmp(input.local.data(), solved.local.data(), sizeof(input.local)), 0);
+}
+TEST(MotionRig, PlantedTurnCannotUseATargetMovedByTheSamePelvis) {
+    StandingRig r;
+    r.bones[8].parent = 1;
+    const auto before = r.local;
+    PlantedTurnState state;
+    EXPECT_EQ(r.Step(state, 0.1F), SolveStatus::InvalidSkeleton);
+    EXPECT_EQ(std::memcmp(before.data(), r.local.data(), sizeof(before)), 0);
+}
+TEST(MotionRig, RearTurnProtectsTheSameFootPlantWhenReversedOrHeld) {
+    StandingRig input;
+    PlantedTurnState state;
+    PlantedTurnSettings settings;
+    settings.startDegrees = 60.0F;
+    constexpr float rad = std::numbers::pi_v<float>/180.0F;
+    float before = state.yaw;
+    for (int angle = 90; angle <= 270; ++angle) {
+        StandingRig r = input;
+        r.local[8].position[0] = 3*std::sin(angle*rad);
+        r.local[8].position[2] = 3*std::cos(angle*rad);
+        ASSERT_EQ(r.Step(state, 1.0F/60.0F, settings), SolveStatus::Applied);
+        EXPECT_LE(std::abs(before - state.yaw), 1.501F*rad);
+        if (angle == 180)
+            EXPECT_NEAR(state.yaw, 0.0F, 0.02F);
+        before = state.yaw;
+    }
+    EXPECT_LT(state.yaw, -20.0F*rad);
+    auto edited = input;
+    ASSERT_EQ(edited.Step(state, 0.0F, settings), SolveStatus::Applied);
+    EXPECT_FLOAT_EQ(before, state.yaw);
 }
 
 TEST(MotionRig, IndependentCharactersCanSolveConcurrently) {

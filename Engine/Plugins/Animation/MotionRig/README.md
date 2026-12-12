@@ -1,7 +1,8 @@
 # MotionRig 0.1
 
-Experimental C++ animation plugin. The first milestone supplies **Hand Anchor** and
-**Two Bone Arm IK** as single-input nodes in the existing Animation Graph editor.
+Experimental C++ animation plugin for the Animation Graph editor. It supplies
+**Hand Anchor**, **Two Bone Arm IK**, **Planted Turn** and **Eye Focus** as single-input
+pose modifiers.
 
 ## Use
 
@@ -219,3 +220,29 @@ The test used a 0.030 m forearm radius and chest-local elbow direction
 25 cm head-to-wrist target was retained and the forearm capsule cleared
 the sampled posed head and chest triangle regions. This does not imply
 whole-mesh collision detection or guarantee the same fit for other poses.
+
+### Eye Focus
+
+Add **Eye Focus** (`motionrig.eye_focus`) downstream of the final body/head pose, for
+example `Clip → Look At → Planted Turn → Eye Focus → Output`. It does not rotate the
+head or replace the existing Look At. Select the same detached **Look target** as
+Look At, a head, and two independently skinned eye bones below the head. Set the
+head-local forward/up and each eye's local optical axis to match the rig. The defaults
+are +Z forward and +Y up, not an assumption about imported rigs.
+
+The center gaze has separate yaw and pitch limits. The two eyes then aim at a virtual
+point on the shared ray, with convergence capped per eye (6° by default; zero keeps
+the gaze parallel). This avoids exaggerated near-target convergence. As the target
+approaches the edge of the forward hemisphere, gaze blends back toward the incoming
+animation rather than flipping through the head. **Response** controls exponential
+easing while the graph advances; zero snaps on positive time. Paused updates retain
+the previous gaze state. Missing or ambiguous eye bindings leave the input untouched.
+Only eye-local rotations are written; this feature does not solve eyelids, blinks,
+expression-driven eyes, or eye/eyelid mesh collisions.
+
+Fit the gaze limits to the actual skin, not just to the visible bone rotations.
+For example, the [pixiv/VRM consortium bone-gaze sample](https://github.com/vrm-c/vrm-specification/tree/master/samples/VRM1_Constraint_Twist_Sample)
+authors narrow eye ranges. In the fixture's imported joint frames, head forward is
++Y, head up is +X, and both optical axes are +Z. Set a small shared yaw/pitch
+(e.g. 9° here) and verify side, near and rear-target sweeps in the viewport. The
+skinned iris may clip behind its eyelids long before a mathematical bound is reached.

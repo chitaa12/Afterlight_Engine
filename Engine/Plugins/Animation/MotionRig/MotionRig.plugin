@@ -2,7 +2,7 @@
   "id": "ae.motionrig",
   "displayName": "MotionRig",
   "version": "0.1.0",
-  "description": "Procedural hand anchoring and constrained arm animation nodes.",
+  "description": "Procedural hand anchoring, constrained arm IK, turn-in-place, and eye focus nodes.",
   "category": "Animation",
   "author": "Westward Studio",
   "libraries": {

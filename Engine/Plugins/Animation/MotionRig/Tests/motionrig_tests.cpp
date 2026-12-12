@@ -626,5 +626,140 @@ TEST(MotionRig, AntiparallelTargetAndUnequalLengths) {
     ASSERT_EQ(r.Solve(), SolveStatus::Applied);
     r.ExpectTarget(-1, 0, 0);
 }
+struct EyeRig {
+    std::array<AeGraphPoseBone, 6> bones{{{"head", -1}, {"socket", 0}, {"eye_l", 1},
+                                        {"eye_r", 0}, {"LookAt_Target", -1}, {"eyelid", 0}}};
+    std::array<AeBoneTransform, 6> input{};
+    std::array<AeBoneTransform, 6> result{};
+    EyeFocusSettings settings;
+    EyeFocusState state;
+    EyeRig() {
+        for (auto &bone : input) {
+            bone.rotation[3] = 1;
+            std::fill_n(bone.scale, 3, 1);
+        }
+        input[2].position[0] = -0.032F;
+        input[3].position[0] = 0.032F;
+        input[4].position[2] = 2;
+    }
+    SolveStatus Solve(float dt = 0) {
+        result = input;
+        AeGraphPose p{sizeof(p), static_cast<uint32_t>(bones.size()), bones.data(), result.data()};
+        return ApplyEyeFocus(p, settings, state, dt);
+    }
+    std::array<double, 3> Sight(int side) const {
+        const auto head = MatrixOf(result[0]);
+        const auto parent = side == 0 ? Product(head, MatrixOf(result[1])) : head;
+        const auto eye = Product(parent, MatrixOf(result[2 + side]));
+        std::array<double, 3> out{};
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j)
+                out[i] += eye[i][j] * settings.optical[side][j];
+        return out;
+    }
+    double Yaw(int side) const {
+        const auto direction = Sight(side);
+        return std::atan2(direction[0], direction[2]) * 180 / std::numbers::pi;
+    }
+    void ExpectNothingElseChanged() const {
+        for (const int i : {0, 1, 4, 5})
+            EXPECT_EQ(std::memcmp(&input[i], &result[i], sizeof(AeBoneTransform)), 0);
+        for (const int i : {2, 3}) {
+            EXPECT_EQ(std::memcmp(input[i].position, result[i].position, sizeof(input[i].position)), 0);
+            EXPECT_EQ(std::memcmp(input[i].scale, result[i].scale, sizeof(input[i].scale)), 0);
+        }
+    }
+};
+
+TEST(MotionRigEye, NearVergenceIsBoundedAndFarTargetStillIntersects) {
+    EyeRig rig;
+    ASSERT_EQ(rig.Solve(), SolveStatus::Applied);
+    EXPECT_NEAR(rig.Yaw(0), std::atan2(.032, 2) * 180 / std::numbers::pi, 1e-4);
+    EXPECT_NEAR(rig.Yaw(1), -rig.Yaw(0), 1e-4);
+    rig.input[4].position[2] = 0.10F;
+    rig.settings.response = 0;
+    ASSERT_EQ(rig.Solve(1.0F / 60), SolveStatus::Clamped);
+    EXPECT_NEAR(rig.Yaw(0), 6, .05);
+    EXPECT_NEAR(rig.Yaw(1), -6, .05);
+    rig.settings.convergenceDegrees = 0;
+    ASSERT_EQ(rig.Solve(1.0F / 60), SolveStatus::Applied);
+    EXPECT_NEAR(rig.Yaw(0), 0, 1e-4);
+    EXPECT_NEAR(rig.Yaw(1), 0, 1e-4);
+    rig.ExpectNothingElseChanged();
+}
+
+TEST(MotionRigEye, SolvesIndependentOpticalAxesAfterHeadAndSocketMove) {
+    EyeRig rig;
+    const float h = std::sin(std::numbers::pi_v<float> / 12), w = std::cos(std::numbers::pi_v<float> / 12);
+    rig.input[0].rotation[1] = h; rig.input[0].rotation[3] = w;
+    rig.input[1].rotation[0] = h; rig.input[1].rotation[3] = w;
+    rig.settings.optical[0][0] = 1; rig.settings.optical[0][2] = 0;
+    rig.settings.optical[1][1] = -1; rig.settings.optical[1][2] = 0;
+    rig.settings.convergenceDegrees = 0;
+    rig.input[4].position[0] = 1;
+    rig.input[4].position[2] = std::sqrt(3.0F);
+    ASSERT_EQ(rig.Solve(), SolveStatus::Applied);
+    EXPECT_NEAR(rig.Yaw(0), 30, 1e-4);
+    EXPECT_NEAR(rig.Yaw(1), 30, 1e-4);
+    EXPECT_NEAR(rig.Sight(0)[1], 0, 1e-5);
+    EXPECT_NEAR(rig.Sight(1)[1], 0, 1e-5);
+    rig.ExpectNothingElseChanged();
+}
+
+TEST(MotionRigEye, LimitsEasesHoldsAndReturnsToIncomingEyesWithoutSnap) {
+    EyeRig rig;
+    rig.settings.convergenceDegrees = 0;
+    ASSERT_EQ(rig.Solve(), SolveStatus::Applied);
+    rig.input[4].position[0] = 10;
+    rig.input[4].position[1] = 10;
+    rig.input[4].position[2] = 3;
+    ASSERT_EQ(rig.Solve(0), SolveStatus::Clamped);
+    EXPECT_NEAR(rig.Yaw(0), 0, 1e-4);
+    ASSERT_EQ(rig.Solve(1.0F / 60), SolveStatus::Clamped);
+    EXPECT_GT(rig.Yaw(0), 1);
+    EXPECT_LT(rig.Yaw(0), 30);
+    for (int i = 0; i < 90; ++i)
+        ASSERT_EQ(rig.Solve(1.0F / 60), SolveStatus::Clamped);
+    EXPECT_NEAR(rig.Yaw(0), 30, .02);
+    EXPECT_NEAR(rig.Sight(0)[1], std::sin(20 * std::numbers::pi / 180), .002);
+    rig.input[4].position[0] = rig.input[4].position[1] = 0;
+    rig.input[4].position[2] = -1;
+    ASSERT_EQ(rig.Solve(0), SolveStatus::Clamped);
+    EXPECT_NEAR(rig.Yaw(0), 30, .02);
+    ASSERT_EQ(rig.Solve(1.0F / 60), SolveStatus::Clamped);
+    EXPECT_GT(rig.Yaw(0), 1);
+    EXPECT_LT(rig.Yaw(0), 29);
+    for (int i = 0; i < 90; ++i)
+        ASSERT_EQ(rig.Solve(1.0F / 60), SolveStatus::Clamped);
+    EXPECT_EQ(std::memcmp(rig.input.data(), rig.result.data(), sizeof(rig.input)), 0);
+    rig.state = {};
+    rig.input[4].position[2] = 0;
+    ASSERT_EQ(rig.Solve(), SolveStatus::Clamped);
+    EXPECT_EQ(std::memcmp(rig.input.data(), rig.result.data(), sizeof(rig.input)), 0);
+}
+
+TEST(MotionRigEye, MissingOrUnsafeBindingsAndZeroWeightPassThrough) {
+    EyeRig rig;
+    ASSERT_EQ(rig.Solve(), SolveStatus::Applied);
+    rig.settings.eye[1] = "absent";
+    EXPECT_EQ(rig.Solve(), SolveStatus::MissingBone);
+    EXPECT_FALSE(rig.state.ready);
+    EXPECT_EQ(std::memcmp(rig.input.data(), rig.result.data(), sizeof(rig.input)), 0);
+    rig.settings.eye[1] = "eye_r";
+    rig.bones[4].parent = 0;
+    EXPECT_EQ(rig.Solve(), SolveStatus::InvalidSkeleton);
+    EXPECT_EQ(std::memcmp(rig.input.data(), rig.result.data(), sizeof(rig.input)), 0);
+    rig.bones[4].parent = -1;
+    rig.bones[3].parent = 2;
+    EXPECT_EQ(rig.Solve(), SolveStatus::InvalidSkeleton);
+    rig.bones[3].parent = 0;
+    rig.settings.weight = 0;
+    EXPECT_EQ(rig.Solve(), SolveStatus::Disabled);
+    EXPECT_EQ(std::memcmp(rig.input.data(), rig.result.data(), sizeof(rig.input)), 0);
+    rig.settings.weight = 1;
+    rig.settings.optical[1][2] = std::numeric_limits<float>::quiet_NaN();
+    EXPECT_EQ(rig.Solve(), SolveStatus::InvalidSettings);
+    EXPECT_EQ(std::memcmp(rig.input.data(), rig.result.data(), sizeof(rig.input)), 0);
+}
 } // namespace
 } // namespace AE::MotionRig

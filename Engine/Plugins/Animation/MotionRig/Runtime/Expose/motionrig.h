@@ -78,5 +78,28 @@ struct PlantedTurnState final {
 };
 [[nodiscard]] SolveStatus ApplyPlantedTurn(AeGraphPose &pose, const PlantedTurnSettings &settings,
                                            PlantedTurnState &state, float deltaSeconds) noexcept;
+// Evaluated after the final head pose. Only the two eye local rotations may change.
+struct EyeFocusSettings final {
+    std::string head = "head";
+    std::string target = "LookAt_Target";
+    std::string eye[2]{"eye_l", "eye_r"};
+    float forward[3]{0, 0, 1};           // Head-local, not a world direction.
+    float up[3]{0, 1, 0};                // Head-local.
+    float optical[2][3]{{0, 0, 1}, {0, 0, 1}}; // Each eye's own local optical axis.
+    float yawDegrees = 30.0F;
+    float pitchDegrees = 20.0F;
+    float convergenceDegrees = 6.0F;      // Maximum angle from the shared direction per eye.
+    float response = 18.0F;               // Response rate per second; zero snaps on positive time.
+    float weight = 1.0F;
+};
+struct EyeFocusState final {
+    float yaw{};
+    float pitch{};
+    float inverseDistance{};
+    float influence{};
+    bool ready{};
+};
+[[nodiscard]] SolveStatus ApplyEyeFocus(AeGraphPose &pose, const EyeFocusSettings &settings,
+                                        EyeFocusState &state, float deltaSeconds) noexcept;
 [[nodiscard]] const char *DescribeStatus(SolveStatus status) noexcept;
 } // namespace AE::MotionRig

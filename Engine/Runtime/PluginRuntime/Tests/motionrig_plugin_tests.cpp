@@ -119,6 +119,46 @@ class MotionRigGraphTest : public ::testing::Test {
     }
 };
 
+TEST_F(MotionRigGraphTest, EyeFocusTracksTheClipAndPassesThroughMissingEyes) {
+    ASSERT_TRUE(Scene::InitializeAnimationExternalNode(graph.nodes[2], "motionrig.eye_focus"));
+    graph.nodes[2].inputs = {2};
+    skeleton.bones.clear();
+    skeleton.bones.resize(5);
+    clip.bones.clear();
+    const char *names[]{"head", "eye_l", "eye_r", "LookAt_Target", "eyelid"};
+    for (int i = 0; i < 5; ++i) {
+        auto &bone = skeleton.bones[i];
+        bone.name = names[i];
+        bone.parentIndex = i == 0 || i == 3 ? -1 : 0;
+        if (i == 1) bone.localPosition.x = -0.032F;
+        if (i == 2) bone.localPosition.x = 0.032F;
+        if (i == 3) {
+            bone.localPosition.x = 0.4F;
+            bone.localPosition.z = 2.0F;
+        }
+        Asset::AnimationAssetSample first;
+        first.pose.position = bone.localPosition;
+        auto last = first;
+        last.timeSeconds = 10;
+        clip.bones.push_back(Asset::AnimationAssetBoneTrack{bone.name, {first, last}});
+    }
+    ASSERT_TRUE(Scene::ValidateAnimationExternalNode(graph.nodes[2]).empty());
+    Step();
+    ASSERT_EQ(skeleton.pose.size(), 5U);
+    EXPECT_GT(skeleton.pose[1].rotation.y, 0.08F);
+    EXPECT_GT(skeleton.pose[2].rotation.y, 0.08F);
+    EXPECT_FLOAT_EQ(skeleton.pose[0].rotation.w, 1.0F);
+    EXPECT_FLOAT_EQ(skeleton.pose[4].rotation.w, 1.0F);
+
+    Set("eye_r", 0, "not_present");
+    Step();
+    ASSERT_EQ(skeleton.pose.size(), 5U);
+    for (const auto &bone : skeleton.pose)
+        EXPECT_FLOAT_EQ(bone.rotation.w, 1.0F);
+    EXPECT_TRUE(host.Unload("ae.motionrig"));
+    EXPECT_EQ(Scene::AnimationExternalNodes().Find("motionrig.eye_focus"), nullptr);
+}
+
 TEST_F(MotionRigGraphTest, AnimatedCharacterKeepsHandAtHeadOffsetAcrossPlayback) {
     // A parented character rig with a moving torso, head, and animated shoulder.
     const char *names[]{"root", "chest", "upperarm_l", "lowerarm_l", "hand_l", "neck", "head"};

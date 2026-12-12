@@ -987,29 +987,28 @@ bool EditorViewportGizmos::ApplyTerrainBrushAt(const prism::Vec2 p, const float 
 }
 
 void EditorViewportGizmos::DrawLookAtMarkers(prism::Canvas& c) const {
+    const auto& t = prism::theme();
     const auto world = [](const Math::Vector3& p) { return prism::Vec3{p.x, p.y, p.z}; };
     for (const auto& marker : m_lookAtMarkers) {
         const bool hot = marker.node == m_hotLookAt || marker.selected;
-        const prism::Color ink = !marker.fixed ? prism::Color(251, 194, 108)
-            : (hot ? prism::Color(89, 230, 249) : prism::Color(100, 175, 196));
+        const prism::Color ink = !marker.fixed ? t.warning : (hot ? t.highlight : t.info);
         prism::drawWorldLine(c, m_camera, world(marker.bone), world(marker.target), ink, hot ? 2.0F : 1.2F);
         prism::Vec2 p;
         if (!marker.drawTarget || !m_camera.project(world(marker.target), p)) {
             continue;
         }
         if (!marker.fixed) {
-            c.fillCircle(p, 8.0F, prism::Color(16, 22, 32, 235));
+            c.fillCircle(p, 8.0F, t.popup);
             c.strokeCircle(p, 7.0F, ink, 2.0F);
-            const auto& t = prism::theme();
             constexpr std::string_view name = "Look At Target Bone";
             const prism::Rect tag{p.x + 12.0F, p.y + 10.0F, t.small->width(name) + 12.0F, 18.0F};
             c.fillRoundRect(tag, 3.0F, t.panel);
-            c.textIn(*t.small, tag, name, ink, prism::HAlign::Center, false);
+            c.textIn(*t.small, tag, name, t.text, prism::HAlign::Center, false);
             continue;
         }
         const float r = hot ? 8.0F : 6.0F;
         const prism::Vec2 points[]{{p.x, p.y - r}, {p.x + r, p.y}, {p.x, p.y + r}, {p.x - r, p.y}};
-        c.fillCircle(p, r * 0.66F, prism::Color(16, 22, 32, 235));
+        c.fillCircle(p, r * 0.66F, t.popup);
         for (int edge = 0; edge < 4; ++edge) {
             c.line(points[edge], points[(edge + 1) % 4], ink, hot ? 2.0F : 1.5F);
         }
@@ -1021,11 +1020,12 @@ void EditorViewportGizmos::DrawRigGuide(prism::Canvas& c) const {
         return;
     }
     const auto& guide = *m_rigGuide;
+    const auto& t = prism::theme();
     const auto project = [&](const Math::Vector3& p, prism::Vec2& out) {
         return m_camera.project(prism::Vec3{p.x, p.y, p.z}, out);
     };
     const auto solid = [&](const prism::Vec2 a, const prism::Vec2 b, const prism::Color ink) {
-        c.line(a, b, prism::Color(12, 16, 22, 220), 4.0F);
+        c.line(a, b, t.window, 4.0F);
         c.line(a, b, ink, 2.0F);
     };
     const auto dashed = [&](const prism::Vec2 a, const prism::Vec2 b, const prism::Color ink) {
@@ -1041,10 +1041,9 @@ void EditorViewportGizmos::DrawRigGuide(prism::Canvas& c) const {
         }
     };
     // Keep readouts together and away from the hand handles, even when the lines overlap in screen space.
-    const auto label = [&](const float row, const char* name, const float distance, const prism::Color ink) {
+    const auto label = [&](const float row, const char* name, const float distance) {
         char text[64];
         std::snprintf(text, sizeof(text), "%s %.2f m", name, static_cast<double>(distance));
-        const auto& t = prism::theme();
         const auto view = rect();
         const float w = t.small->width(text) + 12.0F;
         constexpr float h = 18.0F;
@@ -1052,12 +1051,12 @@ void EditorViewportGizmos::DrawRigGuide(prism::Canvas& c) const {
             return;
         }
         const prism::Rect tag{view.x + 12.0F, view.y + row, w, h};
-        c.fillRoundRect(tag, 3.0F, prism::Color(17, 21, 29, 238));
-        c.textIn(*t.small, tag, text, ink, prism::HAlign::Center, false);
+        c.fillRoundRect(tag, 3.0F, t.popup);
+        c.textIn(*t.small, tag, text, t.text, prism::HAlign::Center, false);
     };
-    const prism::Color reach(84, 236, 201);
-    const prism::Color ruler(222, 181, 255);
-    const prism::Color gap(255, 185, 89);
+    const prism::Color reach = t.success;
+    const prism::Color ruler = t.info;
+    const prism::Color gap = t.warning;
     prism::Vec2 shoulder, hand, head, target;
     const bool onShoulder = project(guide.shoulder, shoulder);
     const bool onHand = project(guide.hand, hand);
@@ -1066,7 +1065,7 @@ void EditorViewportGizmos::DrawRigGuide(prism::Canvas& c) const {
     const bool onTarget = project(*m_rigTarget, target);
     const bool onGap = onHand && onTarget && miss >= 0.005F;
     if (onHead && onShoulder) {
-        solid(head, shoulder, prism::Color(157, 173, 194));
+        solid(head, shoulder, t.textDim);
     }
     if (onHead && guide.aiming && onTarget) {
         dashed(head, target, ruler);
@@ -1085,13 +1084,13 @@ void EditorViewportGizmos::DrawRigGuide(prism::Canvas& c) const {
         c.fillCircle(head, 3.5F, ruler);
     }
     if (onHead && onHand) {
-        label(12.0F, "Head to hand", Math::Length(*guide.head - guide.hand), ruler);
+        label(12.0F, "Head to hand", Math::Length(*guide.head - guide.hand));
     }
     if (onShoulder && onHand) {
-        label(onHead ? 34.0F : 12.0F, "Arm reach", Math::Length(guide.shoulder - guide.hand), reach);
+        label(onHead ? 34.0F : 12.0F, "Arm reach", Math::Length(guide.shoulder - guide.hand));
     }
     if (onGap) {
-        label(onHead ? 56.0F : 34.0F, "Target gap", miss, gap);
+        label(onHead ? 56.0F : 34.0F, "Target gap", miss);
     }
 }
 

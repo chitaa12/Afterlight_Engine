@@ -100,11 +100,11 @@ recoil, aim chains, foot IK and automatic skeleton mapping are subsequent milest
 ### Viewport reach guide
 
 With a fixed Hand Anchor or Two Bone Arm IK node selected in the Entity Editor preview, the
-solid teal line shows the posed shoulder-to-hand reach used by the arm solve, and a dashed
-violet ruler shows the straight-line head-to-hand distance in world meters. The gray
+solid reach line shows the posed shoulder-to-hand reach used by the arm solve, and a dashed
+head ruler shows the straight-line head-to-hand distance in world meters. The neutral
 head-to-shoulder line closes the triangle. Set **Head ruler bone** if the skeleton uses a
 different joint name; this does not change the solve anchor. If no head joint resolves, only
-the reach line is shown. A dashed amber gap shows when the posed hand differs from the
+the reach line is shown. A dashed warning-colour gap shows when the posed hand differs from the
 requested target, for example at the elbow limits or at partial weight. The target remains
 draggable; the existing shoulder-based IK clamp limits the pose without stretching or
 rewriting the authored target. The head ruler never drives the pose.
@@ -118,8 +118,8 @@ The IK picks the nearest reachable distance on that forward ray, respecting shou
 elbow limits. If the ray misses the reach region completely, the modifier preserves the input
 pose rather than pulling the hand off the ray. Full weight keeps the solved hand on the ray;
 partial weight still blends with the original pose. Head Aim cannot use a Target parameter.
-The violet line shows the head ray, the label measures the actual head-to-hand distance, and
-the amber segment shows any difference between the posed hand and the requested target.
+The dashed head guide shows the head ray, the label measures the actual head-to-hand distance, and
+the warning-colour segment shows any difference between the posed hand and the requested target.
 
 ### Look At spine assist
 

@@ -11,6 +11,9 @@
 namespace AE::MotionRig {
 namespace {
 constexpr float epsilon = 1.0e-6F;
+// Matrix decomposition during animation export can introduce a few ppm of
+// axis drift even when the authored joint scale is uniform.
+constexpr float uniformScaleTolerance = 1.0e-5F;
 struct V {
     float x{}, y{}, z{};
 };
@@ -246,10 +249,11 @@ SolveStatus ApplyArm(AeGraphPose &pose, const ArmSettings &s,
             !Finite(local.rotation, 4) || !Finite(local.scale, 3) ||
             Dot(ReadQ(local.rotation), ReadQ(local.rotation)) < epsilon)
             return SolveStatus::InvalidSkeleton;
-        const float scale = local.scale[0];
-        if (scale <= epsilon || std::abs(scale - local.scale[1]) > epsilon * scale ||
-            std::abs(scale - local.scale[2]) > epsilon * scale)
+        const auto [smallest, largest] = std::minmax({local.scale[0], local.scale[1], local.scale[2]});
+        if (smallest <= epsilon || largest - smallest > uniformScaleTolerance * largest)
             return SolveStatus::UnsupportedScale;
+        const float scale = local.scale[0] + (local.scale[1] - local.scale[0]) / 3.0F +
+                            (local.scale[2] - local.scale[0]) / 3.0F;
         auto &out = global[i];
         out = {ReadV(local.position), Normalize(ReadQ(local.rotation)), scale};
         if (bone.parent >= 0) {

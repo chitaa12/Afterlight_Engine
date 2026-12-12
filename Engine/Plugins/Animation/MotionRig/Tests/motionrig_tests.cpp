@@ -355,6 +355,30 @@ TEST(MotionRig, UniformScaleSupported) {
     ASSERT_EQ(r.Solve(), SolveStatus::Applied);
     r.ExpectTarget(2, 2, 0);
 }
+TEST(MotionRig, AcceptsNumericalScaleDriftInAnImportedIdlePose) {
+    Rig r;
+    // Exported glTF idle frames can give nominal unit scale three slightly
+    // different floating-point values, including on unrelated leg bones.
+    r.local[0].scale[0] = 1.00000083F;
+    r.local[0].scale[1] = 0.99999952F;
+    r.local[0].scale[2] = 1.00000036F;
+    r.local[4].scale[0] = 1.00000012F;
+    r.local[4].scale[1] = 0.99999976F;
+    r.local[4].scale[2] = 1.00000155F;
+    ASSERT_EQ(r.Solve(), SolveStatus::Applied);
+    r.ExpectTarget(1, 1, 0);
+}
+
+TEST(MotionRig, StillRejectsNonuniformOrReflectedScale) {
+    for (const float authoredScale : {1.001F, -1.0F, 0.0F}) {
+        Rig r;
+        r.local[1].scale[2] = authoredScale;
+        const auto before = r.local;
+        EXPECT_EQ(r.Solve(), SolveStatus::UnsupportedScale);
+        EXPECT_EQ(std::memcmp(before.data(), r.local.data(), sizeof(before)), 0);
+    }
+}
+
 TEST(MotionRig, IndependentCharactersCanSolveConcurrently) {
     const auto solve = [] {
         for (int i = 0; i < 1000; ++i) {

@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Westward Studio. All Rights Reserved.
 #include "motionrig.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -30,10 +31,12 @@ Matrix Product(const Matrix &a, const Matrix &b) {
     return out;
 }
 struct Rig {
-    std::array<AeGraphPoseBone, 4> bones{{{"upperarm_l", -1}, {"lowerarm_l", 0}, {"hand_l", 1}, {"head", -1}}};
-    std::array<AeBoneTransform, 4> local{{{{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}},
+    std::array<AeGraphPoseBone, 5> bones{{{"upperarm_l", -1}, {"lowerarm_l", 0}, {"hand_l", 1},
+                                         {"head", -1}, {"chest", -1}}};
+    std::array<AeBoneTransform, 5> local{{{{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}},
                                           {{1, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}},
                                           {{1, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}},
+                                          {{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}},
                                           {{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}}}};
     ArmSettings settings;
     Rig() {
@@ -43,10 +46,11 @@ struct Rig {
         settings.pole[0] = 0;
         settings.pole[1] = 1;
     }
-    SolveStatus Solve() {
-        AeGraphPose p{sizeof(p), 4, bones.data(), local.data()};
-        return ApplyArm(p, settings);
+    SolveStatus Solve(ElbowClearanceState *state = nullptr, float dt = 0) {
+        AeGraphPose p{sizeof(p), static_cast<uint32_t>(bones.size()), bones.data(), local.data()};
+        return ApplyArm(p, settings, state, dt);
     }
+    Matrix Elbow() const { return Product(MatrixOf(local[0]), MatrixOf(local[1])); }
     Matrix Hand() const { return Product(Product(MatrixOf(local[0]), MatrixOf(local[1])), MatrixOf(local[2])); }
     void ExpectTarget(double x, double y, double z) const {
         const auto hand = Hand();
@@ -55,6 +59,97 @@ struct Rig {
         EXPECT_NEAR(hand[2][3], z, 1e-4);
     }
 };
+double ForearmDistance(const Rig &rig, const std::array<double, 3> &center) {
+    const Matrix elbow = rig.Elbow(), hand = rig.Hand();
+    double dot = 0, length2 = 0;
+    for (int i = 0; i < 3; ++i) {
+        dot += (center[i] - elbow[i][3]) * (hand[i][3] - elbow[i][3]);
+        length2 += std::pow(hand[i][3] - elbow[i][3], 2);
+    }
+    const double t = std::clamp(dot / length2, 0.0, 1.0);
+    double distance2 = 0;
+    for (int i = 0; i < 3; ++i)
+        distance2 += std::pow(center[i] - elbow[i][3] - t * (hand[i][3] - elbow[i][3]), 2);
+    return std::sqrt(distance2);
+}
+
+TEST(MotionRig, ElbowGuideMovesWithTheTorsoWithoutChangingTheWrist) {
+    for (float sign : {-1.0F, 1.0F}) {
+        Rig r;
+        r.settings.anchored = false;
+        r.settings.target[0] = 1.2F;
+        r.settings.target[1] = 0;
+        r.settings.poleFrame = "chest";
+        if (sign < 0.0F) {
+            r.local[4].rotation[0] = 1.0F;
+            r.local[4].rotation[3] = 0.0F;
+        }
+        ASSERT_EQ(r.Solve(), SolveStatus::Applied);
+        r.ExpectTarget(1.2, 0, 0);
+        EXPECT_NEAR(r.Elbow()[1][3], sign * 0.8, 1e-4);
+    }
+}
+
+TEST(MotionRig, ForearmAvoidsBothMovingBodyProxiesWithoutShiftingTheHand) {
+    for (const float offset : {-0.1F, 0.0F, 0.1F}) {
+        Rig r;
+        r.settings.anchored = false;
+        r.settings.avoidBody = true;
+        r.settings.face.radius = 0.26F;
+        r.settings.chest.radius = 0.23F;
+        r.local[3].position[0] = 0.18F + offset;
+        r.local[3].position[1] = 0.99F;
+        r.local[4].position[0] = 0.65F;
+        r.local[4].position[1] = 0.98F;
+        r.local[4].position[2] = -0.17F;
+        ASSERT_EQ(r.Solve(), SolveStatus::Applied);
+        r.ExpectTarget(1, 1, 0);
+        EXPECT_GE(ForearmDistance(r, {0.18 + offset, 0.99, 0}), 0.295 - 1e-4);
+        EXPECT_GE(ForearmDistance(r, {0.65, 0.98, -0.17}), 0.265 - 1e-4);
+    }
+}
+
+TEST(MotionRig, ElbowReturnsTowardGuideGraduallyAfterClearance) {
+    Rig blocked;
+    blocked.settings.anchored = false;
+    blocked.settings.avoidBody = true;
+    blocked.settings.face.radius = 0.31F;
+    blocked.settings.chest.radius = 0.0F;
+    blocked.local[3].position[0] = 0.0F;
+    blocked.local[3].position[1] = 1.0F;
+    ElbowClearanceState state;
+    ASSERT_EQ(blocked.Solve(&state, 1.0F / 60.0F), SolveStatus::Applied);
+    ASSERT_GT(std::abs(state.bendAngle), 0.1F);
+    const float started = state.bendAngle;
+    Rig clear;
+    clear.settings = blocked.settings;
+    clear.local[3].position[1] = 5.0F;
+    ASSERT_EQ(clear.Solve(&state, 0.0F), SolveStatus::Applied);
+    EXPECT_NEAR(state.bendAngle, started, 1e-5);
+    for (int frame = 0; frame < 50; ++frame) {
+        Rig next;
+        next.settings = clear.settings;
+        next.local[3].position[1] = 5.0F;
+        const float before = state.bendAngle;
+        ASSERT_EQ(next.Solve(&state, 1.0F / 60.0F), SolveStatus::Applied);
+        EXPECT_LE(std::abs(state.bendAngle - before), 0.053F);
+        next.ExpectTarget(1, 1, 0);
+    }
+    EXPECT_NEAR(state.bendAngle, 0.0F, 1e-5);
+}
+
+TEST(MotionRig, BlockedForearmReportsLimitButPreservesTheHandTarget) {
+    Rig r;
+    r.settings.anchored = false;
+    r.settings.avoidBody = true;
+    r.settings.face.radius = 0.25F;
+    r.settings.chest.radius = 0.0F;
+    r.local[3].position[0] = 1.0F;
+    r.local[3].position[1] = 1.0F;
+    EXPECT_EQ(r.Solve(), SolveStatus::ClearanceLimited);
+    r.ExpectTarget(1, 1, 0);
+}
+
 TEST(MotionRig, HeadAimFollowsHeadTurns) {
     for (const float yaw : {-0.5F, 0.0F, 0.5F}) {
         Rig r;

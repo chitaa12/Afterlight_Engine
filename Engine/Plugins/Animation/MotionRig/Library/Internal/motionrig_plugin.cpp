@@ -51,6 +51,15 @@ ArmSettings Settings(void *mode, const AeGraphNodeView *node) {
     s.pole[1] = Number(node, "pole_y", -1);
     s.pole[2] = Number(node, "pole_z", 0);
     s.poleAnchored = Number(node, "pole_anchor", 0) >= 0.5F;
+    s.poleFrame = Text(node, "pole_frame", "");
+    s.avoidBody = Number(node, "avoid_body", 0) >= 0.5F;
+    s.face = {Text(node, "face_bone", "head"),
+              {Number(node, "face_x", 0), Number(node, "face_y", 0), Number(node, "face_z", 0)},
+              Number(node, "face_radius", 0.12F)};
+    s.chest = {Text(node, "chest_bone", "chest"),
+               {Number(node, "chest_x", 0), Number(node, "chest_y", 0), Number(node, "chest_z", 0)},
+               Number(node, "chest_radius", 0.16F)};
+    s.forearmRadius = Number(node, "forearm_radius", 0.035F);
     s.weight = Number(node, "weight", 1);
     s.minimumBendDegrees = Number(node, "min_bend", 1);
     s.maximumBendDegrees = Number(node, "max_bend", 155);
@@ -65,16 +74,19 @@ struct Instance {
     ArmSettings settings;
     std::string targetParameter, weightParameter;
     std::atomic<SolveStatus> status{SolveStatus::Disabled};
+    ElbowClearanceState clearanceState;
     Instance(void *mode, const AeGraphNodeView *node)
         : settings(Settings(mode, node)), targetParameter(Text(node, "target_parameter", "")),
           weightParameter(Text(node, "weight_parameter", "")) {}
     Instance(const Instance &from)
         : settings(from.settings), targetParameter(from.targetParameter), weightParameter(from.weightParameter),
-          status(from.status.load()) {}
+          status(from.status.load()), clearanceState(from.clearanceState) {}
 };
 uint32_t Validate(void *mode, const AeGraphNodeView *node, char *out, uint32_t capacity) {
     try {
         const auto s = Settings(mode, node);
+        if (s.avoidBody && ((s.face.radius > 0 && s.face.bone.empty()) || (s.chest.radius > 0 && s.chest.bone.empty())))
+            return Copy("Choose a bone for each active clearance sphere, or set its radius to zero.", out, capacity);
         if (s.upper.empty() || s.lower.empty() || s.hand.empty() || (s.anchored && s.anchor.empty()) ||
             s.upper == s.lower || s.upper == s.hand || s.lower == s.hand)
             return Copy("Choose three distinct arm bones and an anchor outside the arm chain.", out, capacity);
@@ -86,7 +98,7 @@ uint32_t Validate(void *mode, const AeGraphNodeView *node, char *out, uint32_t c
             return Copy("Head Aim needs a nonzero local forward axis and a nonnegative distance.", out, capacity);
         AeGraphPose empty{sizeof(AeGraphPose), 0, nullptr, nullptr};
         if (ApplyArm(empty, s) == SolveStatus::InvalidSettings || s.weight < 0 || s.weight > 1)
-            return Copy("Check finite transforms, weight (0..1) and elbow limits (0..179.9 degrees).", out, capacity);
+            return Copy("Check finite transforms, weight (0..1), elbow limits, and nonnegative clearance radii.", out, capacity);
         return 0;
     } catch (...) {
         return Copy("MotionRig settings could not be read.", out, capacity);
@@ -110,7 +122,7 @@ void *Clone(void *, void *raw) {
 }
 void Destroy(void *, void *raw) { delete static_cast<Instance *>(raw); }
 int32_t Step(void *, void *, const AeGraphStepContext *, const AeGraphStep *, AeGraphPlayback *) { return 0; }
-AeResult Modify(void *, void *raw, const AeGraphStepContext *context, float, AeGraphPose *pose) {
+AeResult Modify(void *, void *raw, const AeGraphStepContext *context, float deltaSeconds, AeGraphPose *pose) {
     auto &instance = *static_cast<Instance *>(raw);
     // No settings copy here: strings would allocate on the animation worker. Overrides are restored after solving.
     auto &settings = instance.settings;
@@ -126,12 +138,14 @@ AeResult Modify(void *, void *raw, const AeGraphStepContext *context, float, AeG
             valid && ae::Plugin::Graph()->parameterNumber(context, instance.weightParameter.c_str(), &value) == AE_OK;
         settings.weight = static_cast<float>(value);
     }
-    const auto status = valid && pose ? ApplyArm(*pose, settings) : SolveStatus::InvalidSettings;
+    const auto status = valid && pose ? ApplyArm(*pose, settings, &instance.clearanceState, deltaSeconds)
+                                      : SolveStatus::InvalidSettings;
     std::copy_n(savedTarget, 3, settings.target);
     settings.weight = savedWeight;
     instance.status.store(status);
     return status == SolveStatus::Applied || status == SolveStatus::Clamped ||
-                   status == SolveStatus::Disabled || status == SolveStatus::AimUnreachable
+                   status == SolveStatus::Disabled || status == SolveStatus::AimUnreachable ||
+                   status == SolveStatus::ClearanceLimited
                ? AE_OK
                : AE_ERR_INVALID_ARGUMENT;
 }
@@ -157,6 +171,19 @@ uint32_t Describe(void *, const AeGraphNodeView *, char *out, uint32_t capacity)
         "number\tpole_y\tElbow direction Y\tSkeleton-space direction\t-1\t1\t0.01\t-1\t\n"
         "number\tpole_z\tElbow direction Z\tSkeleton-space or anchor-relative direction\t-1\t1\t0.01\t0\t\n"
         "bool\tpole_anchor\tElbow follows anchor\tHand Anchor only: rotate elbow direction with anchor\t0\t1\t1\t0\t\n"
+        "bone\tpole_frame\tElbow frame\tOptional chest or torso bone; elbow direction is local to this bone\t\t\t\t\t\n"
+        "bool\tavoid_body\tElbow body clearance\tKeep elbow and forearm clear without moving the hand target\t0\t1\t1\t0\t\n"
+        "bone\tface_bone\tFace proxy bone\tBone carrying the face clearance sphere\t\t\t\t\thead\n"
+        "number\tface_radius\tFace radius\tLocal meters; zero disables the face sphere\t0\t2\t0.005\t0.12\t\n"
+        "number\tface_x\tFace center X\tFace sphere center in bone-local meters\t-2\t2\t0.005\t0\t\n"
+        "number\tface_y\tFace center Y\tFace sphere center in bone-local meters\t-2\t2\t0.005\t0\t\n"
+        "number\tface_z\tFace center Z\tFace sphere center in bone-local meters\t-2\t2\t0.005\t0\t\n"
+        "bone\tchest_bone\tChest proxy bone\tBone carrying the chest clearance sphere\t\t\t\t\tchest\n"
+        "number\tchest_radius\tChest radius\tLocal meters; zero disables the chest sphere\t0\t2\t0.005\t0.16\t\n"
+        "number\tchest_x\tChest center X\tChest sphere center in bone-local meters\t-2\t2\t0.005\t0\t\n"
+        "number\tchest_y\tChest center Y\tChest sphere center in bone-local meters\t-2\t2\t0.005\t0\t\n"
+        "number\tchest_z\tChest center Z\tChest sphere center in bone-local meters\t-2\t2\t0.005\t0\t\n"
+        "number\tforearm_radius\tForearm radius\tThickness of the forearm clearance capsule in local meters\t0\t1\t0.005\t0.035\t\n"
         "number\tweight\tWeight\tBlend with input animation\t0\t1\t0.01\t1\t\n"
         "number\tmin_bend\tMinimum elbow bend\tDegrees; zero is straight\t0\t179.9\t1\t1\t\n"
         "number\tmax_bend\tMaximum elbow bend\tDegrees\t0\t179.9\t1\t155\t\n"

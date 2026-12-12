@@ -4,6 +4,15 @@
 #include <string>
 
 namespace AE::MotionRig {
+struct ClearanceProxy final {
+    std::string bone;
+    float offset[3]{}; // center in that bone's local space
+    float radius = 0.0F;
+};
+struct ElbowClearanceState final {
+    float bendAngle = 0.0F;
+    bool initialized = false;
+};
 // Positions in meters. Bone names match exactly; parent-local rotations use x,y,z,w.
 struct ArmSettings final {
     std::string upper = "upperarm_l";
@@ -14,7 +23,12 @@ struct ArmSettings final {
     float target[3]{0.25F, -0.25F, 0.35F}; // anchor-local offset, or skeleton-space target
     float orientation[4]{0, 0, 0, 1};      // anchor-relative, or skeleton-space
     float pole[3]{0, -1, 0};               // skeleton-space elbow direction (not a point)
-    bool poleAnchored = false;             // rotate elbow direction with the anchor when enabled
+    bool poleAnchored = false;           // rotate elbow direction with the anchor when enabled
+    std::string poleFrame;              // optional explicit torso-space frame, takes precedence
+    bool avoidBody = false;
+    ClearanceProxy face{"head", {}, 0.12F};
+    ClearanceProxy chest{"chest", {}, 0.16F};
+    float forearmRadius = 0.035F;
     float weight = 1.0F;
     float minimumBendDegrees = 1.0F; // 0 = straight
     float maximumBendDegrees = 155.0F;
@@ -23,9 +37,10 @@ struct ArmSettings final {
     float aimAxis[3]{0, 0, 1};             // Configurable forward direction in anchor-local space.
     float aimDistance = 0.4F;              // Preferred distance in anchor-local meters.
 };
-enum class SolveStatus { Applied, Clamped, Disabled, InvalidSettings, InvalidSkeleton, MissingBone, UnsupportedScale, AimUnreachable };
+enum class SolveStatus { Applied, Clamped, Disabled, InvalidSettings, InvalidSkeleton, MissingBone, UnsupportedScale, AimUnreachable, ClearanceLimited };
 // Reentrant, allocation-free, bounded to 256 bones. Failure never mutates the input.
 // Positive uniform scale is supported; shear, negative and nonuniform scale pass through unchanged.
-[[nodiscard]] SolveStatus ApplyArm(AeGraphPose &pose, const ArmSettings &settings) noexcept;
+[[nodiscard]] SolveStatus ApplyArm(AeGraphPose &pose, const ArmSettings &settings,
+                                   ElbowClearanceState *clearanceState = nullptr, float deltaSeconds = 0.0F) noexcept;
 [[nodiscard]] const char *DescribeStatus(SolveStatus status) noexcept;
 } // namespace AE::MotionRig

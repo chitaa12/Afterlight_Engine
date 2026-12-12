@@ -142,3 +142,22 @@ Once the target moves clearly to the opposite side, the head and spine
 follow one bounded turn through the front. There is no automatic turn or
 step of the feet; a larger body turn still belongs to the input animation.
 This steering state is runtime-only, and does not change plain Look At.
+
+### Body-relative elbow clearance
+
+Set **Elbow frame** to a torso bone to author the elbow direction in that
+bone's local axes. It takes precedence over **Elbow follows anchor**. The
+direction is a preferred bend, not a locked elbow position.
+
+Enable **Elbow body clearance**, select the face and chest proxy bones and
+tune the bone-local centers and radii to the character. A zero proxy radius
+disables that sphere. **Forearm radius** adds a thickness margin around
+the elbow-to-wrist segment. The solver adjusts around the wrist ray
+without changing the resolved wrist position, elbow bend limits or bone
+lengths. As space opens, it eases back toward the guide along a clear arc.
+
+This is an opt-in two-sphere clearance check, not mesh collision. Full
+weight is required to guarantee the output matches the checked pose.
+If the wrist target or elbow limits leave no clear bend, MotionRig keeps
+the resolved wrist and reports the clearance limit instead of stretching
+the arm. Use different proxy settings for different character proportions.

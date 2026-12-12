@@ -117,10 +117,10 @@ protected:
         look.target = Math::Vector3{8.0F * std::sin(r), 5.0F, 8.0F * std::cos(r)};
     }
 
-    float RearHeadYaw() const {
+    float RearHeadYaw(const std::size_t boneCount = 6U) const {
         Math::Quaternion rotation{};
-        for (const auto& bone : skeleton.pose) {
-            rotation = Math::Multiply(rotation, bone.rotation);
+        for (std::size_t i = 0; i < boneCount; ++i) {
+            rotation = Math::Multiply(rotation, skeleton.pose[i].rotation);
         }
         const auto forward = Math::RotateVector(rotation, Math::Vector3{0, 0, 1});
         return std::atan2(forward.x, forward.z) / 0.017453292519943295F;
@@ -314,12 +314,12 @@ TEST_F(AnimationGraphBoneNodesTest, LookAtSharesYawButLeavesTheBodyPivotAndFeetA
         const auto aim = Math::RotateVector(rotation, Math::Vector3{0.0F, 0.0F, 1.0F});
         return std::atan2(aim.x, aim.z) / toRad;
     };
-    for (const float degrees : {-160.0F, -120.0F, -90.0F, 30.0F, 52.0F, 90.0F, 120.0F, 160.0F}) {
+    for (const float degrees : {-150.0F, -120.0F, -90.0F, 30.0F, 52.0F, 90.0F, 120.0F, 150.0F}) {
         const float turn = degrees * toRad;
         look.target = Math::Vector3{5.0F * std::sin(turn), 4.0F, 5.0F * std::cos(turn)};
         AnimationGraphComponent graph = Chain(look);
         ASSERT_TRUE(Step(graph));
-        const float share = std::copysign(std::clamp((std::abs(degrees) - 45.0F) * 0.65F, 0.0F, 45.0F), degrees) / 6.0F;
+        const float share = std::copysign(std::clamp((std::abs(degrees) - 45.0F) * 0.6F, 0.0F, 45.0F), degrees) / 6.0F;
         for (std::size_t i = 0; i < 3; ++i) {
             const float local = yaw(skeleton.pose[2 + i].rotation);
             if (degrees == 52.0F) {
@@ -370,14 +370,48 @@ TEST_F(AnimationGraphBoneNodesTest, LookAtSpineDoesNotTurnItsOwnTarget) {
     }
 }
 
-TEST_F(AnimationGraphBoneNodesTest, SpineAssistHoldsSideThroughRearTargetJitter) {
+TEST_F(AnimationGraphBoneNodesTest, SpineAssistRespondsBeforeCrossingAndReversesWithTheTarget) {
+    for (const float sign : {-1.0F, 1.0F}) {
+        auto graph = RearLookGraph();
+        // Two assisting spine joints: the torso and head must both back off
+        // rather than wasting the start of the drag at their angle clamps.
+        graph.nodes[1].bones.pop_back();
+        SetRearTarget(graph.nodes[1], 150.0F * sign);
+        ASSERT_TRUE(Step(graph));
+        ASSERT_NEAR(RearHeadYaw() * sign, 105.0F, 0.01F);
+        float head = RearHeadYaw() * sign;
+        float torso = RearHeadYaw(5U) * sign;
+        for (int degrees = 151; degrees <= 160; ++degrees) {
+            SetRearTarget(graph.nodes[1], static_cast<float>(degrees) * sign);
+            for (int sample = 0; sample < 12; ++sample) {
+                ASSERT_TRUE(Step(graph, 1.0F / 60.0F));
+            }
+            EXPECT_LT(RearHeadYaw() * sign, head - 0.01F) << degrees;
+            EXPECT_LT(RearHeadYaw(5U) * sign, torso - 0.01F) << degrees;
+            head = RearHeadYaw() * sign;
+            torso = RearHeadYaw(5U) * sign;
+        }
+        for (int sample = 0; sample < 30; ++sample) {
+            ASSERT_TRUE(Step(graph, 1.0F / 60.0F));
+            EXPECT_NEAR(RearHeadYaw() * sign, head, 0.01F);
+            EXPECT_NEAR(RearHeadYaw(5U) * sign, torso, 0.01F);
+        }
+        SetRearTarget(graph.nodes[1], 154.0F * sign);
+        ASSERT_TRUE(Step(graph, 1.0F / 60.0F));
+        EXPECT_GT(RearHeadYaw() * sign, head + 0.01F);
+        EXPECT_GT(RearHeadYaw(5U) * sign, torso + 0.01F);
+    }
+}
+
+TEST_F(AnimationGraphBoneNodesTest, SpineAssistStaysForwardForJitterDirectlyBehind) {
     auto graph = RearLookGraph();
+    SetRearTarget(graph.nodes[1], 179.1F);
     ASSERT_TRUE(Step(graph));
-    ASSERT_NEAR(RearHeadYaw(), 120.0F, 0.01F);
-    for (const float target : {177.0F, 179.8F, -179.8F, 179.9F, -177.0F, 174.0F}) {
+    for (const float target : {179.1F, 179.8F, -179.8F, 179.9F, -179.1F, 180.0F}) {
         SetRearTarget(graph.nodes[1], target);
         ASSERT_TRUE(Step(graph, 1.0F / 60.0F));
-        EXPECT_NEAR(RearHeadYaw(), 120.0F, 0.01F);
+        EXPECT_NEAR(RearHeadYaw(), 0.0F, 0.01F);
+        EXPECT_NEAR(RearHeadYaw(5U), 0.0F, 0.01F);
     }
 }
 
@@ -386,12 +420,9 @@ TEST_F(AnimationGraphBoneNodesTest, SpineAssistSwitchesSidesThroughFrontAtDiffer
         for (const float sign : {-1.0F, 1.0F}) {
             const float dt = 1.0F / fps;
             auto graph = RearLookGraph();
-            SetRearTarget(graph.nodes[1], 155.0F * sign);
+            SetRearTarget(graph.nodes[1], 150.0F * sign);
             ASSERT_TRUE(Step(graph, dt));
             ASSERT_NEAR(RearHeadYaw(), 120.0F * sign, 0.01F);
-            SetRearTarget(graph.nodes[1], -178.0F * sign);
-            ASSERT_TRUE(Step(graph, dt));
-            EXPECT_NEAR(RearHeadYaw(), 120.0F * sign, 0.01F);
             SetRearTarget(graph.nodes[1], -150.0F * sign);
             ASSERT_TRUE(Step(graph, 0.0F));
             EXPECT_NEAR(RearHeadYaw(), 120.0F * sign, 0.01F);
@@ -410,6 +441,29 @@ TEST_F(AnimationGraphBoneNodesTest, SpineAssistSwitchesSidesThroughFrontAtDiffer
             EXPECT_TRUE(frontSeen);
             EXPECT_NEAR(last, -120.0F, 0.01F);
         }
+    }
+}
+
+TEST_F(AnimationGraphBoneNodesTest, SpineAssistFollowsASlowSweepThroughFrontInBothDirections) {
+    for (const float sign : {-1.0F, 1.0F}) {
+        auto graph = RearLookGraph();
+        SetRearTarget(graph.nodes[1], 150.0F * sign);
+        ASSERT_TRUE(Step(graph));
+        float last = 120.0F;
+        for (int degrees = 150; degrees <= 210; ++degrees) {
+            SetRearTarget(graph.nodes[1], static_cast<float>(degrees) * sign);
+            for (int sample = 0; sample < 12; ++sample) {
+                ASSERT_TRUE(Step(graph, 1.0F / 60.0F));
+                const float yaw = RearHeadYaw() * sign;
+                EXPECT_LE(yaw, last + 0.02F) << degrees;
+                EXPECT_LE(last - yaw, 2.52F) << degrees;
+                last = yaw;
+            }
+            if (degrees == 175) { EXPECT_GT(last, 0.1F); EXPECT_LT(last, 10.0F); }
+            if (degrees == 180) { EXPECT_NEAR(last, 0.0F, 0.01F); }
+            if (degrees == 185) { EXPECT_LT(last, -0.1F); EXPECT_GT(last, -10.0F); }
+        }
+        EXPECT_NEAR(last, -120.0F, 0.01F);
     }
 }
 

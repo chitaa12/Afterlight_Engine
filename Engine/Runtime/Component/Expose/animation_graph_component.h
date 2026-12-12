@@ -458,7 +458,7 @@ struct AnimationLookAtSteeringState final {
     float yaw = 0.0F;      // radians relative to the incoming pose
     float velocity = 0.0F; // radians per second during a large turn
     bool initialized = false;
-    bool negativeSide = false;
+    bool inRearApproach = false;
     bool transitioning = false;
 
     [[nodiscard]] bool operator==(const AnimationLookAtSteeringState&) const = default;

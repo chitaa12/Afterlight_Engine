@@ -1410,32 +1410,41 @@ private:
     }
 
     // Look At's first bone is the head. Optional ancestors after it share large yaw turns.
-    // The explicit side latch is independent of the transient sign of atan2 at the rear seam.
-    static float SteerLookAtYaw(AnimationLookAtSteeringState& state, const float rawYaw, const float deltaSeconds) {
+    // The planted turn begins unwinding before the target crosses directly behind.
+    static float SteerLookAtYaw(AnimationLookAtSteeringState& state, const float rawYaw,
+                                const float maxYaw, const float deltaSeconds) {
         constexpr float toRadians = 3.14159265358979F / 180.0F;
-        constexpr float rearBand = 168.0F * toRadians;
-        constexpr float maxYaw = 120.0F * toRadians; // head and torso limits together
+        constexpr float rearStart = 150.0F * toRadians;
+        constexpr float rearNeutral = 179.0F * toRadians;
         constexpr float maxSpeed = 150.0F * toRadians;
         constexpr float acceleration = 900.0F * toRadians;
-        const bool negative = std::signbit(rawYaw);
+        const float magnitude = std::abs(rawYaw);
+        const float approach = std::clamp((magnitude - rearStart) / (rearNeutral - rearStart), 0.0F, 1.0F);
+        // Smoothly fade each side to the same forward pose. A small neutral band
+        // absorbs atan2 sign jitter without latching the pose on either shoulder.
+        const float rearWeight = 1.0F - approach * approach * (3.0F - 2.0F * approach);
+        const float desired = std::copysign(std::min(magnitude, maxYaw) * rearWeight, rawYaw);
+        const bool inRearApproach = magnitude > rearStart;
         if (!state.initialized) {
             state.initialized = true;
-            state.negativeSide = negative;
-            state.yaw = std::clamp(rawYaw, -maxYaw, maxYaw);
+            state.inRearApproach = inRearApproach;
+            state.yaw = desired;
             return state.yaw;
         }
-        const bool chosenSide = std::abs(rawYaw) < rearBand ? negative : state.negativeSide;
-        const float desired = std::copysign(std::min(std::abs(rawYaw), maxYaw), chosenSide ? -1.0F : 1.0F);
-        const bool needsTransition = state.transitioning || std::abs(desired - state.yaw) > 90.0F * toRadians;
+        const float yawChange = std::abs(desired - state.yaw);
+        const bool largeEdit = yawChange > 90.0F * toRadians;
+        const bool needsTransition = state.transitioning || largeEdit ||
+            ((inRearApproach || state.inRearApproach) && deltaSeconds > 0.0F &&
+             yawChange > maxSpeed * std::min(deltaSeconds, 0.1F));
         if (!std::isfinite(deltaSeconds) || deltaSeconds < 0.0F) {
             return state.yaw;
         }
         if (deltaSeconds == 0.0F) {
-            // A held editor pose can show a normal target drag, but side changes cannot advance
-            // without time or update the side latch during a zero-time snapshot.
+            // A held editor pose can show a small target drag without advancing
+            // an ongoing turn or jumping across the front for a large edit.
             return needsTransition ? state.yaw : desired;
         }
-        state.negativeSide = chosenSide;
+        state.inRearApproach = inRearApproach;
         if (!needsTransition) {
             state.yaw = desired;
             return state.yaw;
@@ -1547,7 +1556,13 @@ private:
         }
         const auto f = Math::Normalize(from), t = Math::Normalize(toward);
         const float rawYaw = std::atan2(Math::Dot(up, Math::Cross(f, t)), Math::Dot(f, t));
-        const float yaw = SteerLookAtYaw(steering, rawYaw, deltaSeconds);
+        constexpr float radians = 3.14159265358979F / 180.0F;
+        constexpr float assistStart = 45.0F * radians;
+        const float budget = std::min(45.0F, 15.0F * static_cast<float>(count)) * radians;
+        // Match the useful yaw range of this chain, rather than starting the
+        // rear return with the head and torso still pinned at their limits.
+        const float maxYaw = 75.0F * radians + budget;
+        const float yaw = SteerLookAtYaw(steering, rawYaw, maxYaw, deltaSeconds);
         if (std::abs(yaw - rawYaw) > 1.0e-5F) {
             // Both head and spine consume the same steered target. Keep the source height
             // and horizontal range, but turn its azimuth through the front during a side change.
@@ -1555,15 +1570,16 @@ private:
             const auto horizontal = (f * std::cos(yaw) + across * std::sin(yaw)) * Math::Length(toward);
             target = globals[head].position + horizontal + up * Math::Dot(up, target - globals[head].position);
         }
-        constexpr float radians = 3.14159265358979F / 180.0F;
-        const float excess = std::abs(yaw) - 45.0F * radians;
+        const float excess = std::abs(yaw) - assistStart;
         if (!(excess > 0.0F)) {
             return false;
         }
         // Let the neck handle most of the initial turn. Budget the spine as a chain
         // rather than dumping the remaining yaw into the torso or a lone joint.
-        const float budget = std::min(45.0F, 15.0F * static_cast<float>(count)) * radians;
-        const float total = std::copysign(std::min(excess * 0.65F, budget), yaw) * alpha;
+        // Reach full spine twist at the yaw limit, with no flat stretch at
+        // the top: backing off the yaw should also start unwinding the torso.
+        const float shareOfBudget = std::clamp(excess / (maxYaw - assistStart), 0.0F, 1.0F);
+        const float total = std::copysign(budget * shareOfBudget, yaw) * alpha;
         const float weightSum = static_cast<float>(count * (count + 1U)) * 0.5F;
         for (std::size_t i = 0U; i < count; ++i) {
             const auto bone = chain[i];

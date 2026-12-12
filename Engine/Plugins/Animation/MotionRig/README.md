@@ -197,3 +197,25 @@ them. It never renames bones, changes the skeleton asset, creates a target or
 overwrites target settings. Review the result on the preview. Direct leg and
 arm chains are required; uncertain axes or ambiguous chains are reported
 instead of silently forcing them.
+
+### Calibrating body clearance
+
+Set the two spheres in the chosen bones' local frames; the defaults are not
+a fit for every character. Review the arm as the head and chest rotate. If a
+sphere reports a blocked bend, inspect the corresponding area of the posed
+skin before shrinking a radius or moving the hand.
+
+For an example of the scale involved, a fit to the CesiumMan sample's
+dominant head and chest skin regions used these meters/axes in its original
+bone frames. These are per-rig settings, not global defaults:
+
+| Control | Bone | Center XYZ (m) | Radius (m) |
+| --- | --- | --- | ---: |
+| Face | `Skeleton_neck_joint_2` | `(0.14785, -0.00499, -0.01407)` | 0.19847 |
+| Chest | `torso_joint_3` | `(-0.00870, -0.00499, -0.01531)` | 0.12305 |
+
+The test used a 0.030 m forearm radius and chest-local elbow direction
+`(-0.51095, 0.68258, -0.52250)`. In one 14-second editor sweep, the
+25 cm head-to-wrist target was retained and the forearm capsule cleared
+the sampled posed head and chest triangle regions. This does not imply
+whole-mesh collision detection or guarantee the same fit for other poses.

@@ -55,6 +55,56 @@ struct Rig {
         EXPECT_NEAR(hand[2][3], z, 1e-4);
     }
 };
+TEST(MotionRig, HeadAimFollowsHeadTurns) {
+    for (const float yaw : {-0.5F, 0.0F, 0.5F}) {
+        Rig r;
+        r.local[3].position[1] = 0.5F;
+        r.local[3].rotation[1] = std::sin(yaw / 2);
+        r.local[3].rotation[3] = std::cos(yaw / 2);
+        r.settings.headAim = true;
+        r.settings.aimDistance = 1.0F;
+        ASSERT_EQ(r.Solve(), SolveStatus::Applied);
+        r.ExpectTarget(std::sin(yaw), 0.5, std::cos(yaw));
+    }
+}
+TEST(MotionRig, HeadAimClampsAlongRayInsteadOfFromShoulder) {
+    Rig r;
+    r.local[3].position[1] = 1.0F;
+    r.settings.headAim = true;
+    r.settings.aimDistance = 4.0F;
+    r.settings.minimumBendDegrees = 0.0F;
+    ASSERT_EQ(r.Solve(), SolveStatus::Clamped);
+    r.ExpectTarget(0.0, 1.0, std::sqrt(3.0));
+    EXPECT_FLOAT_EQ(r.local[1].position[0], 1.0F);
+    EXPECT_FLOAT_EQ(r.local[2].position[0], 1.0F);
+}
+TEST(MotionRig, HeadAimRespectsMinimumReachOnBothSidesOfShoulder) {
+    for (const float preferred : {0.8F, 1.2F}) {
+        Rig r;
+        r.local[3].position[2] = -1.0F;
+        r.settings.headAim = true;
+        r.settings.aimDistance = preferred;
+        r.settings.maximumBendDegrees = 120.0F;
+        ASSERT_EQ(r.Solve(), SolveStatus::Clamped);
+        r.ExpectTarget(0, 0, preferred < 1.0F ? -1.0 : 1.0);
+    }
+}
+TEST(MotionRig, HeadAimMissAndBackwardIntersectionPreserveInputPose) {
+    for (const bool behind : {false, true}) {
+        Rig r;
+        r.local[3].position[behind ? 2 : 1] = 3.0F;
+        r.settings.headAim = true;
+        const auto before = r.local;
+        ASSERT_EQ(r.Solve(), SolveStatus::AimUnreachable);
+        EXPECT_EQ(0, std::memcmp(before.data(), r.local.data(), sizeof(before)));
+    }
+}
+TEST(MotionRig, HeadAimRejectsZeroForward) {
+    Rig r;
+    r.settings.headAim = true;
+    r.settings.aimAxis[2] = 0.0F;
+    EXPECT_EQ(r.Solve(), SolveStatus::InvalidSettings);
+}
 TEST(MotionRig, ReachesTargetWithoutChangingBoneLengths) {
     Rig r;
     const auto before = r.local;

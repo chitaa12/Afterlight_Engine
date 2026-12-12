@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Westward Studio. All Rights Reserved.
 #include "editor_ui_scale.h"
 #include "editor_viewport_gizmos.h"
+#include "anim_graph/editor_anim_graph_panel.h"
 
 #include "scene_object_type.h"
 #include "quaternion.h"
@@ -356,8 +357,8 @@ bool EditorViewportGizmos::UpdateCamera() {
 
 bool EditorViewportGizmos::TransformGizmoActive() const {
     const auto& state = m_editor.m_viewportOverlayState;
-    return m_cameraValid && state.gizmoPivotValid && !state.gameWorkspaceActive && m_editor.HasSingleDocumentSelection() &&
-           m_editor.IsAuthoringCommandAllowed();
+    return m_cameraValid && !state.gameWorkspaceActive && m_editor.IsAuthoringCommandAllowed() &&
+           (m_rigTarget.has_value() || (state.gizmoPivotValid && m_editor.HasSingleDocumentSelection()));
 }
 
 void EditorViewportGizmos::Sync() {
@@ -383,8 +384,21 @@ void EditorViewportGizmos::Sync() {
         case Mode::Scale: m_gizmo.mode = prism::GizmoMode::Scale; break;
         case Mode::Universal: m_gizmo.mode = prism::GizmoMode::Universal; break;
     }
+    m_rigGuide.reset();
+    m_lookAtMarkers = m_animGraphPanel && !state.gameWorkspaceActive
+        ? m_animGraphPanel->LookAtMarkers() : std::vector<EditorLookAtMarker>{};
+    m_rigTarget = m_animGraphPanel ? m_animGraphPanel->RigTargetWorld(m_rigGuide) : std::nullopt;
+    if (!m_rigTarget && m_dragging == Drag::RigTarget) {
+        EndRigDrag(false);
+    }
     m_gizmo.setCamera(m_camera);
-    if (state.gizmoPivotValid && m_dragging != Drag::Transform) {
+    if (m_rigTarget && m_dragging != Drag::Transform) {
+        m_gizmo.mode = prism::GizmoMode::Move;
+        // Translation-only: the drag solver retains its press origin and axis, while
+        // the visible handles follow the target that the graph is evaluating now.
+        const auto& p = *m_rigTarget;
+        m_gizmo.setTarget(prism::Mat4::translation(prism::Vec3{p.x, p.y, p.z}));
+    } else if (state.gizmoPivotValid && m_dragging != Drag::Transform) {
         m_gizmo.setTarget(prism::Mat4::translation(V3(state.gizmoPivot)));
     }
     m_nav.setCamera(m_camera);
@@ -535,6 +549,38 @@ void EditorViewportGizmos::Sync() {
     mix(&view, sizeof(view));
     mix(&state.gizmoPivot, sizeof(state.gizmoPivot));
     mix(&state.gizmoMode, sizeof(state.gizmoMode));
+    const bool rigTarget = m_rigTarget.has_value();
+    mix(&rigTarget, sizeof(rigTarget));
+    const auto mixPoint = [&](const Math::Vector3& p) {
+        mix(&p.x, sizeof(float));
+        mix(&p.y, sizeof(float));
+        mix(&p.z, sizeof(float));
+    };
+    if (m_rigTarget) {
+        mixPoint(*m_rigTarget);
+    }
+    const bool rigGuide = m_rigGuide.has_value();
+    mix(&rigGuide, sizeof(rigGuide));
+    if (m_rigGuide) {
+        mixPoint(m_rigGuide->shoulder);
+        mixPoint(m_rigGuide->hand);
+        mix(&m_rigGuide->aiming, sizeof(m_rigGuide->aiming));
+        const bool head = m_rigGuide->head.has_value();
+        mix(&head, sizeof(head));
+        if (head) {
+            mixPoint(*m_rigGuide->head);
+        }
+    }
+    const auto markerCount = m_lookAtMarkers.size();
+    mix(&markerCount, sizeof(markerCount));
+    for (const auto& marker : m_lookAtMarkers) {
+        mix(&marker.node, sizeof(marker.node));
+        mixPoint(marker.bone);
+        mixPoint(marker.target);
+        mix(&marker.selected, sizeof(marker.selected));
+        mix(&marker.fixed, sizeof(marker.fixed));
+        mix(&marker.drawTarget, sizeof(marker.drawTarget));
+    }
     const std::size_t counts[4] = {m_lines.size(), m_triangles.size(), m_billboards.size(), m_outlinePixels.size()};
     mix(counts, sizeof(counts));
     const std::size_t hoverCount = m_hoverPixels.size();
@@ -610,10 +656,31 @@ int EditorViewportGizmos::BillboardAt(const prism::Vec2 p) const {
     return best;
 }
 
+std::uint32_t EditorViewportGizmos::LookAtMarkerAt(const prism::Vec2 p) const {
+    float best = 10.0F;
+    std::uint32_t picked = 0U;
+    for (const auto& marker : m_lookAtMarkers) {
+        if (marker.selected || !marker.fixed) {
+            continue;
+        }
+        prism::Vec2 at;
+        const auto& t = marker.target;
+        if (m_camera.project(prism::Vec3{t.x, t.y, t.z}, at)) {
+            const float distance = std::hypot(p.x - at.x, p.y - at.y);
+            if (distance < best) {
+                best = distance;
+                picked = marker.node;
+            }
+        }
+    }
+    return picked;
+}
+
 void EditorViewportGizmos::UpdateHover(const prism::Vec2 p) {
     bool hot = false;
     int gizmoHover = -1;
     int navHover = -1;
+    std::uint32_t lookAtHover = 0U;
     if (m_cameraValid) {
         if (m_nav.contains(p)) {
             navHover = m_nav.hit(p);
@@ -623,12 +690,14 @@ void EditorViewportGizmos::UpdateHover(const prism::Vec2 p) {
             hot = true;
         } else if (TransformGizmoActive() && (gizmoHover = m_gizmo.hit(p)) >= 0) {
             hot = true;
-        } else if (BillboardAt(p) >= 0) {
+        } else if ((lookAtHover = LookAtMarkerAt(p)) != 0U || BillboardAt(p) >= 0) {
             hot = true;
         }
     }
     const bool hoverChanged =
-        (navHover != m_lastNavHover) || (gizmoHover != m_lastGizmoHover) || (hot != m_hot);
+        (navHover != m_lastNavHover) || (gizmoHover != m_lastGizmoHover) || (hot != m_hot) ||
+        lookAtHover != m_hotLookAt;
+    m_hotLookAt = lookAtHover;
     m_lastNavHover = navHover;
     m_lastGizmoHover = gizmoHover;
     m_nav.setHover(navHover);
@@ -654,9 +723,21 @@ bool EditorViewportGizmos::onMouseDown(const prism::MouseEvent& e) {
         prism::Application::get().captureMouse(this);
         return true;
     }
+    if (m_hotLookAt != 0U && m_animGraphPanel && m_animGraphPanel->SelectLookAtMarker(m_hotLookAt)) {
+        return true;
+    }
     if (TransformGizmoActive()) {
         const int id = m_gizmo.hit(e.pos);
         if (id >= 0 && m_gizmo.begin(id, e.pos)) {
+            if (m_rigTarget && m_animGraphPanel) {
+                if (!m_animGraphPanel->BeginRigTargetDrag()) {
+                    m_gizmo.end();
+                    return false;
+                }
+                m_dragging = Drag::RigTarget;
+                prism::Application::get().captureMouse(this);
+                return true;
+            }
             EditorToolSessionMode mode = EditorToolSessionMode::Translate;
             if (m_gizmo.activeOp() == prism::GizmoOp::Rotate) {
                 mode = EditorToolSessionMode::Rotate;
@@ -710,6 +791,15 @@ bool EditorViewportGizmos::onMouseMove(const prism::MouseEvent& e) {
         m_navLast = e.pos;
         return true;
     }
+    if (m_dragging == Drag::RigTarget) {
+        const auto d = m_gizmo.drag(e.pos, (e.mods & prism::ModShift) != 0);
+        if (d.op == prism::GizmoOp::Move && m_animGraphPanel &&
+            !m_animGraphPanel->MoveRigTarget(Math::Vector3{d.translate.x, d.translate.y, d.translate.z})) {
+            EndRigDrag(false);
+        }
+        invalidate();
+        return true;
+    }
     if (m_dragging == Drag::Transform) {
         const prism::GizmoDelta d = m_gizmo.drag(e.pos, (e.mods & prism::ModShift) != 0);
         const auto axisOf = [](const int axis) {
@@ -746,6 +836,11 @@ bool EditorViewportGizmos::onMouseUp(const prism::MouseEvent& e) {
     if (e.button != prism::MouseButton::Left) {
         return false;
     }
+    if (m_dragging == Drag::RigTarget) {
+        EndRigDrag(true);
+        UpdateHover(e.pos);
+        return true;
+    }
     if (m_dragging == Drag::TerrainBrush) {
         m_dragging = Drag::None;
         prism::Application::get().releaseMouse();
@@ -775,10 +870,29 @@ bool EditorViewportGizmos::onMouseUp(const prism::MouseEvent& e) {
     return false;
 }
 
+void EditorViewportGizmos::EndRigDrag(const bool commit) {
+    if (m_animGraphPanel) {
+        m_animGraphPanel->EndRigTargetDrag(commit);
+    }
+    m_gizmo.end();
+    m_dragging = Drag::None;
+    prism::Application::get().releaseMouse();
+    invalidate();
+}
+
+bool EditorViewportGizmos::onKeyDown(const prism::KeyEvent& e) {
+    if (m_dragging == Drag::RigTarget && e.key == prism::Key::Escape) {
+        EndRigDrag(false);
+        return true;
+    }
+    return false;
+}
+
 void EditorViewportGizmos::onMouseLeave() {
     if (m_dragging == Drag::None) {
         const bool hoverChanged = m_hot || (m_lastNavHover != -1) || (m_lastGizmoHover != -1);
         m_hot = false;
+        m_hotLookAt = 0U;
         m_lastNavHover = -1;
         m_lastGizmoHover = -1;
         m_nav.setHover(-1);
@@ -870,6 +984,115 @@ bool EditorViewportGizmos::ApplyTerrainBrushAt(const prism::Vec2 p, const float 
     m_editor.m_sceneDirty = true;
     invalidate();
     return true;
+}
+
+void EditorViewportGizmos::DrawLookAtMarkers(prism::Canvas& c) const {
+    const auto world = [](const Math::Vector3& p) { return prism::Vec3{p.x, p.y, p.z}; };
+    for (const auto& marker : m_lookAtMarkers) {
+        const bool hot = marker.node == m_hotLookAt || marker.selected;
+        const prism::Color ink = !marker.fixed ? prism::Color(251, 194, 108)
+            : (hot ? prism::Color(89, 230, 249) : prism::Color(100, 175, 196));
+        prism::drawWorldLine(c, m_camera, world(marker.bone), world(marker.target), ink, hot ? 2.0F : 1.2F);
+        prism::Vec2 p;
+        if (!marker.drawTarget || !m_camera.project(world(marker.target), p)) {
+            continue;
+        }
+        if (!marker.fixed) {
+            c.fillCircle(p, 8.0F, prism::Color(16, 22, 32, 235));
+            c.strokeCircle(p, 7.0F, ink, 2.0F);
+            const auto& t = prism::theme();
+            constexpr std::string_view name = "Look At Target Bone";
+            const prism::Rect tag{p.x + 12.0F, p.y + 10.0F, t.small->width(name) + 12.0F, 18.0F};
+            c.fillRoundRect(tag, 3.0F, t.panel);
+            c.textIn(*t.small, tag, name, ink, prism::HAlign::Center, false);
+            continue;
+        }
+        const float r = hot ? 8.0F : 6.0F;
+        const prism::Vec2 points[]{{p.x, p.y - r}, {p.x + r, p.y}, {p.x, p.y + r}, {p.x - r, p.y}};
+        c.fillCircle(p, r * 0.66F, prism::Color(16, 22, 32, 235));
+        for (int edge = 0; edge < 4; ++edge) {
+            c.line(points[edge], points[(edge + 1) % 4], ink, hot ? 2.0F : 1.5F);
+        }
+    }
+}
+
+void EditorViewportGizmos::DrawRigGuide(prism::Canvas& c) const {
+    if (!m_rigGuide || !m_rigTarget) {
+        return;
+    }
+    const auto& guide = *m_rigGuide;
+    const auto project = [&](const Math::Vector3& p, prism::Vec2& out) {
+        return m_camera.project(prism::Vec3{p.x, p.y, p.z}, out);
+    };
+    const auto solid = [&](const prism::Vec2 a, const prism::Vec2 b, const prism::Color ink) {
+        c.line(a, b, prism::Color(12, 16, 22, 220), 4.0F);
+        c.line(a, b, ink, 2.0F);
+    };
+    const auto dashed = [&](const prism::Vec2 a, const prism::Vec2 b, const prism::Color ink) {
+        const float len = std::hypot(b.x - a.x, b.y - a.y);
+        if (!std::isfinite(len) || len < 1.0F) {
+            return;
+        }
+        const auto at = [&](const float t) { return prism::Vec2{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t}; };
+        // Bound overlay work even if an endpoint projects far outside the viewport.
+        const float step = std::max(10.0F, len / 256.0F);
+        for (float x = 0.0F; x < len; x += step) {
+            solid(at(x / len), at(std::min(x + step * 0.55F, len) / len), ink);
+        }
+    };
+    // Keep readouts together and away from the hand handles, even when the lines overlap in screen space.
+    const auto label = [&](const float row, const char* name, const float distance, const prism::Color ink) {
+        char text[64];
+        std::snprintf(text, sizeof(text), "%s %.2f m", name, static_cast<double>(distance));
+        const auto& t = prism::theme();
+        const auto view = rect();
+        const float w = t.small->width(text) + 12.0F;
+        constexpr float h = 18.0F;
+        if (view.w < w + 18.0F || view.h < row + h + 8.0F) {
+            return;
+        }
+        const prism::Rect tag{view.x + 12.0F, view.y + row, w, h};
+        c.fillRoundRect(tag, 3.0F, prism::Color(17, 21, 29, 238));
+        c.textIn(*t.small, tag, text, ink, prism::HAlign::Center, false);
+    };
+    const prism::Color reach(84, 236, 201);
+    const prism::Color ruler(222, 181, 255);
+    const prism::Color gap(255, 185, 89);
+    prism::Vec2 shoulder, hand, head, target;
+    const bool onShoulder = project(guide.shoulder, shoulder);
+    const bool onHand = project(guide.hand, hand);
+    const bool onHead = guide.head && project(*guide.head, head);
+    const float miss = Math::Length(*m_rigTarget - guide.hand);
+    const bool onTarget = project(*m_rigTarget, target);
+    const bool onGap = onHand && onTarget && miss >= 0.005F;
+    if (onHead && onShoulder) {
+        solid(head, shoulder, prism::Color(157, 173, 194));
+    }
+    if (onHead && guide.aiming && onTarget) {
+        dashed(head, target, ruler);
+    } else if (onHead && onHand) {
+        dashed(head, hand, ruler);
+    }
+    if (onShoulder && onHand) {
+        solid(shoulder, hand, reach);
+        c.fillCircle(shoulder, 3.5F, reach);
+        c.fillCircle(hand, 3.5F, reach);
+    }
+    if (onGap) {
+        dashed(hand, target, gap);
+    }
+    if (onHead) {
+        c.fillCircle(head, 3.5F, ruler);
+    }
+    if (onHead && onHand) {
+        label(12.0F, "Head to hand", Math::Length(*guide.head - guide.hand), ruler);
+    }
+    if (onShoulder && onHand) {
+        label(onHead ? 34.0F : 12.0F, "Arm reach", Math::Length(guide.shoulder - guide.hand), reach);
+    }
+    if (onGap) {
+        label(onHead ? 56.0F : 34.0F, "Target gap", miss, gap);
+    }
 }
 
 void EditorViewportGizmos::paint(prism::Canvas& c) {
@@ -974,9 +1197,26 @@ void EditorViewportGizmos::paint(prism::Canvas& c) {
             c.fillCircle(s, kBillboardSize * 0.62F, prism::Color(14, 16, 22, 150));
         }
     }
-    // The selection's transform handles.
+    DrawLookAtMarkers(c);
+    // The guide follows the solved pose and does not take mouse input from the target.
     if (TransformGizmoActive()) {
+        DrawRigGuide(c);
         m_gizmo.draw(c);
+        if (m_rigTarget) {
+            prism::Vec2 p;
+            const auto& r = *m_rigTarget;
+            if (m_camera.project(prism::Vec3{r.x, r.y, r.z}, p)) {
+                const auto& t = prism::theme();
+                c.strokeCircle(p, 8.0F, t.highlight, 2.0F);
+                const bool lookAt = std::ranges::any_of(m_lookAtMarkers,
+                    [](const EditorLookAtMarker& marker) { return marker.fixed && marker.selected; });
+                const std::string_view name = lookAt ? "Look At Target"
+                    : (m_rigGuide && m_rigGuide->aiming ? "MotionRig Head Aim Target" : "MotionRig Hand Target");
+                const prism::Rect tag{p.x + 12.0F, p.y + 15.0F, t.small->width(name) + 12.0F, 18.0F};
+                c.fillRoundRect(tag, 3.0F, t.panel);
+                c.textIn(*t.small, tag, name, t.textBright, prism::HAlign::Center, false);
+            }
+        }
         if (m_dragging == Drag::Transform && !m_gizmo.label().empty()) {
             const prism::Theme& t = prism::theme();
             const prism::Vec2 m = prism::Application::get().mousePos();

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 #include <numbers>
+#include <optional>
 
 namespace AE::MotionRig {
 namespace {
@@ -82,6 +83,32 @@ bool Finite(const float *a, int count) {
             return false;
     return true;
 }
+// Intersect the forward head ray with the shoulder-centered reach shell. Clamp the
+// preferred distance along the ray, not radially from the shoulder (which would leave the ray).
+std::optional<float> ReachableAimDistance(V fromShoulder, V unitRay, float preferred, float minimum, float maximum) {
+    const float center = -Dot(fromShoulder, unitRay);
+    const V perpendicular = fromShoulder + unitRay * center;
+    const float missSquared = Dot(perpendicular, perpendicular);
+    const float outerSquared = maximum * maximum - missSquared;
+    if (outerSquared < 0.0F)
+        return std::nullopt;
+    const float outer = std::sqrt(outerSquared);
+    const float low = std::max(0.0F, center - outer), high = center + outer;
+    if (high < low)
+        return std::nullopt;
+    const float distance = std::clamp(preferred, low, high);
+    const float innerSquared = minimum * minimum - missSquared;
+    if (innerSquared <= 0.0F)
+        return distance;
+    const float inner = std::sqrt(innerSquared);
+    const float before = center - inner, after = center + inner;
+    if (distance <= before || distance >= after)
+        return distance;
+    if (before >= low && (after > high || distance - before <= after - distance))
+        return before;
+    return after <= high ? std::optional<float>{after} : std::nullopt;
+}
+
 struct Global {
     V position;
     Q rotation;
@@ -94,6 +121,10 @@ SolveStatus ApplyArm(AeGraphPose &pose, const ArmSettings &s) noexcept {
         !std::isfinite(s.minimumBendDegrees) || !std::isfinite(s.maximumBendDegrees) || s.minimumBendDegrees < 0 ||
         s.maximumBendDegrees > 179.9F || s.minimumBendDegrees > s.maximumBendDegrees ||
         Dot(ReadQ(s.orientation), ReadQ(s.orientation)) < epsilon)
+        return SolveStatus::InvalidSettings;
+    if (s.headAim && (!s.anchored || !Finite(s.aimAxis, 3) || !std::isfinite(s.aimDistance) ||
+                      s.aimDistance < 0.0F || !std::isfinite(Length(ReadV(s.aimAxis))) ||
+                      Length(ReadV(s.aimAxis)) <= epsilon))
         return SolveStatus::InvalidSettings;
     if (s.weight <= 0)
         return SolveStatus::Disabled;
@@ -156,6 +187,25 @@ SolveStatus ApplyArm(AeGraphPose &pose, const ArmSettings &s) noexcept {
     const float l1 = Length(b.position - a.position), l2 = Length(c.position - b.position);
     if (!(l1 > epsilon) || !(l2 > epsilon) || !std::isfinite(l1 + l2))
         return SolveStatus::InvalidSkeleton;
+    const auto reach = [&](float degrees) {
+        return std::sqrt(
+            std::max(0.0F, l1 * l1 + l2 * l2 + 2 * l1 * l2 * std::cos(degrees * std::numbers::pi_v<float> / 180)));
+    };
+    const float minimum = std::max(epsilon, reach(s.maximumBendDegrees));
+    const float maximum = std::max(minimum, reach(s.minimumBendDegrees));
+    bool aimAdjusted = false;
+    if (s.headAim) {
+        const auto &head = global[anchor];
+        const V forward = Rotate(head.rotation, Unit(ReadV(s.aimAxis)));
+        const float preferred = s.aimDistance * head.scale;
+        if (!std::isfinite(preferred))
+            return SolveStatus::InvalidSettings;
+        const auto aimed = ReachableAimDistance(head.position - a.position, forward, preferred, minimum, maximum);
+        if (!aimed)
+            return SolveStatus::AimUnreachable;
+        target = head.position + forward * *aimed;
+        aimAdjusted = std::abs(*aimed - preferred) > epsilon;
+    }
     const V delta = target - a.position;
     const float requested = Length(delta);
     if (!std::isfinite(requested))
@@ -170,12 +220,6 @@ SolveStatus ApplyArm(AeGraphPose &pose, const ArmSettings &s) noexcept {
         bend = old - direction * Dot(old, direction);
     }
     bend = Length(bend) > epsilon ? Unit(bend) : Perpendicular(direction);
-    const auto reach = [&](float degrees) {
-        return std::sqrt(
-            std::max(0.0F, l1 * l1 + l2 * l2 + 2 * l1 * l2 * std::cos(degrees * std::numbers::pi_v<float> / 180)));
-    };
-    const float minimum = std::max(epsilon, reach(s.maximumBendDegrees));
-    const float maximum = std::max(minimum, reach(s.minimumBendDegrees));
     const float distance = std::clamp(requested, minimum, maximum);
     const float along = (l1 * l1 - l2 * l2 + distance * distance) / (2 * distance);
     const float height = std::sqrt(std::max(0.0F, l1 * l1 - along * along));
@@ -199,7 +243,7 @@ SolveStatus ApplyArm(AeGraphPose &pose, const ArmSettings &s) noexcept {
     Write(pose.local[lower].rotation, outputs[1]);
     if (s.orientHand)
         Write(pose.local[hand].rotation, outputs[2]);
-    return std::abs(distance - requested) > epsilon ? SolveStatus::Clamped : SolveStatus::Applied;
+    return aimAdjusted || std::abs(distance - requested) > epsilon ? SolveStatus::Clamped : SolveStatus::Applied;
 }
 const char *DescribeStatus(SolveStatus s) noexcept {
     switch (s) {
@@ -207,6 +251,8 @@ const char *DescribeStatus(SolveStatus s) noexcept {
         return "Arm solved.";
     case SolveStatus::Clamped:
         return "Target limited by arm reach or elbow bend limits.";
+    case SolveStatus::AimUnreachable:
+        return "The forward head ray misses the arm reach; input pose preserved.";
     case SolveStatus::Disabled:
         return "Weight is zero; input pose preserved.";
     case SolveStatus::InvalidSettings:

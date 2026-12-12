@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <cmath>
 #include <memory>
 #include <new>
 
@@ -38,6 +39,11 @@ ArmSettings Settings(void *mode, const AeGraphNodeView *node) {
     s.lower = Text(node, "lower", "lowerarm_l");
     s.hand = Text(node, "hand", "hand_l");
     s.anchor = Text(node, "anchor", "head");
+    s.headAim = s.anchored && Number(node, "head_aim", 0) >= 0.5F;
+    s.aimAxis[0] = Number(node, "aim_x", 0);
+    s.aimAxis[1] = Number(node, "aim_y", 0);
+    s.aimAxis[2] = Number(node, "aim_z", 1);
+    s.aimDistance = Number(node, "aim_distance", 0.4F);
     s.target[0] = Number(node, "target_x", 0.25F);
     s.target[1] = Number(node, "target_y", -0.25F);
     s.target[2] = Number(node, "target_z", 0.35F);
@@ -72,6 +78,12 @@ uint32_t Validate(void *mode, const AeGraphNodeView *node, char *out, uint32_t c
         if (s.upper.empty() || s.lower.empty() || s.hand.empty() || (s.anchored && s.anchor.empty()) ||
             s.upper == s.lower || s.upper == s.hand || s.lower == s.hand)
             return Copy("Choose three distinct arm bones and an anchor outside the arm chain.", out, capacity);
+        if (s.headAim && !Text(node, "target_parameter", "").empty())
+            return Copy("Head Aim and Target parameter cannot be used together.", out, capacity);
+        if (s.headAim && (!std::isfinite(s.aimDistance) || s.aimDistance < 0 ||
+                          !std::isfinite(std::hypot(s.aimAxis[0], s.aimAxis[1], s.aimAxis[2])) ||
+                          std::hypot(s.aimAxis[0], s.aimAxis[1], s.aimAxis[2]) <= 1.0e-6F))
+            return Copy("Head Aim needs a nonzero local forward axis and a nonnegative distance.", out, capacity);
         AeGraphPose empty{sizeof(AeGraphPose), 0, nullptr, nullptr};
         if (ApplyArm(empty, s) == SolveStatus::InvalidSettings || s.weight < 0 || s.weight > 1)
             return Copy("Check finite transforms, weight (0..1) and elbow limits (0..179.9 degrees).", out, capacity);
@@ -118,7 +130,8 @@ AeResult Modify(void *, void *raw, const AeGraphStepContext *context, float, AeG
     std::copy_n(savedTarget, 3, settings.target);
     settings.weight = savedWeight;
     instance.status.store(status);
-    return status == SolveStatus::Applied || status == SolveStatus::Clamped || status == SolveStatus::Disabled
+    return status == SolveStatus::Applied || status == SolveStatus::Clamped ||
+                   status == SolveStatus::Disabled || status == SolveStatus::AimUnreachable
                ? AE_OK
                : AE_ERR_INVALID_ARGUMENT;
 }
@@ -131,6 +144,12 @@ uint32_t Describe(void *, const AeGraphNodeView *, char *out, uint32_t capacity)
         "bone\tlower\tForearm\tDirect child of upper arm\t\t\t\t\tlowerarm_l\n"
         "bone\thand\tHand\tDirect child of forearm\t\t\t\t\thand_l\n"
         "bone\tanchor\tAnchor bone\tHand Anchor only: head or another bone outside the arm chain\t\t\t\t\thead\n"
+        "bone\tmeasure_head\tHead ruler bone\tEditor distance guide only; does not change the IK anchor\t\t\t\t\thead\n"
+        "bool\thead_aim\tHead Aim\tHand Anchor only: solve along the forward ray of the anchor bone\t0\t1\t1\t0\t\n"
+        "number\taim_distance\tAim distance\tPreferred distance along the head ray in anchor-local meters\t0\t1000\t0.01\t0.4\t\n"
+        "number\taim_x\tHead forward X\tLocal forward direction X\t-1\t1\t0.01\t0\t\n"
+        "number\taim_y\tHead forward Y\tLocal forward direction Y\t-1\t1\t0.01\t0\t\n"
+        "number\taim_z\tHead forward Z\tLocal forward direction Z\t-1\t1\t0.01\t1\t\n"
         "number\ttarget_x\tTarget X\tMeters; anchor-local offset or skeleton-space target\t-1000\t1000\t0.001\t0.25\t\n"
         "number\ttarget_y\tTarget Y\tMeters\t-1000\t1000\t0.001\t-0.25\t\n"
         "number\ttarget_z\tTarget Z\tMeters\t-1000\t1000\t0.001\t0.35\t\n"

@@ -19,8 +19,11 @@ struct ArmSettings final {
     float minimumBendDegrees = 1.0F; // 0 = straight
     float maximumBendDegrees = 155.0F;
     bool orientHand = true;
+    bool headAim = false;                  // Hand Anchor: use a ray from the anchor instead of target XYZ.
+    float aimAxis[3]{0, 0, 1};             // Configurable forward direction in anchor-local space.
+    float aimDistance = 0.4F;              // Preferred distance in anchor-local meters.
 };
-enum class SolveStatus { Applied, Clamped, Disabled, InvalidSettings, InvalidSkeleton, MissingBone, UnsupportedScale };
+enum class SolveStatus { Applied, Clamped, Disabled, InvalidSettings, InvalidSkeleton, MissingBone, UnsupportedScale, AimUnreachable };
 // Reentrant, allocation-free, bounded to 256 bones. Failure never mutates the input.
 // Positive uniform scale is supported; shear, negative and nonuniform scale pass through unchanged.
 [[nodiscard]] SolveStatus ApplyArm(AeGraphPose &pose, const ArmSettings &settings) noexcept;

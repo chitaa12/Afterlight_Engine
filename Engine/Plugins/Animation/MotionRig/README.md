@@ -48,6 +48,16 @@ pass a modifier's input through. Bone selections use exact, case-sensitive names
   degenerate limbs and nonfinite values preserve the input with diagnostics.
 - Different instances can evaluate concurrently. Unload waits for in-flight plugin calls.
 
+## Editor hand target
+
+In the Entity Editor, open the Animation Graph dock, turn on **Preview**, and select a
+MotionRig **Hand Anchor** or **Two Bone Arm IK** node. The viewport draws a labeled
+translation gizmo at its fixed hand target. Drag a colored axis or plane to change the
+target; the whole gesture is a single graph undo step. Press **Esc** while dragging to
+cancel. The target is stored in anchor space for Hand Anchor, and in skeleton space
+for Two Bone Arm IK. A target driven by a graph parameter has no editable handle.
+The handle marks the requested target, which can be beyond the solved hand's reach.
+
 ## Validation and remaining work
 
 Solver tests cover anchor pitch sweeps, orientation, reach and bend limits, unequal limbs,
@@ -82,6 +92,30 @@ Authored settings changes recreate only the affected external node. Registry cha
 existing graph recover after plugin reload without resetting its input clip or state machine.
 
 This is not a production or AAA certification. Full editor linking/playback and Android /
-Windows device measurements are still required. Dedicated target/pole viewport gizmos,
+Windows device measurements are still required. A dedicated elbow pole gizmo,
 external camera transform bindings, twist-bone distribution, shoulder/wrist constraints,
 recoil, aim chains, foot IK and automatic skeleton mapping are subsequent milestones.
+
+### Viewport reach guide
+
+With a fixed Hand Anchor or Two Bone Arm IK node selected in the Entity Editor preview, the
+solid teal line shows the posed shoulder-to-hand reach used by the arm solve, and a dashed
+violet ruler shows the straight-line head-to-hand distance in world meters. The gray
+head-to-shoulder line closes the triangle. Set **Head ruler bone** if the skeleton uses a
+different joint name; this does not change the solve anchor. If no head joint resolves, only
+the reach line is shown. A dashed amber gap shows when the posed hand differs from the
+requested target, for example at the elbow limits or at partial weight. The target remains
+draggable; the existing shoulder-based IK clamp limits the pose without stretching or
+rewriting the authored target. The head ruler never drives the pose.
+
+#### Head Aim
+
+Enable **Head Aim** on a Hand Anchor and select the head joint as its **Anchor bone**. Match
+**Head forward X/Y/Z** to the head bone's local forward axis (default +Z), then set **Aim distance**
+or drag the viewport target. In this mode the drag only changes distance along the head ray.
+The IK picks the nearest reachable distance on that forward ray, respecting shoulder reach and
+elbow limits. If the ray misses the reach region completely, the modifier preserves the input
+pose rather than pulling the hand off the ray. Full weight keeps the solved hand on the ray;
+partial weight still blends with the original pose. Head Aim cannot use a Target parameter.
+The violet line shows the head ray, the label measures the actual head-to-hand distance, and
+the amber segment shows any difference between the posed hand and the requested target.

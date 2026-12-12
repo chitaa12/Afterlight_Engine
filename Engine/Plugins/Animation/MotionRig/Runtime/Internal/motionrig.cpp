@@ -422,14 +422,17 @@ SolveStatus ApplyPlantedTurn(AeGraphPose &pose, const PlantedTurnSettings &s, Pl
         !Finite(s.up, 3) || !Finite(s.forward, 3) ||
         !std::isfinite(s.startDegrees) || s.startDegrees < 0.0F || s.startDegrees >= 150.0F ||
         !std::isfinite(s.maxDegrees) || s.maxDegrees < 0.0F || s.maxDegrees > 45.0F ||
-        !std::isfinite(s.speedDegrees) || s.speedDegrees <= 0.0F || s.speedDegrees > 360.0F)
+        !std::isfinite(s.speedDegrees) || s.speedDegrees <= 0.0F || s.speedDegrees > 360.0F ||
+        (s.step && (!std::isfinite(s.stepTrigger) || s.stepTrigger < 4.0F || s.stepTrigger > 30.0F ||
+                    !std::isfinite(s.stepHeight) || s.stepHeight <= 0.0F || s.stepHeight > 0.15F ||
+                    !std::isfinite(s.stepDuration) || s.stepDuration < 0.15F || s.stepDuration > 1.0F)))
         return SolveStatus::InvalidSettings;
     const V up = Unit(ReadV(s.up)), localForward = Unit(ReadV(s.forward));
     if (Length(up) < epsilon || Length(localForward) < epsilon)
         return SolveStatus::InvalidSettings;
     if (s.weight == 0.0F || s.maxDegrees == 0.0F) {
         if (deltaSeconds > 0.0F)
-            state.yaw = 0.0F;
+            state = {};
         return SolveStatus::Disabled;
     }
     Frames world{};
@@ -482,38 +485,181 @@ SolveStatus ApplyPlantedTurn(AeGraphPose &pose, const PlantedTurnSettings &s, Pl
     const float rearFade = 1.0F - rear * rear * (3.0F - 2.0F * rear);
     const float contribution = std::max(0.0F, magnitude - s.startDegrees * rad);
     const float desired = std::copysign(std::min(contribution, s.maxDegrees * rad) * s.weight * rearFade, heading);
-    const float previous = std::isfinite(state.yaw) ? state.yaw : 0.0F;
-    const float step = std::min(deltaSeconds, 0.1F) * s.speedDegrees * rad;
-    const float limited = std::clamp(previous + std::clamp(desired - previous, -step, step),
-                                     -s.maxDegrees * s.weight * rad, s.maxDegrees * s.weight * rad);
-    auto canPlant = [&](float yaw) {
+    PlantedTurnState next = state; // A rejected candidate must not advance a step.
+    const float dt = std::min(deltaSeconds, 0.1F);
+    const float maxChange = dt * s.speedDegrees * rad;
+    const auto moveYaw = [&](float previous) {
+        return std::clamp(previous + std::clamp(desired - previous, -maxChange, maxChange),
+                          -s.maxDegrees * s.weight * rad, s.maxDegrees * s.weight * rad);
+    };
+    struct AnkleGoal { V position; Q rotation; };
+    const std::array<AnkleGoal, 2> incoming{{
+        {world[legs[0].ankle].position, world[legs[0].ankle].rotation},
+        {world[legs[1].ankle].position, world[legs[1].ankle].rotation}}};
+    std::array<AnkleGoal, 2> feet = incoming;
+    const auto canPlant = [&](float yaw, const std::array<AnkleGoal, 2> &goals,
+                              int guardFoot = -1, float guard = 0.0F) {
         const Q turn = AxisTurn(up, yaw);
-        for (const auto &l : legs) {
+        for (int i = 0; i < 2; ++i) {
+            const auto &l = legs[i];
             const V newThigh = root.position + Rotate(turn, world[l.thigh].position - root.position);
-            const float d = Length(world[l.ankle].position - newThigh);
-            if (d < std::abs(l.upperLength - l.lowerLength) + epsilon ||
-                d > l.upperLength + l.lowerLength - epsilon)
+            const float d = Length(goals[i].position - newThigh);
+            const float margin = epsilon + (i == guardFoot ? guard : 0.0F);
+            if (d < std::abs(l.upperLength - l.lowerLength) + margin ||
+                d > l.upperLength + l.lowerLength - margin)
                 return false;
         }
         return true;
     };
+    bool stepBlocked = false;
+    if (s.step) {
+        // This node has no terrain queries or entity motion. Let authored
+        // locomotion take over rather than pulling its moving feet back.
+        bool changed = next.stanceReady &&
+            (Length(root.position - ReadV(next.pelvisOrigin)) > 0.003F ||
+             std::abs(Dot(root.rotation, ReadQ(next.pelvisRotation))) < 0.99996F);
+        for (int i = 0; next.stanceReady && i < 2; ++i)
+            changed = changed || Length(incoming[i].position - ReadV(next.ankleOrigin[i])) > 0.003F ||
+                std::abs(Dot(incoming[i].rotation, ReadQ(next.ankleRotation[i]))) < 0.99996F;
+        const auto writeV = [](float *out, V at) { out[0] = at.x; out[1] = at.y; out[2] = at.z; };
+        if (changed) {
+            next = {};
+            stepBlocked = true;
+        }
+        if (!next.stanceReady) {
+            writeV(next.pelvisOrigin, root.position);
+            Write(next.pelvisRotation, root.rotation);
+            for (int i = 0; i < 2; ++i) {
+                writeV(next.ankleOrigin[i], incoming[i].position);
+                Write(next.ankleRotation[i], incoming[i].rotation);
+            }
+            next.stanceReady = true;
+        }
+        const V pivot = ReadV(next.pelvisOrigin);
+        const V across = flat(ReadV(next.ankleOrigin[0]) - ReadV(next.ankleOrigin[1]));
+        const float stanceWidth = Length(across);
+        const auto goal = [&](int i, float angle) -> AnkleGoal {
+            const Q spin = AxisTurn(up, angle);
+            return {pivot + Rotate(spin, ReadV(next.ankleOrigin[i]) - pivot),
+                    Normalize(Mul(spin, ReadQ(next.ankleRotation[i])))};
+        };
+        const auto easeAt = [](float t) { return t*t*(3.0F - 2.0F*t); };
+        const auto liftAt = [&](float t) {
+            const float arch = std::sin(std::numbers::pi_v<float> * t);
+            return s.stepHeight * arch * arch;
+        };
+        const auto swingAt = [&](int i, float angle, float t) -> AnkleGoal {
+            AnkleGoal g = goal(i, next.stanceYaw[i] + (angle - next.stanceYaw[i]) * easeAt(t));
+            g.position = g.position + up * liftAt(t);
+            return g;
+        };
+        feet = {goal(0, next.stanceYaw[0]), goal(1, next.stanceYaw[1])};
+        // A planted frame precedes every new swing. Start the side shown by
+        // the turn; if it is already there, the lagging foot gets its turn.
+        if (dt > 0.0F)
+            next.settleTime = std::max(0.0F, next.settleTime - dt);
+        if (!changed && dt > 0.0F && next.swing < 0 && next.settleTime == 0.0F && stanceWidth > 0.02F) {
+            const float targetYaw = desired;
+            const float sum = next.stanceYaw[0] + next.stanceYaw[1];
+            const int lead = targetYaw >= 0.5F * sum ? 0 : 1;
+            for (const int i : {lead, 1 - lead}) {
+                const float delta = targetYaw - next.stanceYaw[i];
+                if (std::abs(delta) < s.stepTrigger * rad)
+                    continue;
+                const float land = next.stanceYaw[i] + std::clamp(delta, -30.0F * rad, 30.0F * rad);
+                bool feasible = true;
+                constexpr int samples = 32;
+                const float radius = Length(flat(ReadV(next.ankleOrigin[i]) - pivot));
+                const float distancePerRadian = radius * std::abs(land - next.stanceYaw[i]);
+                const V side = Rotate(AxisTurn(up, (land + next.stanceYaw[1-i]) * 0.5F), Unit(across));
+                for (int sample = 0; sample <= samples && feasible; ++sample) {
+                    const float t = static_cast<float>(sample) / samples;
+                    const float h = 0.5F / samples;
+                    auto planned = feet;
+                    planned[i] = swingAt(i, land, t);
+                    // Reserve the maximum path excursion between this sample
+                    // and any nearby phase: arc length plus vertical travel.
+                    const auto excursion = [&](float end) {
+                        return distancePerRadian * std::abs(easeAt(end) - easeAt(t)) +
+                               std::abs(liftAt(end) - liftAt(t));
+                    };
+                    const float guard = std::max(excursion(std::max(0.0F, t - h)),
+                                                 excursion(std::min(1.0F, t + h)));
+                    feasible = Dot(flat(planned[0].position - planned[1].position), side) >
+                               0.4F * stanceWidth + guard && canPlant(next.yaw, planned, i, guard);
+                }
+                if (!feasible) {
+                    stepBlocked = true;
+                    continue;
+                }
+                next.swing = i;
+                next.swingGoal = land;
+                next.swingTime = 0.0F;
+                next.swingPelvisYaw = next.yaw;
+                break;
+            }
+        } else if (next.swing >= 0) {
+            const int i = next.swing;
+            const float newTime = std::min(s.stepDuration, next.swingTime + dt);
+            const auto candidate = swingAt(i, next.swingGoal, newTime / s.stepDuration);
+            auto planned = feet;
+            planned[i] = candidate;
+            if (canPlant(next.swingPelvisYaw, planned)) {
+                feet = planned;
+                next.swingTime = newTime;
+                if (newTime >= s.stepDuration) {
+                    feet[i] = goal(i, next.swingGoal);
+                    next.stanceYaw[i] = next.swingGoal;
+                    next.swing = -1;
+                    next.settleTime = 0.12F;
+                }
+            } else {
+                // Paused or numerically infeasible frame: keep the exact
+                // preceding lifted frame. Never put a foot down by snapping.
+                feet[i] = swingAt(i, next.swingGoal, next.swingTime / s.stepDuration);
+                stepBlocked = true;
+            }
+        }
+    } else {
+        const float priorYaw = next.yaw;
+        next = {};
+        next.yaw = priorYaw;
+    }
+
+    const float previous = std::isfinite(next.yaw) ? next.yaw : 0.0F;
+    const float limited = next.swing >= 0 ? next.swingPelvisYaw : moveYaw(previous);
     float yaw = limited;
-    if (!canPlant(yaw)) {
-        // Give up the least amount of pelvis turn possible before giving up a plant.
+    if (!canPlant(yaw, feet)) {
+        // Start from a known feasible angle before searching toward the
+        // requested one. With stepped feet, zero is no longer always safe.
+        const float anchor = s.step && canPlant(previous, feet) ? previous : 0.0F;
+        if (!canPlant(anchor, feet)) {
+            if (!s.step || (next.swing < 0 && next.stanceYaw[0] == 0.0F && next.stanceYaw[1] == 0.0F)) {
+                if (deltaSeconds > 0.0F) {
+                    next.yaw = 0.0F;
+                    state = next;
+                }
+                return SolveStatus::Clamped;
+            }
+            return SolveStatus::InvalidSkeleton;
+        }
         float at = 0.0F, out = 1.0F;
         for (int i = 0; i < 12; ++i) {
             const float mid = (at + out) * 0.5F;
-            if (canPlant(limited * mid))
+            if (canPlant(anchor + (limited - anchor) * mid, feet))
                 at = mid;
             else
                 out = mid;
         }
-        yaw = at * limited;
+        yaw = anchor + (limited - anchor) * at;
     }
-    if (std::abs(yaw) <= epsilon) {
-        if (deltaSeconds > 0.0F)
-            state.yaw = 0.0F;
-        return limited == yaw ? SolveStatus::Applied : SolveStatus::Clamped;
+    const bool movedFeet = s.step && (next.swing >= 0 || next.stanceYaw[0] != 0.0F || next.stanceYaw[1] != 0.0F);
+    if (std::abs(yaw) <= epsilon && !movedFeet) {
+        if (deltaSeconds > 0.0F) {
+            next.yaw = 0.0F;
+            state = next;
+        }
+        return stepBlocked || limited != yaw ? SolveStatus::Clamped : SolveStatus::Applied;
     }
 
     const Q turn = AxisTurn(up, yaw);
@@ -525,7 +671,7 @@ SolveStatus ApplyPlantedTurn(AeGraphPose &pose, const PlantedTurnSettings &s, Pl
         const auto &l = legs[i];
         const auto &thigh = world[l.thigh], &shin = world[l.shin], &ankle = world[l.ankle];
         const V start = root.position + Rotate(turn, thigh.position - root.position);
-        const V toFoot = ankle.position - start;
+        const V toFoot = feet[i].position - start;
         const float d = Length(toFoot);
         const V direction = Unit(toFoot);
         const V originalUpper = shin.position - thigh.position;
@@ -544,7 +690,7 @@ SolveStatus ApplyPlantedTurn(AeGraphPose &pose, const PlantedTurnSettings &s, Pl
         const Q parentAfterTurn = Normalize(Mul(turn, world[pose.bones[l.thigh].parent].rotation));
         hipLocal[i] = Normalize(Mul(Inverse(parentAfterTurn), hipWorld));
         kneeLocal[i] = Normalize(Mul(Inverse(hipWorld), kneeWorld));
-        ankleLocal[i] = Normalize(Mul(Inverse(kneeWorld), ankle.rotation));
+        ankleLocal[i] = Normalize(Mul(Inverse(kneeWorld), feet[i].rotation));
         for (const Q q : {hipLocal[i], kneeLocal[i], ankleLocal[i]})
             if (!std::isfinite(Dot(q, q)))
                 return SolveStatus::InvalidSettings;
@@ -567,9 +713,11 @@ SolveStatus ApplyPlantedTurn(AeGraphPose &pose, const PlantedTurnSettings &s, Pl
         Write(pose.local[l.shin].rotation, kneeLocal[i]);
         Write(pose.local[l.ankle].rotation, ankleLocal[i]);
     }
-    if (deltaSeconds > 0.0F)
-        state.yaw = yaw;
-    return std::abs(yaw - limited) > epsilon ? SolveStatus::Clamped : SolveStatus::Applied;
+    if (deltaSeconds > 0.0F) {
+        next.yaw = yaw;
+        state = next;
+    }
+    return stepBlocked || std::abs(yaw - limited) > epsilon ? SolveStatus::Clamped : SolveStatus::Applied;
 }
 const char *DescribeStatus(SolveStatus s) noexcept {
     switch (s) {

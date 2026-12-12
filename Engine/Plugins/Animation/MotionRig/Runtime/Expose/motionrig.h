@@ -57,9 +57,24 @@ struct PlantedTurnSettings final {
     float maxDegrees = 30.0F;
     float speedDegrees = 90.0F;
     float weight = 1.0F;
+    bool step = false;          // stationary, level-ground turn in place; off for old graphs
+    float stepTrigger = 18.0F;  // angular difference between stance and requested yaw
+    float stepHeight = 0.055F;  // metres above the incoming ankle plane
+    float stepDuration = 0.30F; // seconds
 };
 struct PlantedTurnState final {
     float yaw = 0.0F; // radians applied on the preceding frame
+    bool stanceReady = false;
+    float pelvisOrigin[3]{};
+    float pelvisRotation[4]{0, 0, 0, 1};
+    float ankleOrigin[2][3]{};
+    float ankleRotation[2][4]{{0, 0, 0, 1}, {0, 0, 0, 1}};
+    float stanceYaw[2]{};
+    int swing = -1;
+    float swingGoal = 0.0F;
+    float swingTime = 0.0F;
+    float swingPelvisYaw = 0.0F;
+    float settleTime = 0.0F;
 };
 [[nodiscard]] SolveStatus ApplyPlantedTurn(AeGraphPose &pose, const PlantedTurnSettings &settings,
                                            PlantedTurnState &state, float deltaSeconds) noexcept;

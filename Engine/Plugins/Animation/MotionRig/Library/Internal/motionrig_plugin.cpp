@@ -225,6 +225,10 @@ PlantedTurnSettings ReadTurnSettings(const AeGraphNodeView *node) {
     s.startDegrees = Number(node, "start_degrees", 70);
     s.maxDegrees = Number(node, "max_degrees", 30);
     s.speedDegrees = Number(node, "speed_degrees", 90);
+    s.step = Number(node, "step", 0) >= 0.5F;
+    s.stepTrigger = Number(node, "step_trigger", 18);
+    s.stepHeight = Number(node, "step_height", 0.055);
+    s.stepDuration = Number(node, "step_duration", 0.30);
     s.weight = Number(node, "weight", 1);
     return s;
 }
@@ -279,8 +283,11 @@ AeResult ModifyTurn(void *, void *raw, const AeGraphStepContext *, float dt, AeG
 }
 uint32_t ExplainTurn(void *, void *raw, char *out, uint32_t capacity) {
     switch (static_cast<TurnInstance *>(raw)->status.load()) {
-    case SolveStatus::Applied: return Copy("Pelvis turn evaluated; input ankle transforms preserved.", out, capacity);
-    case SolveStatus::Clamped: return Copy("Pelvis turn limited to keep both feet planted.", out, capacity);
+    case SolveStatus::Applied:
+        return Copy(static_cast<TurnInstance *>(raw)->settings.step
+            ? "Stationary turn step evaluated; the supporting ankle stays planted."
+            : "Pelvis turn evaluated; input ankle transforms preserved.", out, capacity);
+    case SolveStatus::Clamped: return Copy("Turn limited by stance, leg reach or moving input feet.", out, capacity);
     case SolveStatus::InvalidSkeleton:
         return Copy("Use two distinct thigh-to-shin-to-ankle chains and a target outside the pelvis subtree.", out, capacity);
     default:
@@ -307,6 +314,10 @@ uint32_t DescribeTurn(void *, const AeGraphNodeView *, char *out, uint32_t capac
         "number\tstart_degrees\tStart yaw\tYaw before the pelvis starts sharing the turn\t0\t149\t1\t70\t\n"
         "number\tmax_degrees\tMaximum pelvis yaw\tContribution before leg reach reduces it\t0\t45\t1\t30\t\n"
         "number\tspeed_degrees\tTurn speed\tMaximum pelvis yaw change in degrees per second\t1\t360\t1\t90\t\n"
+        "bool\tstep\tStep to Turn\tLevel stationary stance only; lift and replant one foot at a time\t0\t1\t1\t0\t\n"
+        "number\tstep_trigger\tStep threshold\tDegrees between the planted foot and requested stance\t4\t30\t1\t18\t\n"
+        "number\tstep_height\tStep lift\tMetres above the input ankle plane; no terrain query\t0.005\t0.15\t0.005\t0.055\t\n"
+        "number\tstep_duration\tStep duration\tSeconds for one foot to swing and replant\t0.15\t1\t0.05\t0.3\t\n"
         "number\tweight\tWeight\tScale the pelvis contribution without blending away the ankle plants\t0\t1\t0.01\t1\t\n",
         out, capacity);
 }

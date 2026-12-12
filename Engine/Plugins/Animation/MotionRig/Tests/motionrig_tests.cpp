@@ -494,6 +494,106 @@ TEST(MotionRig, RearTurnProtectsTheSameFootPlantWhenReversedOrHeld) {
     EXPECT_FLOAT_EQ(before, state.yaw);
 }
 
+TEST(MotionRig, StepTurnLiftsOneAnkleAndKeepsTheSupportFrameSteady) {
+    StandingRig input;
+    PlantedTurnSettings settings;
+    settings.step = true;
+    settings.startDegrees = 60;
+    PlantedTurnState state;
+    bool seen[2]{};
+    auto prior = input;
+    std::array<Matrix, 2> support{};
+    int lastSwing = -1;
+    for (int frame = 0; frame < 105; ++frame) {
+        StandingRig pose = input;
+        const auto status = pose.Step(state, 1.0F / 60.0F, settings);
+        ASSERT_TRUE(status == SolveStatus::Applied || status == SolveStatus::Clamped) << frame;
+        if (state.swing >= 0) {
+            const int swing = state.swing;
+            const int supportFoot = swing == 0 ? 7 : 4;
+            if (lastSwing != swing)
+                support[swing] = prior.World(supportFoot);
+            const auto byFrame = pose.World(supportFoot);
+            for (int row = 0; row < 3; ++row)
+                for (int col = 0; col < 4; ++col)
+                    EXPECT_NEAR(byFrame[row][col], support[swing][row][col], 0.0001);
+            const int raisedFoot = swing == 0 ? 4 : 7;
+            if (pose.World(raisedFoot)[1][3] - input.World(raisedFoot)[1][3] > .03)
+                seen[swing] = true;
+        }
+        lastSwing = state.swing;
+        prior = pose;
+    }
+    EXPECT_TRUE(seen[0]);
+    EXPECT_TRUE(seen[1]);
+    EXPECT_EQ(state.swing, -1);
+    EXPECT_GT(state.stanceYaw[0], 0.4F);
+    EXPECT_GT(state.stanceYaw[1], 0.4F);
+    for (const int foot : {4, 7}) {
+        EXPECT_NEAR(prior.World(foot)[1][3], input.World(foot)[1][3], 0.0001);
+        EXPECT_GT(std::abs(prior.World(foot)[2][3] - input.World(foot)[2][3]), 0.05F);
+    }
+}
+TEST(MotionRig, StepTurnPausesAndFinishesAStartedSwingBeforeReversing) {
+    StandingRig input;
+    PlantedTurnSettings settings;
+    settings.step = true;
+    settings.startDegrees = 55;
+    PlantedTurnState state;
+    for (int i = 0; i < 8; ++i) {
+        auto frame = input;
+        ASSERT_EQ(frame.Step(state, 1.0F / 60.0F, settings), SolveStatus::Applied);
+    }
+    ASSERT_GE(state.swing, 0);
+    ASSERT_GT(state.swingTime, 0.0F);
+    const int swing = state.swing;
+    const float landing = state.swingGoal;
+    const float held = state.swingTime;
+    auto edited = input;
+    edited.local[8].position[0] *= -1;
+    auto heldPose = edited;
+    ASSERT_EQ(heldPose.Step(state, 0.0F, settings), SolveStatus::Applied);
+    EXPECT_EQ(state.swing, swing);
+    EXPECT_FLOAT_EQ(state.swingTime, held);
+    for (int i = 0; i < 60; ++i) {
+        auto frame = edited;
+        const auto status = frame.Step(state, 1.0F / 60.0F, settings);
+        ASSERT_TRUE(status == SolveStatus::Applied || status == SolveStatus::Clamped);
+        if (state.swing < 0)
+            break;
+        EXPECT_EQ(state.swing, swing);
+        EXPECT_FLOAT_EQ(state.swingGoal, landing);
+    }
+    EXPECT_FLOAT_EQ(state.stanceYaw[swing], landing);
+    ASSERT_EQ(state.swing, -1);
+    // An actual moving stance invalidates the cached anchor rather than sliding the authored foot back.
+    auto moving = input;
+    moving.local[4].position[2] += .05F;
+    const auto authoredFoot = moving.World(4);
+    EXPECT_EQ(moving.Step(state, 1.0F / 60.0F, settings), SolveStatus::Clamped);
+    EXPECT_EQ(state.swing, -1);
+    EXPECT_FLOAT_EQ(state.stanceYaw[0], 0.0F);
+    EXPECT_NEAR(moving.World(4)[2][3], authoredFoot[2][3], 0.0001);
+    settings.weight = 0;
+    EXPECT_EQ(moving.Step(state, 1.0F / 60.0F, settings), SolveStatus::Disabled);
+    EXPECT_FALSE(state.stanceReady);
+}
+TEST(MotionRig, StepTurnRejectsLiftBeyondLegReachWithoutUndoingPlants) {
+    StandingRig r;
+    PlantedTurnSettings settings;
+    settings.step = true;
+    settings.stepHeight = 0.15F;
+    for (int i : {3,4,6,7}) {
+        r.local[i].position[1] *= 0.06F;
+        r.local[i].position[2] = 0.0F;
+    }
+    const auto before = r.local;
+    PlantedTurnState state;
+    EXPECT_EQ(r.Step(state, 0.1F, settings), SolveStatus::Clamped);
+    EXPECT_EQ(state.swing, -1);
+    EXPECT_EQ(std::memcmp(before.data(), r.local.data(), sizeof(before)), 0);
+}
+
 TEST(MotionRig, IndependentCharactersCanSolveConcurrently) {
     const auto solve = [] {
         for (int i = 0; i < 1000; ++i) {

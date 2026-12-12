@@ -173,8 +173,16 @@ thigh → shin → ankle chains. Use the skeleton's vertical axis and the
 pelvis-local forward axis. With these axes set, the pelvis contributes to
 large turns and eases back toward neutral when the target crosses behind.
 
-The input pose supplies the two ankle frames. The node preserves their
-positions and orientations, changing only rotations; a pose with legs at
-their reach limit receives less pelvis turn. Use it on a stance with both
-feet down. It is not a terrain-contact solver or a turn-in-place step
-planner; it does not place sliding or airborne input feet on the floor.
+The input pose supplies the two ankle frames. With **Step to Turn** off, the
+node preserves both input ankle positions and orientations, changing only
+rotations; a pose with legs at their reach limit receives less pelvis turn.
+
+For a stationary stance already on level ground, **Step to Turn** optionally
+rotates the stance one foot at a time. The supporting ankle keeps its last
+landed position and orientation. The other foot follows a bounded lift arc,
+then replants before the next step. **Step threshold**, **Step lift** and
+**Step duration** set when and how it moves. If the source pose starts moving
+its feet or pelvis, the node releases its cached stance rather than dragging
+the animated feet back. Use this in an idle/standing branch, not during
+locomotion or on uneven terrain. The node does not know where the ground is
+and does not adjust entity translation.

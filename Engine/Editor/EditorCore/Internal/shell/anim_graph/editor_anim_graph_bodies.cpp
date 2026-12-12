@@ -873,7 +873,13 @@ prism::Ref<prism::Widget> EditorAnimGraphPanel::BuildBody(const Node& node) {
                 body->add(Row("Bone", bonePicker(boneAt(0U), boneSlot(0U))));
                 targetRows();
                 body->add(Row("Axis", triple(node.pole, 0.1F, [](Node& n) -> Math::Vector3& { return n.pole; })));
-                body->add(Row("Clamp", number(node.clampDegrees, 1.0F, 0.0F, 180.0F, " deg", [](Node& n, const float v) { n.clampDegrees = v; })));
+                const float clampMax = node.bones.size() > 1U ? 75.0F : 180.0F;
+                auto clamp = number(std::min(node.clampDegrees, clampMax), 1.0F, 0.0F, clampMax, " deg",
+                                    [](Node& n, const float v) { n.clampDegrees = v; });
+                if (node.bones.size() > 1U) {
+                    clamp->setTooltip("Head rotation limit with spine assist. For larger turns, use a body-turn animation.");
+                }
+                body->add(Row("Clamp", clamp));
                 alphaRow();
                 const auto count = std::min(node.bones.size(), std::size_t{9});
                 for (std::size_t slot = 1; slot < count; ++slot) {

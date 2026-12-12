@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Westward Studio. All Rights Reserved.
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -250,44 +251,61 @@ TEST(AnimationGraphCharacterParametersTest, TheCharacterFeedsSpeedDirectionAndAi
     EXPECT_EQ(graph.parameters[3].value, 0.0F);
 }
 
-TEST_F(AnimationGraphBoneNodesTest, LookAtSharesLargeYawProgressivelyAcrossSpineAncestors) {
-    SkeletonBone head;
+TEST_F(AnimationGraphBoneNodesTest, LookAtSharesYawButLeavesTheBodyPivotAndFeetAlone) {
+    SkeletonBone root, hips, lower, middle, upper, head, foot;
+    root.name = "Root";
+    hips.name = "Rig:Hips";
+    lower.name = "Lower";
+    middle.name = "Middle";
+    upper.name = "Upper";
     head.name = "Head";
-    head.parentIndex = 2;
-    head.localPosition = Math::Vector3{0.0F, 1.0F, 0.0F};
-    skeleton.bones.push_back(head);
+    foot.name = "Foot";
+    hips.parentIndex = 0;
+    lower.parentIndex = 1;
+    middle.parentIndex = 2;
+    upper.parentIndex = 3;
+    head.parentIndex = 4;
+    foot.parentIndex = 1;
+    for (auto* bone : {&lower, &middle, &upper, &head}) {
+        bone->localPosition = Math::Vector3{0.0F, 1.0F, 0.0F};
+    }
+    foot.localPosition = Math::Vector3{0.0F, -1.0F, 0.4F};
+    skeleton.bones = {root, hips, lower, middle, upper, head, foot};
     clip = RestClip(skeleton);
 
     AnimationGraphNode look = Node(2U, Kind::LookAt, {3U});
-    // Unsorted list and a repeated upper spine entry must not change the result.
-    look.bones = {"Head", "Hand", "Shoulder", "Elbow", "Hand"};
+    look.bones = {"Head", "Upper", "Root", "Lower", "Rig:Hips", "Middle", "Upper"};
     look.value = 1.0F;
-    look.clampDegrees = 55.0F;
+    look.clampDegrees = 180.0F; // Assisted mode still caps the head.
     constexpr float toRad = 0.017453292519943295F;
     const auto yaw = [](const auto& rotation) {
         const auto aim = Math::RotateVector(rotation, Math::Vector3{0.0F, 0.0F, 1.0F});
         return std::atan2(aim.x, aim.z) / toRad;
     };
-    for (const float degrees : {-120.0F, -90.0F, 30.0F, 52.0F, 90.0F, 120.0F}) {
+    for (const float degrees : {-160.0F, -120.0F, -90.0F, 30.0F, 52.0F, 90.0F, 120.0F, 160.0F}) {
         const float turn = degrees * toRad;
-        look.target = Math::Vector3{5.0F * std::sin(turn), 3.0F, 5.0F * std::cos(turn)};
+        look.target = Math::Vector3{5.0F * std::sin(turn), 4.0F, 5.0F * std::cos(turn)};
         AnimationGraphComponent graph = Chain(look);
         ASSERT_TRUE(Step(graph));
-        const float share = std::copysign(std::max(0.0F, std::abs(degrees) - 45.0F), degrees) / 6.0F;
+        const float share = std::copysign(std::clamp((std::abs(degrees) - 45.0F) * 0.65F, 0.0F, 45.0F), degrees) / 6.0F;
         for (std::size_t i = 0; i < 3; ++i) {
-            const float local = yaw(skeleton.pose[i].rotation);
+            const float local = yaw(skeleton.pose[2 + i].rotation);
             if (degrees == 52.0F) {
                 if (i == 0U) { EXPECT_NEAR(local, 0.0F, 0.001F); }
-                if (i == 2U) { EXPECT_GT(local, 0.5F); }
+                if (i == 2U) { EXPECT_GT(local, 0.3F); }
             } else {
                 EXPECT_NEAR(local, share * static_cast<float>(i + 1), 0.01F);
             }
         }
+        EXPECT_NEAR(yaw(skeleton.pose[0].rotation), 0.0F, 0.001F);
+        EXPECT_NEAR(yaw(skeleton.pose[1].rotation), 0.0F, 0.001F);
+        const auto at = GlobalPositions(skeleton);
+        EXPECT_NEAR(Math::Length(at[6] - foot.localPosition), 0.0F, 0.001F);
         auto global = skeleton.pose[0].rotation;
-        for (std::size_t i = 1; i < skeleton.pose.size(); ++i) {
+        for (std::size_t i = 1; i <= 5; ++i) {
             global = Math::Multiply(global, skeleton.pose[i].rotation);
         }
-        EXPECT_NEAR(yaw(global), degrees, 0.01F);
+        EXPECT_NEAR(yaw(global), std::clamp(degrees, -120.0F, 120.0F), 0.01F);
     }
 }
 
@@ -298,8 +316,8 @@ TEST_F(AnimationGraphBoneNodesTest, LookAtSpineDoesNotTurnItsOwnTarget) {
     head.localPosition = Math::Vector3{0.0F, 1.0F, 0.0F};
     SkeletonBone target;
     target.name = "AimTarget";
-    target.parentIndex = 0;
-    target.localPosition = Math::Vector3{5.0F, 3.0F, 0.0F};
+    target.parentIndex = 1;
+    target.localPosition = Math::Vector3{5.0F, 2.0F, 0.0F};
     skeleton.bones.push_back(head);
     skeleton.bones.push_back(target);
     clip = RestClip(skeleton);

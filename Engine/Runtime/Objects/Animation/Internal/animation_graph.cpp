@@ -1427,13 +1427,28 @@ private:
             }
             return false;
         };
+        const auto isBodyPivot = [&](const std::size_t bone) {
+            if (parent(bone) == pose.size()) {
+                return true; // Never turn the skeleton root as part of a look.
+            }
+            std::string_view name = m_skeleton->bones[bone].name;
+            if (const auto separator = name.find_last_of(":|"); separator != std::string_view::npos) {
+                name.remove_prefix(separator + 1U);
+            }
+            const auto equals = [&](const std::string_view token) {
+                return std::ranges::equal(name, token, [](const char left, const char right) {
+                    return std::tolower(static_cast<unsigned char>(left)) == right;
+                });
+            };
+            return equals("hips") || equals("hip") || equals("pelvis") || equals("root");
+        };
         std::array<std::size_t, 8> chain{};
         std::size_t count = 0;
         const auto targetBone = node.targetSource == AnimationGraphTargetSource::Bone ? BoneIndex(node.targetBone)
                                                                                        : std::nullopt;
         for (std::size_t i = 1; i < node.bones.size() && count < chain.size(); ++i) {
             const auto bone = BoneIndex(node.bones[i]);
-            if (!bone || *bone == head || !ancestorOf(*bone, head) ||
+            if (!bone || *bone == head || isBodyPivot(*bone) || !ancestorOf(*bone, head) ||
                 std::find(chain.begin(), chain.begin() + count, *bone) != chain.begin() + count) {
                 continue;
             }
@@ -1466,8 +1481,10 @@ private:
         if (!(excess > 0.0F)) {
             return false;
         }
-        // The upper spine joins first; lower joints start later and contribute less.
-        const float total = std::copysign(std::min(excess, 75.0F * radians), yaw) * alpha;
+        // Let the neck handle most of the initial turn. Budget the spine as a chain
+        // rather than dumping the remaining yaw into the torso or a lone joint.
+        const float budget = std::min(45.0F, 15.0F * static_cast<float>(count)) * radians;
+        const float total = std::copysign(std::min(excess * 0.65F, budget), yaw) * alpha;
         const float weightSum = static_cast<float>(count * (count + 1U)) * 0.5F;
         for (std::size_t i = 0U; i < count; ++i) {
             const auto bone = chain[i];
@@ -1525,7 +1542,10 @@ private:
             // Straight behind: turn about any axis across the aim.
             turnAxis = Math::Cross(from, std::abs(from.y) < 0.9F ? Math::Vector3{0.0F, 1.0F, 0.0F} : Math::Vector3{1.0F, 0.0F, 0.0F});
         }
-        angle = std::min(angle, std::max(0.0F, node.clampDegrees) * 3.14159265358979F / 180.0F);
+        // Extra spine slots opt into the bounded humanoid profile. A plain Look At
+        // keeps its authored clamp for existing graphs and non-humanoid joints.
+        const float headLimit = node.bones.size() > 1U ? std::min(node.clampDegrees, 75.0F) : node.clampDegrees;
+        angle = std::min(angle, std::max(0.0F, headLimit) * 3.14159265358979F / 180.0F);
         Math::Quaternion delta{};
         if (!Math::TryMakeAxisAngle(Math::Normalize(turnAxis), angle, delta)) {
             return result;

@@ -117,7 +117,10 @@ constexpr float kExternalLabelWidth = 120.0F;
 } // namespace
 
 float EditorAnimGraphPanel::BodyHeight(const Node& node) {
-    const std::size_t rows = node.kind == Kind::External ? LayoutOf(node).rows : BodyRows(node.kind);
+    std::size_t rows = node.kind == Kind::External ? LayoutOf(node).rows : BodyRows(node.kind);
+    if (node.kind == Kind::LookAt) {
+        rows += std::clamp(node.bones.size(), std::size_t{1}, std::size_t{9});
+    }
     return rows == 0U ? 0.0F : static_cast<float>(rows) * kRow + 8.0F;
 }
 
@@ -872,6 +875,33 @@ prism::Ref<prism::Widget> EditorAnimGraphPanel::BuildBody(const Node& node) {
                 body->add(Row("Axis", triple(node.pole, 0.1F, [](Node& n) -> Math::Vector3& { return n.pole; })));
                 body->add(Row("Clamp", number(node.clampDegrees, 1.0F, 0.0F, 180.0F, " deg", [](Node& n, const float v) { n.clampDegrees = v; })));
                 alphaRow();
+                const auto count = std::min(node.bones.size(), std::size_t{9});
+                for (std::size_t slot = 1; slot < count; ++slot) {
+                    body->add(Row("Spine " + std::to_string(slot), bonePicker(boneAt(slot),
+                        [slot](Node& n, const std::string& name) {
+                            if (slot >= n.bones.size()) { return; }
+                            if (name.empty()) {
+                                n.bones.erase(n.bones.begin() + static_cast<std::ptrdiff_t>(slot));
+                            } else if (std::ranges::find(n.bones, name) == n.bones.end()) {
+                                n.bones[slot] = name;
+                            }
+                        })));
+                }
+                auto add = bonePicker({}, [](Node& n, const std::string& name) {
+                    if (!name.empty() && !n.bones.empty() && n.bones.size() < 9U &&
+                        std::ranges::find(n.bones, name) == n.bones.end()) {
+                        n.bones.push_back(name);
+                    }
+                });
+                add->setTooltip("Choose a spine ancestor. Large yaw turns give higher spine bones more rotation.");
+                add->setEnabled(!node.bones.empty() && count < 9U);
+                auto remove = prism::make<prism::Button>("Remove", prism::Icon::Minus, prism::ButtonStyle::Flat);
+                remove->setTooltip("Remove the last spine slot");
+                remove->setEnabled(count > 1U);
+                remove->onClick = [this, id] {
+                    EditNode(id, [](Node& n) { if (n.bones.size() > 1U) { n.bones.pop_back(); } });
+                };
+                body->add(Row("Spine", pair(add, remove)));
             } else {
                 body->add(Row("Bone", bonePicker(boneAt(0U), boneSlot(0U))));
                 auto mode = prism::make<prism::ComboBox>(std::vector<std::string>{"Add to pose", "Replace pose"}, static_cast<int>(node.modifyMode));

@@ -250,4 +250,74 @@ TEST(AnimationGraphCharacterParametersTest, TheCharacterFeedsSpeedDirectionAndAi
     EXPECT_EQ(graph.parameters[3].value, 0.0F);
 }
 
+TEST_F(AnimationGraphBoneNodesTest, LookAtSharesLargeYawProgressivelyAcrossSpineAncestors) {
+    SkeletonBone head;
+    head.name = "Head";
+    head.parentIndex = 2;
+    head.localPosition = Math::Vector3{0.0F, 1.0F, 0.0F};
+    skeleton.bones.push_back(head);
+    clip = RestClip(skeleton);
+
+    AnimationGraphNode look = Node(2U, Kind::LookAt, {3U});
+    // Unsorted list and a repeated upper spine entry must not change the result.
+    look.bones = {"Head", "Hand", "Shoulder", "Elbow", "Hand"};
+    look.value = 1.0F;
+    look.clampDegrees = 55.0F;
+    constexpr float toRad = 0.017453292519943295F;
+    const auto yaw = [](const auto& rotation) {
+        const auto aim = Math::RotateVector(rotation, Math::Vector3{0.0F, 0.0F, 1.0F});
+        return std::atan2(aim.x, aim.z) / toRad;
+    };
+    for (const float degrees : {-120.0F, -90.0F, 30.0F, 52.0F, 90.0F, 120.0F}) {
+        const float turn = degrees * toRad;
+        look.target = Math::Vector3{5.0F * std::sin(turn), 3.0F, 5.0F * std::cos(turn)};
+        AnimationGraphComponent graph = Chain(look);
+        ASSERT_TRUE(Step(graph));
+        const float share = std::copysign(std::max(0.0F, std::abs(degrees) - 45.0F), degrees) / 6.0F;
+        for (std::size_t i = 0; i < 3; ++i) {
+            const float local = yaw(skeleton.pose[i].rotation);
+            if (degrees == 52.0F) {
+                if (i == 0U) { EXPECT_NEAR(local, 0.0F, 0.001F); }
+                if (i == 2U) { EXPECT_GT(local, 0.5F); }
+            } else {
+                EXPECT_NEAR(local, share * static_cast<float>(i + 1), 0.01F);
+            }
+        }
+        auto global = skeleton.pose[0].rotation;
+        for (std::size_t i = 1; i < skeleton.pose.size(); ++i) {
+            global = Math::Multiply(global, skeleton.pose[i].rotation);
+        }
+        EXPECT_NEAR(yaw(global), degrees, 0.01F);
+    }
+}
+
+TEST_F(AnimationGraphBoneNodesTest, LookAtSpineDoesNotTurnItsOwnTarget) {
+    SkeletonBone head;
+    head.name = "Head";
+    head.parentIndex = 2;
+    head.localPosition = Math::Vector3{0.0F, 1.0F, 0.0F};
+    SkeletonBone target;
+    target.name = "AimTarget";
+    target.parentIndex = 0;
+    target.localPosition = Math::Vector3{5.0F, 3.0F, 0.0F};
+    skeleton.bones.push_back(head);
+    skeleton.bones.push_back(target);
+    clip = RestClip(skeleton);
+
+    AnimationGraphNode look = Node(2U, Kind::LookAt, {3U});
+    look.bones = {"Head", "Shoulder", "Elbow", "Hand"};
+    look.value = 1.0F;
+    look.targetSource = AnimationGraphTargetSource::Bone;
+    look.targetBone = target.name;
+    auto graph = Chain(look);
+    ASSERT_TRUE(Step(graph));
+    const auto at = GlobalPositions(skeleton);
+    EXPECT_NEAR(at[4].x, 5.0F, 1e-5F);
+    EXPECT_NEAR(at[4].y, 3.0F, 1e-5F);
+    EXPECT_NEAR(at[4].z, 0.0F, 1e-5F);
+    for (std::size_t i = 0; i < 3; ++i) {
+        EXPECT_NEAR(skeleton.pose[i].rotation.w, 1.0F, 1e-5F);
+    }
+}
+
 } // namespace AE::Scene

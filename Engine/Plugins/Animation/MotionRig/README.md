@@ -119,3 +119,16 @@ pose rather than pulling the hand off the ray. Full weight keeps the solved hand
 partial weight still blends with the original pose. Head Aim cannot use a Target parameter.
 The violet line shows the head ray, the label measures the actual head-to-hand distance, and
 the amber segment shows any difference between the posed hand and the requested target.
+
+### Look At spine assist
+
+For broad turns, select the head as the first **Bone** on the editor's built-in
+Look At node, then use the **Spine** picker to add the actual spine ancestors.
+A Look At with no extra bones keeps its old behavior. The upper spine starts
+to join after about 45 degrees of yaw; the lower spine joins later, with a
+smaller share. At large angles the torso can provide up to 75 degrees total
+and the head then resolves the remaining aim using its own clamp and alpha.
+Spine yaw uses the torso-to-head axis, so a small pitch-only look does not
+turn the torso. Put the shared target bone outside the driven hierarchy so
+turning the spine does not rotate its own target. Evaluate any Hand Anchor
+Head Aim after this Look At so it sees the new head pose.

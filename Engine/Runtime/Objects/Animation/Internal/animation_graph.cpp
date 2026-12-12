@@ -1406,6 +1406,85 @@ private:
         return result;
     }
 
+    // Look At's first bone is the head. Optional ancestors after it share large yaw turns.
+    // The existing graph bone list keeps single-bone assets and serialization unchanged.
+    bool ApplyLookAtSpine(const AnimationGraphNode& node, const std::size_t head, const float alpha,
+                         const Math::Vector3 target, const Math::Vector3 localAim,
+                         const std::vector<GlobalPose>& globals, Channels& pose) const {
+        if (node.bones.size() < 2U) {
+            return false;
+        }
+        const auto parent = [&](const std::size_t bone) {
+            const auto index = m_skeleton->bones[bone].parentIndex;
+            return index >= 0 && static_cast<std::size_t>(index) < bone ? static_cast<std::size_t>(index) : pose.size();
+        };
+        const auto ancestorOf = [&](const std::size_t upstream, std::size_t bone) {
+            while (bone < pose.size()) {
+                if (bone == upstream) {
+                    return true;
+                }
+                bone = parent(bone);
+            }
+            return false;
+        };
+        std::array<std::size_t, 8> chain{};
+        std::size_t count = 0;
+        const auto targetBone = node.targetSource == AnimationGraphTargetSource::Bone ? BoneIndex(node.targetBone)
+                                                                                       : std::nullopt;
+        for (std::size_t i = 1; i < node.bones.size() && count < chain.size(); ++i) {
+            const auto bone = BoneIndex(node.bones[i]);
+            if (!bone || *bone == head || !ancestorOf(*bone, head) ||
+                std::find(chain.begin(), chain.begin() + count, *bone) != chain.begin() + count) {
+                continue;
+            }
+            // A target under the driven chain would move with the aim; leave this Look At unassisted.
+            if (targetBone && ancestorOf(*bone, *targetBone)) {
+                return false;
+            }
+            chain[count++] = *bone;
+        }
+        if (count == 0U) {
+            return false;
+        }
+        // Ancestors are laid out parents first, regardless of authoring order.
+        std::sort(chain.begin(), chain.begin() + count);
+        const auto upVector = globals[head].position - globals[chain.front()].position;
+        if (!Math::IsFinite(upVector) || Math::LengthSquared(upVector) < 1.0e-8F) {
+            return false;
+        }
+        const auto up = Math::Normalize(upVector);
+        const auto flatten = [&](const Math::Vector3 v) { return v - up * Math::Dot(up, v); };
+        const auto from = flatten(Math::RotateVector(globals[head].rotation, localAim));
+        const auto toward = flatten(target - globals[head].position);
+        if (Math::LengthSquared(from) < 1.0e-8F || Math::LengthSquared(toward) < 1.0e-8F) {
+            return false; // vertical aim has no meaningful yaw
+        }
+        const auto f = Math::Normalize(from), t = Math::Normalize(toward);
+        const float yaw = std::atan2(Math::Dot(up, Math::Cross(f, t)), Math::Dot(f, t));
+        constexpr float radians = 3.14159265358979F / 180.0F;
+        const float excess = std::abs(yaw) - 45.0F * radians;
+        if (!(excess > 0.0F)) {
+            return false;
+        }
+        // The upper spine joins first; lower joints start later and contribute less.
+        const float total = std::copysign(std::min(excess, 75.0F * radians), yaw) * alpha;
+        const float weightSum = static_cast<float>(count * (count + 1U)) * 0.5F;
+        for (std::size_t i = 0U; i < count; ++i) {
+            const auto bone = chain[i];
+            // All preceding twists use the same skeleton-space axis, so they leave that axis invariant.
+            const auto localUp = Math::RotateVector(InverseOrIdentity(ParentRotation(globals, bone)), up);
+            const float lag = count > 1U
+                ? 12.0F * radians * static_cast<float>(count - 1U - i) / static_cast<float>(count - 1U) : 0.0F;
+            const float blend = std::clamp((excess - lag) / (20.0F * radians), 0.0F, 1.0F);
+            const float share = (blend * blend * (3.0F - 2.0F * blend)) * static_cast<float>(i + 1U) / weightSum;
+            Math::Quaternion twist{};
+            if (share > 0.0F && Math::TryMakeAxisAngle(localUp, total * share, twist)) {
+                pose[bone].rotation = Math::Multiply(twist, pose[bone].rotation);
+            }
+        }
+        return true;
+    }
+
     /// The input with one bone turned to look at the target, no further than its clamp.
     [[nodiscard]] Result EvaluateLookAt(const AnimationGraphNode& node, const float deltaSeconds, const float weight,
                                               const std::optional<float> phase) {
@@ -1420,14 +1499,17 @@ private:
             return result;
         }
         Channels& pose = *result.pose;
-        const std::vector<GlobalPose> globals = Globals(pose);
+        std::vector<GlobalPose> globals = Globals(pose);
         const std::optional<Math::Vector3> target = Target(node, globals);
         if (!target.has_value()) {
             return result;
         }
+        const Math::Vector3 axis = Math::LengthSquared(node.pole) > 1.0e-8F ? Math::Normalize(node.pole) : Math::Vector3{0.0F, 0.0F, 1.0F};
+        if (ApplyLookAtSpine(node, *bone, alpha, *target, axis, globals, pose)) {
+            globals = Globals(pose);
+        }
         const GlobalPose& now = globals[*bone];
         const Math::Vector3 toTarget = *target - now.position;
-        const Math::Vector3 axis = Math::LengthSquared(node.pole) > 1.0e-8F ? Math::Normalize(node.pole) : Math::Vector3{0.0F, 0.0F, 1.0F};
         const Math::Vector3 aim = Math::RotateVector(now.rotation, axis);
         if (Math::LengthSquared(toTarget) < 1.0e-10F || Math::LengthSquared(aim) < 1.0e-10F) {
             return result;

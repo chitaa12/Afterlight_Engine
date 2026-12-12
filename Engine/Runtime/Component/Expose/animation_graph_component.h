@@ -453,6 +453,17 @@ struct AnimationGraphNode final {
     [[nodiscard]] bool operator==(const AnimationGraphNode&) const = default;
 };
 
+/// Look At: a signed steering angle, never interpolated across the rear angle wrap.
+struct AnimationLookAtSteeringState final {
+    float yaw = 0.0F;      // radians relative to the incoming pose
+    float velocity = 0.0F; // radians per second during a large turn
+    bool initialized = false;
+    bool negativeSide = false;
+    bool transitioning = false;
+
+    [[nodiscard]] bool operator==(const AnimationLookAtSteeringState&) const = default;
+};
+
 /// What a node remembers between steps. Kept beside the graph, index for index, and rebuilt
 /// whenever the graph's shape changes; never saved.
 struct AnimationGraphNodeState final {
@@ -522,6 +533,8 @@ struct AnimationGraphNodeState final {
     bool externalFromStarted = false;
     float externalFadeElapsedSeconds = 0.0F;
     float externalFadeSeconds = 0.0F;
+
+    AnimationLookAtSteeringState lookAtSteering;
 
     [[nodiscard]] bool operator==(const AnimationGraphNodeState&) const = default;
 };

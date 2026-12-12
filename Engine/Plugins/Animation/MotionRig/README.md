@@ -135,3 +135,10 @@ hip/pelvis names are skipped. Larger turns should use a body-turn or step
 animation upstream, not more twist in the Look At node. Put the shared target
 outside the driven hierarchy. Evaluate any Hand Anchor Head Aim after this
 Look At so it sees the new head pose.
+
+When a target crosses directly behind the assisted rig, the Look At keeps
+the current side inside the rear band (within 12 degrees of straight back).
+Once the target moves clearly to the opposite side, the head and spine
+follow one bounded turn through the front. There is no automatic turn or
+step of the feet; a larger body turn still belongs to the input animation.
+This steering state is runtime-only, and does not change plain Look At.

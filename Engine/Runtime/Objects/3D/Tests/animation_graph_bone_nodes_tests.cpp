@@ -90,8 +90,40 @@ protected:
     AnimationClipResolver clipFor = [this](const Asset::AssetGuid guid) -> const Asset::AnimationClipAsset* {
         return guid.value == 7U ? &clip : nullptr;
     };
-    bool Step(AnimationGraphComponent& graph) {
-        return StepSkeletalAnimationGraph(graph, clipFor, 0.1F, skeleton, AnimationDriverComponent{});
+    bool Step(AnimationGraphComponent& graph, const float seconds = 0.1F) {
+        return StepSkeletalAnimationGraph(graph, clipFor, seconds, skeleton, AnimationDriverComponent{});
+    }
+
+    AnimationGraphComponent RearLookGraph() {
+        skeleton.bones.resize(6U);
+        for (std::size_t i = 0; i < skeleton.bones.size(); ++i) {
+            auto& bone = skeleton.bones[i];
+            bone.name = "Joint" + std::to_string(i);
+            bone.parentIndex = i == 0U ? -1 : static_cast<std::int32_t>(i - 1U);
+            bone.localPosition = i == 0U ? Math::Vector3{} : Math::Vector3{0, 1, 0};
+            bone.localRotation = {};
+        }
+        clip = RestClip(skeleton);
+        auto look = Node(2U, Kind::LookAt, {3U});
+        look.bones = {"Joint5", "Joint2", "Joint3", "Joint4"};
+        look.value = 1.0F;
+        look.clampDegrees = 75.0F;
+        SetRearTarget(look, 150.0F);
+        return Chain(look);
+    }
+
+    static void SetRearTarget(AnimationGraphNode& look, const float degrees) {
+        const float r = degrees * 0.017453292519943295F;
+        look.target = Math::Vector3{8.0F * std::sin(r), 5.0F, 8.0F * std::cos(r)};
+    }
+
+    float RearHeadYaw() const {
+        Math::Quaternion rotation{};
+        for (const auto& bone : skeleton.pose) {
+            rotation = Math::Multiply(rotation, bone.rotation);
+        }
+        const auto forward = Math::RotateVector(rotation, Math::Vector3{0, 0, 1});
+        return std::atan2(forward.x, forward.z) / 0.017453292519943295F;
     }
 };
 
@@ -336,6 +368,70 @@ TEST_F(AnimationGraphBoneNodesTest, LookAtSpineDoesNotTurnItsOwnTarget) {
     for (std::size_t i = 0; i < 3; ++i) {
         EXPECT_NEAR(skeleton.pose[i].rotation.w, 1.0F, 1e-5F);
     }
+}
+
+TEST_F(AnimationGraphBoneNodesTest, SpineAssistHoldsSideThroughRearTargetJitter) {
+    auto graph = RearLookGraph();
+    ASSERT_TRUE(Step(graph));
+    ASSERT_NEAR(RearHeadYaw(), 120.0F, 0.01F);
+    for (const float target : {177.0F, 179.8F, -179.8F, 179.9F, -177.0F, 174.0F}) {
+        SetRearTarget(graph.nodes[1], target);
+        ASSERT_TRUE(Step(graph, 1.0F / 60.0F));
+        EXPECT_NEAR(RearHeadYaw(), 120.0F, 0.01F);
+    }
+}
+
+TEST_F(AnimationGraphBoneNodesTest, SpineAssistSwitchesSidesThroughFrontAtDifferentFrameRates) {
+    for (const float fps : {30.0F, 60.0F, 120.0F}) {
+        for (const float sign : {-1.0F, 1.0F}) {
+            const float dt = 1.0F / fps;
+            auto graph = RearLookGraph();
+            SetRearTarget(graph.nodes[1], 155.0F * sign);
+            ASSERT_TRUE(Step(graph, dt));
+            ASSERT_NEAR(RearHeadYaw(), 120.0F * sign, 0.01F);
+            SetRearTarget(graph.nodes[1], -178.0F * sign);
+            ASSERT_TRUE(Step(graph, dt));
+            EXPECT_NEAR(RearHeadYaw(), 120.0F * sign, 0.01F);
+            SetRearTarget(graph.nodes[1], -150.0F * sign);
+            ASSERT_TRUE(Step(graph, 0.0F));
+            EXPECT_NEAR(RearHeadYaw(), 120.0F * sign, 0.01F);
+
+            bool frontSeen = false;
+            float last = RearHeadYaw() * sign;
+            for (int sample = 0; sample < static_cast<int>(3.0F * fps); ++sample) {
+                ASSERT_TRUE(Step(graph, dt));
+                const float yaw = RearHeadYaw() * sign;
+                EXPECT_LE(yaw, last + 0.03F);
+                EXPECT_LE(last - yaw, 150.0F * dt + 0.03F);
+                if (std::abs(yaw) <= 5.01F) { frontSeen = true; }
+                if (yaw < -5.01F) { EXPECT_TRUE(frontSeen); }
+                last = yaw;
+            }
+            EXPECT_TRUE(frontSeen);
+            EXPECT_NEAR(last, -120.0F, 0.01F);
+        }
+    }
+}
+
+TEST_F(AnimationGraphBoneNodesTest, SpineAssistShowsNormalTargetEditsInAHeldPreview) {
+    auto graph = RearLookGraph();
+    SetRearTarget(graph.nodes[1], 30.0F);
+    ASSERT_TRUE(Step(graph));
+    ASSERT_NEAR(RearHeadYaw(), 30.0F, 0.01F);
+    SetRearTarget(graph.nodes[1], 36.0F);
+    ASSERT_TRUE(Step(graph, 0.0F));
+    EXPECT_NEAR(RearHeadYaw(), 36.0F, 0.01F);
+    EXPECT_NEAR(graph.nodeStates[1].lookAtSteering.yaw, 30.0F * 0.017453292519943295F, 0.0001F);
+}
+
+TEST_F(AnimationGraphBoneNodesTest, SpineAssistDoesNotTeleportOnALateFrame) {
+    auto graph = RearLookGraph();
+    ASSERT_TRUE(Step(graph));
+    const float before = RearHeadYaw();
+    SetRearTarget(graph.nodes[1], -150.0F);
+    ASSERT_TRUE(Step(graph, 0.8F));
+    EXPECT_GE(RearHeadYaw(), before - 15.01F);
+    EXPECT_LE(RearHeadYaw(), before);
 }
 
 } // namespace AE::Scene

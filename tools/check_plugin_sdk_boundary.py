@@ -50,14 +50,16 @@ def main() -> None:
         work = []
         for manifest in plugin_specs:
             plugin = manifest.parent.resolve()
-            modules = plugin / "Modules"
-            sources = sorted(p for p in modules.rglob("*")
-                             if p.suffix in {".cpp", ".cc"} and
-                             "Tests" not in p.relative_to(modules).parts)
+            # Module descriptors define the source roots in both plugin layouts.
+            modules = sorted({p.parent for p in plugin.rglob("*.Build.cs")})
+            sources = sorted({p for module in modules for p in module.rglob("*")
+                              if p.is_file() and p.suffix in {".cpp", ".cc"} and
+                              "Tests" not in p.relative_to(plugin).parts})
             if not sources:
                 raise RuntimeError(f"No plugin source: {manifest}")
-            includes = sorted(str(p.resolve()) for p in modules.rglob("*")
-                              if p.is_dir() and p.name in {"Internal", "Expose"})
+            includes = sorted({str(p.resolve()) for module in modules
+                               for p in module.rglob("*")
+                               if p.is_dir() and p.name in {"Internal", "Expose"}})
             includes = [str(sdk), str(json_include), *includes]
             work.extend((plugin, source, includes) for source in sources)
 

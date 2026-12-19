@@ -58,6 +58,7 @@ TEST(VfxProgramTest, RejectsEmptyAndDuplicateEmitterNames) {
     {
         auto sys = MakeCompilableBaseSystem();
         ParticleEmitterAsset unnamed;
+        unnamed.name.clear();
         sys.emitters.push_back(std::move(unnamed));
 
         EXPECT_FALSE(CompileParticleEmitter(sys, 0U, program, messages));
@@ -115,14 +116,14 @@ TEST(VfxProgramTest, EveryStarterTemplateIsValidAndCompilesAllEmitters) {
     }
 }
 
-TEST(VfxProgramTest, EveryStarterTemplateSurvivesAefxSaveLoadAndCompiles) {
+TEST(VfxProgramTest, EveryStarterTemplateSurvivesSaveLoadAndCompiles) {
     const auto dir = ::AE::Tests::MakeTestCaseDirectory("starter-template-roundtrip");
 
     for (const ParticleTemplateInfo& info : GetParticleTemplates()) {
         SCOPED_TRACE(std::string(info.name));
         const ParticleSystemAsset original = CreateParticleTemplate(info.kind);
         const std::filesystem::path assetPath =
-            dir / (std::string(info.name) + ".aefx");
+            dir / (std::string(info.name) + ".asset");
 
         ASSERT_TRUE(IsParticleSystemAssetValid(original));
         ASSERT_TRUE(SaveParticleSystemAsset(original, assetPath));

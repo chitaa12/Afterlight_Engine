@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Westward Studio. All Rights Reserved.
 
 #include "bmp_importer.h"
+#include "asset_type_registry.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -27,8 +28,8 @@ constexpr std::string_view kBmpTemporarySuffix = ".ae_bmp_tmp";
 [[nodiscard]] bool ImportBmpSource(const std::filesystem::path& sourcePath,
                                       const std::filesystem::path& destinationPath,
                                       const AssetImportSettings& settings) {
-    if (destinationPath.extension() != ".aetex" && destinationPath.extension() != ".atex") {
-        AE_ERROR("BmpImporter: destination \"{}\" must use the .aetex extension", destinationPath.string());
+    if (!HasCanonicalAssetExtension(destinationPath, AssetKind::Texture)) {
+        AE_ERROR("BmpImporter: destination \"{}\" must use the .asset extension", destinationPath.string());
         return false;
     }
     std::vector<std::byte> sourceBytes;

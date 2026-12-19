@@ -79,7 +79,7 @@ protected:
         entityManager.AddComponent<Scene::CameraComponent>(camera);
 
         Scene::SceneSerializer serializer;
-        ASSERT_TRUE(serializer.Save(entityManager, {camera}, projectRoot / "content" / "scenes" / "main.aescene",
+        ASSERT_TRUE(serializer.Save(entityManager, {camera}, projectRoot / "content" / "scenes" / "main.asset",
                                        Scene::SceneAssetType::Scene));
 
         Platform::EditorProjectPackage package;
@@ -94,13 +94,13 @@ protected:
         package.contentRoot = "content";
         package.assetDatabasePath = ".aeassetdb";
         package.settingsPath = ".aesettings";
-        package.startupScenePath = "scenes/main.aescene";
+        package.startupScenePath = "scenes/main.asset";
         std::filesystem::create_directories(projectRoot / "content" / "branding");
-        {
-            std::ofstream splash(projectRoot / "content" / "branding" / "splash.aetex", std::ios::binary);
-            splash << "placeholder splash asset";
-        }
-        package.applicationSettings.splashImagePath = "branding/splash.aetex";
+        Asset::TextureAsset splash;
+        splash.width = splash.height = 1U;
+        splash.pixels.assign(4U, std::byte{255});
+        ASSERT_TRUE(Asset::SaveTextureAsset(splash, projectRoot / "content" / "branding" / "splash.asset"));
+        package.applicationSettings.splashImagePath = "branding/splash.asset";
         std::filesystem::create_directories(projectRoot / "content" / "icons");
         WriteSample64PxPngIcon(projectRoot / "content" / "icons" / "icon-64.png");
         package.applicationSettings.iconPathsByTarget[std::string{Platform::GetApplicationTarget()}] = {
@@ -160,9 +160,8 @@ TEST_F(ProjectLauncherTest, CookedProjectLaunchesAndDemandLoadsAfterOriginalProj
     Core::EngineCore author(MakeHeadlessConfig(projectRoot)); author.Init();
     ASSERT_TRUE(author.Load()); WriteProjectWithCameraScene(author); author.Shutdown();
     Asset::TextureAsset texture; texture.width=4;texture.height=4;texture.pixels.resize(64,std::byte{255});
-    ASSERT_TRUE(Asset::SaveTextureAsset(texture,projectRoot/"content/hero.aetex"));
-    ASSERT_TRUE(Asset::SaveTextureAsset(texture,projectRoot/"content/branding/splash.aetex"));
-    Asset::AssetDatabase db; const auto guid=db.Register("content/hero.aetex");
+    ASSERT_TRUE(Asset::SaveTextureAsset(texture,projectRoot/"content/hero.asset"));
+    Asset::AssetDatabase db; const auto guid=db.Register("content/hero.asset");
     ASSERT_TRUE(db.Save(projectRoot/".aeassetdb"));
     const auto cooked=::AE::Tests::ScratchPath("relocated-cooked");
     const auto result=CookProjectAssets(projectFile(),cooked,CookTarget::Android);
@@ -268,7 +267,7 @@ TEST_F(ProjectLauncherTest, PrepareRuntime_ResolvesApplicationPolicyBeforeEngine
     EXPECT_TRUE(config.appendSceneNameInEditorPlayMode);
     EXPECT_EQ(config.bootSplashImagePath,
               std::filesystem::canonical(std::filesystem::absolute(projectRoot) / "content" / "branding" /
-                                          "splash.aetex"));
+                                          "splash.asset"));
     ASSERT_EQ(config.windowIcons.size(), 1U);
     EXPECT_EQ(config.windowIcons[0].width, 64U);
     EXPECT_EQ(config.windowIcons[0].height, 64U);

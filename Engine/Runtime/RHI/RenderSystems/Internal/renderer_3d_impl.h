@@ -3720,7 +3720,14 @@ struct Renderer3D::Impl {
                                           material->metallicRoughnessTexture, material->emissiveTexture,
                                           *albedoTexture, *normalTexture, *aoTexture,
                                           *metallicRoughnessTexture, *emissiveTexture, blendedProgram});
-        return &insertResult.first->second;
+        MaterialGpuResources& resources = insertResult.first->second;
+        if (resources.supportsInstancing) {
+            // A raw shader that implements the instance-buffer contract already owns its
+            // instanced program. Only built-in materials need separately compiled variants.
+            resources.instancedProgram = program;
+            resources.instancedBlendedProgram = blendedProgram;
+        }
+        return &resources;
     }
 
     /// Renders one directional-light shadow depth pass. The caller records it only when a valid

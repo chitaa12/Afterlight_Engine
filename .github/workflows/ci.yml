@@ -236,12 +236,17 @@ jobs:
 
       - name: Test
         env:
-          GTEST_FILTER: ${{ github.event.inputs.gtest_filter }}
+          AETESTS_FILTER: ${{ github.event.inputs.gtest_filter }}
         run: |
           set -o pipefail
           status=0
-          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./.aebt/bin/Linux/${{ matrix.mode }}/AETests ${GTEST_FILTER:+--gtest_filter="$GTEST_FILTER"} 2>&1 | tee test-output.txt || status=$?
+          # Pass the filter explicitly: an empty GTEST_FILTER environment value selects no tests.
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./.aebt/bin/Linux/${{ matrix.mode }}/AETests --gtest_filter="${AETESTS_FILTER:-*}" 2>&1 | tee test-output.txt || status=$?
           if [ "$status" -eq 0 ]; then
+            if ! grep -Eq '^\[==========\] [1-9][0-9]* tests? from .* ran\.' test-output.txt; then
+              echo "::error::AETests finished without running any tests."
+              exit 1
+            fi
             exit 0
           fi
           python3 Engine/Tools/ci/annotate_ctest_failures.py test-output.txt

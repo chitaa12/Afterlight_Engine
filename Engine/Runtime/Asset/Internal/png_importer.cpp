@@ -2,6 +2,7 @@
 
 
 #include "png_importer.h"
+#include "asset_type_registry.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -28,8 +29,8 @@ constexpr std::string_view kPngTemporarySuffix = ".ae_png_tmp";
 [[nodiscard]] bool ImportPngSource(const std::filesystem::path& sourcePath,
                                       const std::filesystem::path& destinationPath,
                                       const AssetImportSettings& settings) {
-    if (destinationPath.extension() != ".aetex" && destinationPath.extension() != ".atex") {
-        AE_ERROR("PngImporter: destination \"{}\" must use the .aetex extension", destinationPath.string());
+    if (!HasCanonicalAssetExtension(destinationPath, AssetKind::Texture)) {
+        AE_ERROR("PngImporter: destination \"{}\" must use the .asset extension", destinationPath.string());
         return false;
     }
 

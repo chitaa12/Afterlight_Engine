@@ -688,6 +688,25 @@ TEST(AnimationExternalFieldTest, TheTextAFieldListIsReadFromKeepsGoodLinesAndDro
     EXPECT_TRUE(ParseAnimationExternalFields("").empty());
 }
 
+TEST(AnimationExternalFieldTest, HiddenMarkersNeverConsumeTheVisibleFieldBudget) {
+    std::string text;
+    for (std::size_t i = 0U; i <= kMaximumAnimationExternalHiddenFields; ++i) {
+        text += "hidden\thidden" + std::to_string(i) + "\t\t\t\t\t\t\t\n";
+    }
+    text += "text\thidden0\t\t\t\t\t\t\t\n"; // a duplicate does not consume the visible budget
+    for (std::size_t i = 0U; i <= kMaximumAnimationExternalVisibleFields; ++i) {
+        text += "text\tvisible" + std::to_string(i) + "\t\t\t\t\t\t\t\n";
+    }
+
+    const auto fields = ParseAnimationExternalFields(text);
+    ASSERT_EQ(fields.size(), kMaximumAnimationExternalHiddenFields + kMaximumAnimationExternalVisibleFields);
+    EXPECT_EQ(fields.front().kind, AnimationExternalField::Kind::Hidden);
+    EXPECT_EQ(fields[kMaximumAnimationExternalHiddenFields - 1U].name,
+              "hidden" + std::to_string(kMaximumAnimationExternalHiddenFields - 1U));
+    EXPECT_EQ(fields[kMaximumAnimationExternalHiddenFields].name, "visible0");
+    EXPECT_EQ(fields.back().name, "visible" + std::to_string(kMaximumAnimationExternalVisibleFields - 1U));
+}
+
 TEST(AnimationExternalFieldTest, ASettingIsAddedOnceChangedInPlaceAndKeptInItsRange) {
     AnimationGraphNode node;
     node.kind = AnimationGraphNodeKind::External;

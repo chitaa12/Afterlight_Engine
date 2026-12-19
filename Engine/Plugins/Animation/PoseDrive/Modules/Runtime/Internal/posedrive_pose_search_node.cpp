@@ -14,7 +14,6 @@
 #include "posedrive_traversal_search.h"
 #include "posedrive_movement.h"
 #include "posedrive_trajectory.h"
-#include "posedrive_start_distance.h"
 
 #include <algorithm>
 #include <cstdlib>

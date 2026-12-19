@@ -145,7 +145,8 @@ Asset::AssetGuid EditorDetails::PublishPicked(const std::filesystem::path& absol
     if (HasExtension(kImageSources, absolute)) {
         return m_editor.PublishTextureSource(absolute);
     }
-    if (Asset::ExpectedAssetKindForPath(absolute) == Asset::AssetKind::Shader) {
+    if (Asset::HasCanonicalAssetExtension(absolute, Asset::AssetKind::Shader) &&
+        Asset::HasMaterialGraphFileSignature(absolute)) {
         return MaterialForGraph(absolute);
     }
     const Asset::AssetGuid guid = m_editor.m_services->GetAssetDatabase().Register(absolute);

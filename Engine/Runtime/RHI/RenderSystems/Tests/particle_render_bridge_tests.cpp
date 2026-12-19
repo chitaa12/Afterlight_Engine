@@ -10,6 +10,7 @@
 #include "vfx_world.h"
 
 #include <limits>
+#include <numbers>
 
 #include <gtest/gtest.h>
 
@@ -67,8 +68,8 @@ TEST(ParticleRenderBridgeTest, BuildGpuParticleSeed_PacksCpuSoaAndPreservesIdent
     state.colA = {1.0F, 0.8F};
     state.sizeX = {1.0F, 2.0F};
     state.sizeY = {1.5F, 2.5F};
-    state.rotation = {0.2F, 0.4F};
-    state.spin = {0.6F, 0.8F};
+    state.rotation = {90.0F, 180.0F};
+    state.spin = {-90.0F, 90.0F};
     state.id = {17U, 29U};
     state.seed = {101U, 202U};
 
@@ -81,7 +82,9 @@ TEST(ParticleRenderBridgeTest, BuildGpuParticleSeed_PacksCpuSoaAndPreservesIdent
     EXPECT_FLOAT_EQ(gpuParticles[1].ageSeconds, 0.5F);
     EXPECT_FLOAT_EQ(gpuParticles[1].colorG, 0.25F);
     EXPECT_FLOAT_EQ(gpuParticles[0].sizeY, 1.5F);
-    EXPECT_FLOAT_EQ(gpuParticles[1].rotationRadians, 0.4F);
+    EXPECT_FLOAT_EQ(gpuParticles[0].rotationRadians, std::numbers::pi_v<float> / 2.0F);
+    EXPECT_FLOAT_EQ(gpuParticles[1].rotationRadians, std::numbers::pi_v<float>);
+    EXPECT_FLOAT_EQ(gpuParticles[0].spinRadiansPerSecond, -std::numbers::pi_v<float> / 2.0F);
     EXPECT_EQ(gpuParticles[0].id, 17U);
     EXPECT_EQ(gpuParticles[1].seed, 202U);
     EXPECT_EQ(gpuParticles[0].flags, kVfxGpuParticleAlive);
@@ -330,7 +333,7 @@ TEST(ParticleRenderBridgeTest, GpuSpawnSchedulePreservesSpawnRateFractionalCarry
     program.renderers.push_back(VFX::VfxRendererDesc{});
     VFX::VfxEmitterUpdateOp rate;
     rate.type = Asset::ParticleModuleType::SpawnRate;
-    rate.rate.constant = 10.0F;
+    rate.rate.constant = 8.0F;
     program.emitterUpdateOps.push_back(rate);
 
     VFX::VfxEmitterState cpuState;
@@ -340,17 +343,17 @@ TEST(ParticleRenderBridgeTest, GpuSpawnSchedulePreservesSpawnRateFractionalCarry
     std::uint32_t spawnCount = 99U;
     std::string error;
 
-    ASSERT_TRUE(BuildVfxGpuSpawnSchedule(program, cpuState, 0.05F, 2.0F, true, false,
+    ASSERT_TRUE(BuildVfxGpuSpawnSchedule(program, cpuState, 0.0625F, 2.0F, true, false,
         1.0F, parameters, schedule, spawnCount, &error)) << error;
     EXPECT_EQ(spawnCount, 0U);
     ASSERT_EQ(schedule.spawnCarry.size(), 1U);
     EXPECT_DOUBLE_EQ(schedule.spawnCarry[0], 0.5);
 
-    ASSERT_TRUE(BuildVfxGpuSpawnSchedule(program, cpuState, 0.05F, 2.0F, true, false,
+    ASSERT_TRUE(BuildVfxGpuSpawnSchedule(program, cpuState, 0.0625F, 2.0F, true, false,
         1.0F, parameters, schedule, spawnCount, &error)) << error;
     EXPECT_EQ(spawnCount, 1U);
     EXPECT_DOUBLE_EQ(schedule.spawnCarry[0], 0.0);
-    EXPECT_FLOAT_EQ(schedule.emitterAgeSeconds, 0.1F);
+    EXPECT_FLOAT_EQ(schedule.emitterAgeSeconds, 0.125F);
 }
 
 TEST(ParticleRenderBridgeTest, GpuSpawnScheduleCountsBurstOnlyWhenItsTimeIsCrossed) {
@@ -386,21 +389,21 @@ TEST(ParticleRenderBridgeTest, GpuSpawnScheduleSplitsLoopBoundaryAndClampsToEmit
     program.renderers.push_back(VFX::VfxRendererDesc{});
     VFX::VfxEmitterUpdateOp rate;
     rate.type = Asset::ParticleModuleType::SpawnRate;
-    rate.rate.constant = 1000.0F;
+    rate.rate.constant = 1024.0F;
     program.emitterUpdateOps.push_back(rate);
 
     VFX::VfxEmitterState cpuState;
-    cpuState.emitterAge = 0.95F;
+    cpuState.emitterAge = 0.96875F;
     cpuState.spawnCarry = {0.0};
     VfxGpuEmitterScheduleState schedule;
     const std::vector<VFX::VfxParameterValue> parameters;
     std::uint32_t spawnCount = 0U;
     std::string error;
 
-    ASSERT_TRUE(BuildVfxGpuSpawnSchedule(program, cpuState, 0.1F, 1.0F, true, false,
+    ASSERT_TRUE(BuildVfxGpuSpawnSchedule(program, cpuState, 0.0625F, 1.0F, true, false,
         1.0F, parameters, schedule, spawnCount, &error)) << error;
     EXPECT_EQ(spawnCount, 4U);
-    EXPECT_FLOAT_EQ(schedule.emitterAgeSeconds, 0.05F);
+    EXPECT_FLOAT_EQ(schedule.emitterAgeSeconds, 0.03125F);
     EXPECT_DOUBLE_EQ(schedule.spawnCarry[0], 0.0);
 }
 

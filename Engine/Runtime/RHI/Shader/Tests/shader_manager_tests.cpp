@@ -9,6 +9,7 @@
 #include <fstream>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -680,7 +681,13 @@ TEST(ShaderCrossCompilerBuiltInTest, TranspilesComplexBuiltInShadersToVulkanGlsl
         TranspileShaderSourceForDialect(BuiltIn::kShadowDepthSource, ShaderStage::Vertex,
                                         ShaderTargetDialect::VulkanGlsl450);
     ASSERT_TRUE(shadowVert.ok) << shadowVert.errorMessage;
-    EXPECT_EQ(shadowVert.source.find("gl_InstanceID"), std::string::npos);
+    // Feature branches remain for the GLSL preprocessor, and their comments
+    // are preserved. Only shader code should have its GL built-ins rewritten.
+    std::istringstream shadowLines(shadowVert.source);
+    for (std::string line; std::getline(shadowLines, line);) {
+        const auto code = std::string_view(line).substr(0U, line.find("//"));
+        EXPECT_EQ(code.find("gl_InstanceID"), std::string_view::npos) << line;
+    }
     EXPECT_NE(shadowVert.source.find("uniform mat4 uModel;") == std::string::npos
                   ? shadowVert.source.find("uModel")
                   : std::string::npos,

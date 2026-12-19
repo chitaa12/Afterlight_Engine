@@ -3,6 +3,8 @@
 #include "posedrive_pose_search_node.h"
 
 #include <algorithm>
+#include "Support/test_scratch.h"
+
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -26,7 +28,7 @@ constexpr Plugins::NativePluginVersion kPluginVersion{0U, 1U, 0U};
 
 // The plugin root, found from this file: <root>/Tests/posedrive_plugin_tests.cpp.
 std::filesystem::path PluginRoot() {
-    return std::filesystem::path(__FILE__).parent_path().parent_path();
+    return AE::Tests::RepositoryRoot() / "Engine/Plugins/Animation/PoseDrive";
 }
 
 TEST(PoseDrivePluginTest, PluginJsonAgreesWithTheCodeIdentity) {

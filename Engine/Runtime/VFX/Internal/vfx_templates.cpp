@@ -82,14 +82,12 @@ using Asset::ParticleVectorInput;
 
     std::uint32_t nextId = 1U;
     ParticleModule rate = Asset::MakeDefaultParticleModule(nextId++, ParticleModuleType::SpawnRate);
-    rate.floats["Rate"] = ConstFloat(10.0F);
     emitter.emitterUpdate.push_back(std::move(rate));
 
     emitter.particleSpawn.push_back(
         Asset::MakeDefaultParticleModule(nextId++, ParticleModuleType::ShapePoint));
     ParticleModule life =
         Asset::MakeDefaultParticleModule(nextId++, ParticleModuleType::InitialLifetime);
-    life.floats["Lifetime"] = ConstFloat(1.0F);
     emitter.particleSpawn.push_back(std::move(life));
 
     emitter.render.push_back(
@@ -124,7 +122,6 @@ using Asset::ParticleVectorInput;
     {
         ParticleModule mod =
             Asset::MakeDefaultParticleModule(nextId++, ParticleModuleType::VelocityInCone);
-        mod.vectors["Axis"] = ConstVec({0.0F, 1.0F, 0.0F});
         mod.floats["Angle"] = ConstFloat(12.0F);
         mod.floats["Speed"] = RandomFloat(6.0F, 8.5F);
         emitter.particleSpawn.push_back(std::move(mod));
@@ -147,7 +144,6 @@ using Asset::ParticleVectorInput;
     }
     {
         ParticleModule mod = Asset::MakeDefaultParticleModule(nextId++, ParticleModuleType::Gravity);
-        mod.vectors["Acceleration"] = ConstVec({0.0F, -9.8F, 0.0F});
         emitter.particleUpdate.push_back(std::move(mod));
     }
     {
@@ -209,9 +205,7 @@ using Asset::ParticleVectorInput;
     }
     {
         ParticleModule mod = Asset::MakeDefaultParticleModule(nextId++, ParticleModuleType::SpawnBurst);
-        mod.floats["Time"] = ConstFloat(0.0F);
         mod.ints["Count"] = 40;
-        mod.ints["Cycles"] = 1;
         emitter.emitterUpdate.push_back(std::move(mod));
     }
     {
@@ -223,7 +217,6 @@ using Asset::ParticleVectorInput;
     {
         ParticleModule mod =
             Asset::MakeDefaultParticleModule(nextId++, ParticleModuleType::VelocityInCone);
-        mod.vectors["Axis"] = ConstVec({0.0F, 1.0F, 0.0F});
         mod.floats["Angle"] = ConstFloat(55.0F);
         mod.floats["Speed"] = RandomFloat(4.0F, 9.0F);
         emitter.particleSpawn.push_back(std::move(mod));
@@ -246,7 +239,6 @@ using Asset::ParticleVectorInput;
     }
     {
         ParticleModule mod = Asset::MakeDefaultParticleModule(nextId++, ParticleModuleType::Gravity);
-        mod.vectors["Acceleration"] = ConstVec({0.0F, -9.8F, 0.0F});
         emitter.particleUpdate.push_back(std::move(mod));
     }
     {
@@ -281,7 +273,6 @@ using Asset::ParticleVectorInput;
             Asset::MakeDefaultParticleModule(nextId++, ParticleModuleType::SpriteRenderer);
         mod.ints["Facing"] = 2;
         mod.floats["StretchScale"] = ConstFloat(0.25F);
-        mod.ints["Blend"] = 0;
         mod.floats["Emissive"] = ConstFloat(3.0F);
         emitter.render.push_back(std::move(mod));
     }
@@ -316,7 +307,6 @@ using Asset::ParticleVectorInput;
 
         ParticleModule vel =
             Asset::MakeDefaultParticleModule(nextId++, ParticleModuleType::VelocityInCone);
-        vel.vectors["Axis"] = ConstVec({0.0F, 1.0F, 0.0F});
         vel.floats["Angle"] = ConstFloat(14.0F);
         vel.floats["Speed"] = RandomFloat(1.2F, 2.4F);
         flames.particleSpawn.push_back(std::move(vel));
@@ -365,7 +355,6 @@ using Asset::ParticleVectorInput;
         ParticleModule renderer =
             Asset::MakeDefaultParticleModule(nextId++, ParticleModuleType::SpriteRenderer);
         renderer.ints["Facing"] = 1;
-        renderer.ints["Blend"] = 0;
         renderer.floats["Emissive"] = ConstFloat(2.2F);
         renderer.floats["SoftDistance"] = ConstFloat(0.3F);
         flames.render.push_back(std::move(renderer));
@@ -390,7 +379,6 @@ using Asset::ParticleVectorInput;
 
         ParticleModule vel =
             Asset::MakeDefaultParticleModule(nextId++, ParticleModuleType::VelocityInCone);
-        vel.vectors["Axis"] = ConstVec({0.0F, 1.0F, 0.0F});
         vel.floats["Angle"] = ConstFloat(30.0F);
         vel.floats["Speed"] = RandomFloat(1.8F, 3.6F);
         embers.particleSpawn.push_back(std::move(vel));
@@ -423,7 +411,6 @@ using Asset::ParticleVectorInput;
         ParticleModule renderer =
             Asset::MakeDefaultParticleModule(nextId++, ParticleModuleType::SpriteRenderer);
         renderer.ints["Facing"] = 1;
-        renderer.ints["Blend"] = 0;
         renderer.floats["Emissive"] = ConstFloat(3.5F);
         embers.render.push_back(std::move(renderer));
 
@@ -460,7 +447,6 @@ using Asset::ParticleVectorInput;
     {
         ParticleModule mod =
             Asset::MakeDefaultParticleModule(nextId++, ParticleModuleType::VelocityInCone);
-        mod.vectors["Axis"] = ConstVec({0.0F, 1.0F, 0.0F});
         mod.floats["Angle"] = ConstFloat(18.0F);
         mod.floats["Speed"] = RandomFloat(1.0F, 1.8F);
         emitter.particleSpawn.push_back(std::move(mod));

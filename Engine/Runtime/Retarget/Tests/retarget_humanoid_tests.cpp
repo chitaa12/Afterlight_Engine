@@ -138,7 +138,7 @@ TEST(RetargetHumanoidTest, BuildHumanoidReference_KeepsEveryBoneLengthAndTheElbo
     for (std::size_t index = 0U; index < world.size(); ++index) {
         const std::int32_t parent = reference->skeleton.bones[index].parent;
         const HumanoidBoneKind kind = reference->info[index].kind;
-        if (parent < 0 || kind == HumanoidBoneKind::IK || reference->skeleton.bones[index].name == "Hips") {
+        if (parent < 0 || kind == HumanoidBoneKind::IK || reference->info[index].key == "C|hips") {
             continue; // IK bones move onto what they follow; the hips move to put the feet on the ground
         }
         const float before = Math::Length(rig.world[index] - rig.world[static_cast<std::size_t>(parent)]);
@@ -217,7 +217,7 @@ TEST(RetargetHumanoidTest, GetHumanoidReference_IsASymmetricAPoseStandingOnTheGr
     const HumanoidReference& reference = GetHumanoidReference();
     ASSERT_EQ(reference.skeleton.bones.size(), 162U);
     ASSERT_TRUE(IsRetargetSkeletonValid(reference.skeleton));
-    EXPECT_EQ(reference.skeleton.bones[0].name, "Root");
+    EXPECT_EQ(reference.skeleton.bones[0].name, "AE_Root_CE");
     EXPECT_NEAR(reference.hipsHeight, 0.954F, 0.01F);
     const std::vector<WorldTransform> world = ComputeWorldTransforms(reference.skeleton);
     ExpectNear(world[0].position, {}, 1e-6F, "root");
@@ -268,10 +268,10 @@ TEST(RetargetHumanoidTest, GetHumanoidReference_IsASymmetricAPoseStandingOnTheGr
     // Left and right mirror each other; the few millimetres left are the source's own helpers.
     for (std::size_t index = 0U; index < reference.skeleton.bones.size(); ++index) {
         const std::string& name = reference.skeleton.bones[index].name;
-        if (name.size() < 2U || name.substr(name.size() - 2U) != "_L") {
+        if (!name.ends_with("_LE")) {
             continue;
         }
-        const std::int32_t right = FindBone(reference.skeleton, name.substr(0U, name.size() - 2U) + "_R");
+        const std::int32_t right = FindBone(reference.skeleton, name.substr(0U, name.size() - 3U) + "_RE");
         ASSERT_GE(right, 0) << name;
         const Vector3 left = world[index].position;
         const Vector3 mirrored = world[static_cast<std::size_t>(right)].position;

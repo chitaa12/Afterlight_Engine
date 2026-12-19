@@ -163,5 +163,27 @@ TEST(ConformedPlaybackTest, HipsHeightIsMeasuredAboveTheLowestFoot) {
     EXPECT_FALSE(Retarget::ConformedPlayback::DrivesTranslation("Prop_R"));
 }
 
+TEST(ConformedPlaybackTest, HipsHeightAcceptsLegacyAndCanonicalRestNames) {
+    std::vector<Retarget::RestBoneView> rest{
+        {"Root", -1, {0.0F, 5.0F, 0.0F}, {}},
+        {"Hips", 0, {0.0F, 1.2F, 0.0F}, {}},
+        {"Foot_L", 1, {0.0F, -0.8F, 0.0F}, {}},
+        {"Foot_R", 1, {0.0F, -0.7F, 0.0F}, {}},
+        {"Toe_L", 2, {0.0F, -0.26F, 0.0F}, {}},
+        {"Toe_R", 3, {0.0F, -0.28F, 0.0F}, {}},
+    };
+    constexpr float kHipsToLowestToe = 1.06F;
+    EXPECT_NEAR(Retarget::ConformedHipsHeight(rest), kHipsToLowestToe, 1e-5F);
+
+    // Canonical hips and the lowest toe can coexist with legs using the old names.
+    rest[1].name = "AE_Hips_CE";
+    rest[4].name = "AE_Toe_LE";
+    EXPECT_NEAR(Retarget::ConformedHipsHeight(rest), kHipsToLowestToe, 1e-5F);
+
+    // Without either toe, the lowest foot still determines the height above ground.
+    rest.resize(4U);
+    EXPECT_NEAR(Retarget::ConformedHipsHeight(rest), 0.8F, 1e-5F);
+}
+
 } // namespace
 } // namespace AE::Scene

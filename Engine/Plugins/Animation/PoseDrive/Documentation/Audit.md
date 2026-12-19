@@ -906,3 +906,31 @@ The Pose Database preview now reads both `TrajectoryPosition` and `TrajectoryFac
 7. Remove Takedown-only source files, tests, registrations and documentation after equivalent Interaction tests cover approach, synchronization, completion, interruption, missing characters, clip refusal, ragdoll fallback, recording/replay and old-file migration.
 
 **Implementation order:** (a) add the versioned Interaction variant/execution data model and lossless legacy conversion with round-trip tests; (b) consolidate runtime/session/commands; (c) extend Interaction Editor and preview/test; (d) migrate asset/graph registration and remove duplicate Takedown surfaces. Each stage must leave existing projects loadable. No code is claimed migrated by this design entry.
+
+### 21.30.1 Restore the master verification gate (2026-12-19)
+
+**Design:** Resolve master failures independently before landing new locomotion
+features. Linux CI explicitly selects all tests when the optional filter is empty
+and rejects a successful process that ran no tests. Preserve the separate driver
+checks. The repair does not modify the database format, the graph schema version,
+or the plugin ABI.
+
+A plugin may declare at most 64 visible and 64 hidden inspector fields. The two
+budgets are independent so built-in compatibility settings cannot suppress
+authorable controls. The saved setting bag supports both sets together, bounded
+at 128 values; existing keys remain editable at capacity and duplicates do not
+consume a descriptor slot. Reusable PoseDrive headers belong in the Runtime
+module's exposed include directory. Conformed playback identifies pelvis and
+feet from humanoid semantics, with the existing legacy labels usable as aliases.
+
+Repair current-format inputs rather than registering retired import suffixes.
+Validate .asset by its envelope kind, .astd for material sidecars and .ashd
+as either a shader envelope or a recognizable, valid material graph. Fixtures
+must exercise genuine production paths including sparse particle migration,
+instance rendering submissions, and headless inspector behavior.
+
+**Verification limits:** The initial unfiltered Linux run reproduced 76 failures.
+Focused repairs are not a substitute for the rebuilt full suite and editor.
+Audio fixtures use a null device. An instancing submission test does not prove
+real driver image correctness. Native play, Windows, and Android are outside
+this baseline gate.

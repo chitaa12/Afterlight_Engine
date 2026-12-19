@@ -59,7 +59,7 @@ void WriteBytes(const std::filesystem::path& path, const std::vector<std::byte>&
 
 TEST(BmpImporterTest, Import_DecodesBmpToTextureEnvelopeAndRegistersGuid) {
     const std::filesystem::path sourcePath = "ae_bmp_importer_source.bmp";
-    const std::filesystem::path destinationPath = "ae_bmp_importer_destination.aetex";
+    const std::filesystem::path destinationPath = "ae_bmp_importer_destination.asset";
     std::filesystem::remove(sourcePath);
     std::filesystem::remove(destinationPath);
     WriteBytes(sourcePath, MakeBmp24OneByOne());
@@ -85,7 +85,7 @@ TEST(BmpImporterTest, Import_DecodesBmpToTextureEnvelopeAndRegistersGuid) {
 
 TEST(BmpImporterTest, Import_InvalidBmpPreservesExistingDestination) {
     const std::filesystem::path sourcePath = "ae_bmp_importer_invalid_source.bmp";
-    const std::filesystem::path destinationPath = "ae_bmp_importer_existing_destination.aetex";
+    const std::filesystem::path destinationPath = "ae_bmp_importer_existing_destination.asset";
     std::filesystem::remove(sourcePath);
     std::filesystem::remove(destinationPath);
     WriteBytes(sourcePath, {std::byte{0x01}, std::byte{0x02}, std::byte{0x03}});
@@ -109,7 +109,7 @@ TEST(BmpImporterTest, Import_InvalidBmpPreservesExistingDestination) {
 
 TEST(BmpImporterTest, Import_WrongDestinationExtensionFailsBeforePublish) {
     const std::filesystem::path sourcePath = "ae_bmp_importer_wrong_destination.bmp";
-    const std::filesystem::path destinationPath = "ae_bmp_importer_wrong_destination.aemodel";
+    const std::filesystem::path destinationPath = "ae_bmp_importer_wrong_destination.astd";
     std::filesystem::remove(sourcePath);
     std::filesystem::remove(destinationPath);
     WriteBytes(sourcePath, MakeBmp24OneByOne());

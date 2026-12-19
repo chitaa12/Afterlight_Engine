@@ -412,13 +412,31 @@ TEST(PoseDriveRuntimeLoading, TheLibraryLoadsTheProjectsBuiltDatabaseForPoseSear
         Scene::AnimationGraphNode searchNode = node;
         searchNode.externalType = std::string(searchName);
         const std::vector<Scene::AnimationExternalField> searchFields = searchType->Fields(searchNode);
-        EXPECT_EQ(searchFields.size(), PoseSearchFields().size());
+        using Field = Scene::AnimationExternalField;
+        const auto visible = [](const Field& field) { return field.kind != Field::Kind::Hidden; };
+        EXPECT_EQ(static_cast<std::size_t>(std::ranges::count_if(searchFields, visible)), PoseSearchFields().size() + 1U);
+        for (const SearchField& source : PoseSearchFields()) {
+            const auto field = std::ranges::find(searchFields, source.name, &Field::name);
+            ASSERT_NE(field, searchFields.end()) << source.name;
+            EXPECT_TRUE(visible(*field)) << source.name;
+        }
+        const auto movement = std::ranges::find(searchFields, "movement.input", &Field::name);
+        ASSERT_NE(movement, searchFields.end());
+        EXPECT_EQ(movement->defaultText, "Manual");
+        const auto optionalTurn = std::ranges::find(searchFields, "turn.preset", &Field::name);
+        ASSERT_NE(optionalTurn, searchFields.end());
+        EXPECT_FALSE(visible(*optionalTurn));
         EXPECT_EQ(choicesOf(searchFields, "database"), (std::vector<std::string>{"Moves"}));
         EXPECT_EQ(choicesOf(searchFields, "traversal.rules"), (std::vector<std::string>{"course"}));
         EXPECT_EQ(choicesOf(searchFields, "environment.profile"), (std::vector<std::string>{"yard"}));
         Scene::AnimationGraphNode fresh;
         ASSERT_TRUE(Scene::InitializeAnimationExternalNode(fresh, std::string(searchName)));
-        EXPECT_EQ(fresh.externalParameters.size(), PoseSearchFields().size());
+        EXPECT_EQ(fresh.externalParameters.size(), PoseSearchFields().size() + 1U);
+        for (const Field& field : searchFields) {
+            const bool saved = std::ranges::find(fresh.externalParameters, field.name,
+                                                 &Scene::AnimationExternalParameter::name) != fresh.externalParameters.end();
+            EXPECT_EQ(saved, visible(field)) << field.name;
+        }
         EXPECT_NE(searchType->Validate(fresh).find("database"), std::string::npos) << "a new node needs its database chosen";
         Scene::AnimationExternalParameter* chosen = nullptr;
         for (Scene::AnimationExternalParameter& parameter : fresh.externalParameters) {
@@ -432,6 +450,26 @@ TEST(PoseDriveRuntimeLoading, TheLibraryLoadsTheProjectsBuiltDatabaseForPoseSear
             EXPECT_EQ(searchType->Validate(fresh), "") << "every other setting at its default is fine";
             EXPECT_NE(searchType->Create(fresh), nullptr);
         }
+
+        // A saved Manual graph retains its old parameter values when the controller-driven
+        // controls are exposed and authored. Switching back must restore their visibility.
+        ASSERT_TRUE(Scene::SetAnimationExternalSetting(fresh, *movement, 0.0F, "Auto (Player Controller)"));
+        const auto controllerFields = searchType->Fields(fresh);
+        for (const Field& field : controllerFields) {
+            if (visible(field)) {
+                // Apply with the same setter as Inspector edits. Use the existing value for fields shared by both modes.
+                EXPECT_TRUE(Scene::SetAnimationExternalSetting(fresh, field, Scene::AnimationExternalNumber(fresh, field),
+                                                                Scene::AnimationExternalText(fresh, field))) << field.name;
+            }
+        }
+        ASSERT_TRUE(Scene::SetAnimationExternalSetting(fresh, *movement, 0.0F, "Manual"));
+        const auto manualFields = searchType->Fields(fresh);
+        EXPECT_NE(std::ranges::find(manualFields, "traversal.request", &Field::name), manualFields.end());
+        EXPECT_NE(std::ranges::find(fresh.externalParameters, "traversal.request",
+                                    &Scene::AnimationExternalParameter::name), fresh.externalParameters.end());
+        EXPECT_NE(std::ranges::find(fresh.externalParameters, "turn.rate",
+                                    &Scene::AnimationExternalParameter::name), fresh.externalParameters.end());
+        EXPECT_GT(fresh.externalParameters.size(), 64U) << "both modes can retain the whole configuration";
     }
     const auto matching=Scene::AnimationExternalNodes().Find(std::string(kMotionMatchingNodeType));
     ASSERT_NE(matching,nullptr);

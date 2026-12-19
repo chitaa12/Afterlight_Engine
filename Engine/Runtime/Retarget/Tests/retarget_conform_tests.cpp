@@ -160,7 +160,7 @@ TEST(RetargetConformTest, ConformMesh_CarriesTheSkinIntoTheAPoseAndRebindsIt) {
     ASSERT_TRUE(ConformMesh(mesh, *conformed, &error)) << error;
     ASSERT_TRUE(Asset::IsMeshSkinningDataValid(mesh));
     ASSERT_EQ(mesh.joints.size(), conformed->skeleton.bones.size());
-    EXPECT_EQ(mesh.joints[static_cast<std::size_t>(FindBone(conformed->skeleton, "UpperArm_L"))].name, "UpperArm_L");
+    EXPECT_EQ(mesh.joints[static_cast<std::size_t>(FindBone(conformed->skeleton, "UpperArm_L"))].name, "AE_UpperArm_LE");
     EXPECT_EQ(mesh.skinningInfluences[0].joints[0], static_cast<std::uint32_t>(FindBone(conformed->skeleton, "UpperArm_L")));
 
     // The vertex went down with the arm: still half way along it.
@@ -186,7 +186,7 @@ TEST(RetargetConformTest, ConformClip_KeepsEveryBoneWhereTheClipPutItInTheHumano
     ASSERT_TRUE(result.has_value()) << error;
     ASSERT_EQ(result->bones.size(), fixture.conformed.skeleton.bones.size());
     EXPECT_EQ(result->clipId, "Wave");
-    EXPECT_EQ(result->bones[1].bone, "Hips");
+    EXPECT_EQ(result->bones[1].bone, "AE_Hips_CE");
 
     for (int frame = 0; frame < 3; ++frame) {
         RetargetSkeleton source = rig.skeleton;

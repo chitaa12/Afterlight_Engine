@@ -9,14 +9,13 @@
 #include "posedrive_fake_world.h"
 #include "posedrive_mirror_table.h"
 #include "posedrive_pose_search_fields.h"
-#include "../Modules/Runtime/Internal/posedrive_stop_distance.h"
-#include "../Modules/Runtime/Internal/posedrive_start_distance.h"
+#include "posedrive_stop_distance.h"
+#include "posedrive_start_distance.h"
 #include "../Modules/Runtime/Internal/posedrive_movement_pivot.h"
-#include "../Modules/Runtime/Internal/posedrive_movement_turn.h"
+#include "posedrive_movement_turn.h"
 #include "../Modules/Runtime/Internal/posedrive_explicit_turn.h"
 #include "posedrive_test_clip.h"
 #include "../Modules/Library/Internal/posedrive_live_trace.h"
-#include "../Modules/Runtime/Internal/posedrive_start_distance.h"
 
 #include <algorithm>
 #include <map>

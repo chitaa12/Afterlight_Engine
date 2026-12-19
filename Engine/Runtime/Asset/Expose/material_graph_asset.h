@@ -223,6 +223,8 @@ struct MaterialGraphCompileResult final {
 /// `outGraph` only for a file that parsed and validated.
 [[nodiscard]] bool SaveMaterialGraphAsset(const MaterialGraphAsset& graph,
                                              const std::filesystem::path& path);
+// Cheap format probe for the text graph that shares .ashd with shader envelopes.
+[[nodiscard]] bool HasMaterialGraphFileSignature(const std::filesystem::path& path);
 [[nodiscard]] bool LoadMaterialGraphAsset(const std::filesystem::path& path,
                                              MaterialGraphAsset& outGraph);
 

@@ -39,45 +39,35 @@ TEST(FolderKindTest, AnyOtherNameIsPlainEvenWhenItContainsAKeyword) {
     EXPECT_EQ(FolderKindForName("   "), FolderKind::Plain);
 }
 
-TEST(FolderKindTest, AnExtensionBelongsToAKind) {
-    EXPECT_EQ(FolderKindForExtension(".aebp"), FolderKind::Blueprints);
-    EXPECT_EQ(FolderKindForExtension(".AEBP"), FolderKind::Blueprints);
-    EXPECT_EQ(FolderKindForExtension(".aewbp"), FolderKind::Widgets);
+TEST(FolderKindTest, KnownExtensionsMapToCategoriesWithoutReadingFiles) {
+    EXPECT_EQ(FolderKindForExtension(".acpp"), FolderKind::Blueprints);
+    EXPECT_EQ(FolderKindForExtension(".ACPP"), FolderKind::Blueprints);
+    EXPECT_EQ(FolderKindForExtension(".asset"), FolderKind::Assets) << "an envelope kind is not available from the suffix";
+    EXPECT_EQ(FolderKindForExtension(".plugin"), FolderKind::Plugins);
     EXPECT_EQ(FolderKindForExtension(".cpp"), FolderKind::Code);
     EXPECT_EQ(FolderKindForExtension(".png"), FolderKind::Textures);
     EXPECT_EQ(FolderKindForExtension(".wav"), FolderKind::Audio);
-    EXPECT_EQ(FolderKindForExtension(".aescene"), FolderKind::Levels);
+    EXPECT_EQ(FolderKindForExtension(".fbx"), FolderKind::Models);
     EXPECT_EQ(FolderKindForExtension(".txt"), FolderKind::Plain);
     EXPECT_EQ(FolderKindForExtension(""), FolderKind::Plain);
 }
 
-TEST(FolderKindTest, ShortAfterlightExtensionsKeepTheirEditorCategories) {
-    EXPECT_EQ(FolderKindForExtension(".ascn"), FolderKind::Levels);
-    EXPECT_EQ(FolderKindForExtension(".amdl"), FolderKind::Models);
-    EXPECT_EQ(FolderKindForExtension(".atex"), FolderKind::Textures);
-    EXPECT_EQ(FolderKindForExtension(".amat"), FolderKind::Materials);
+TEST(FolderKindTest, CurrentAfterlightExtensionsKeepTheirEditorCategories) {
     EXPECT_EQ(FolderKindForExtension(".ashd"), FolderKind::Shaders);
-    EXPECT_EQ(FolderKindForExtension(".aanm"), FolderKind::Animation);
-    EXPECT_EQ(FolderKindForExtension(".askl"), FolderKind::Animation);
-    EXPECT_EQ(FolderKindForExtension(".aanl"), FolderKind::Animation);
-    EXPECT_EQ(FolderKindForExtension(".amnt"), FolderKind::Animation);
-    EXPECT_EQ(FolderKindForExtension(".avfx"), FolderKind::Effects);
-    EXPECT_EQ(FolderKindForExtension(".aaud"), FolderKind::Audio);
-    EXPECT_EQ(FolderKindForExtension(".afnt"), FolderKind::Fonts);
-    EXPECT_EQ(FolderKindForExtension(".abp"), FolderKind::Blueprints);
-    EXPECT_EQ(FolderKindForExtension(".awbp"), FolderKind::Widgets);
-    EXPECT_EQ(FolderKindForExtension(".apdb"), FolderKind::Animation);
-    EXPECT_EQ(FolderKindForExtension(".aprtr"), FolderKind::Animation);
-    EXPECT_EQ(FolderKindForExtension(".atrv"), FolderKind::Animation);
-    EXPECT_EQ(FolderKindForExtension(".aenv"), FolderKind::Animation);
-    EXPECT_EQ(FolderKindForExtension(".aint"), FolderKind::Animation);
-    EXPECT_EQ(FolderKindForExtension(".atkd"), FolderKind::Animation);
+    EXPECT_EQ(FolderKindForExtension(".astd"), FolderKind::Materials);
+    EXPECT_EQ(FolderKindForExtension(".arig"), FolderKind::Animation);
+    EXPECT_EQ(FolderKindForExtension(".acast"), FolderKind::Animation);
+    EXPECT_EQ(FolderKindForExtension(".aorm"), FolderKind::Textures);
+    for (const auto* legacy : {".ascn", ".amdl", ".atex", ".amat", ".aanm", ".askl", ".aanl", ".amnt",
+                               ".avfx", ".aaud", ".afnt", ".abp", ".awbp", ".apdb", ".aprtr", ".atrv", ".aenv", ".aint", ".atkd"}) {
+        EXPECT_EQ(FolderKindForExtension(legacy), FolderKind::Plain) << legacy;
+    }
 }
 
 TEST(FolderKindTest, AFolderHoldingMostlyOneKindTakesThatKind) {
-    const std::vector<std::string> blueprints{".aebp", ".aebp", ".aebp", ".aemat"};
+    const std::vector<std::string> blueprints{".acpp", ".acpp", ".acpp", ".astd"};
     EXPECT_EQ(FolderKindForContents(blueprints), FolderKind::Blueprints) << "3 of 4";
-    const std::vector<std::string> mixed{".aebp", ".png", ".wav", ".cpp"};
+    const std::vector<std::string> mixed{".acpp", ".png", ".wav", ".cpp"};
     EXPECT_EQ(FolderKindForContents(mixed), FolderKind::Plain) << "no kind has most of it";
     const std::vector<std::string> none{".txt", ".md"};
     EXPECT_EQ(FolderKindForContents(none), FolderKind::Plain);

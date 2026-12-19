@@ -14,6 +14,7 @@
 #include "animation_external_node.h"
 #include "editor.h"
 #include "engine_core.h"
+#include "prism/Application.h"
 
 namespace AE::Editor {
 namespace {
@@ -48,6 +49,9 @@ TEST(EditorTest, AnimationAddNodePaletteRefreshesWhenPluginTypesChange) {
     engine.Init();
     ASSERT_TRUE(engine.Load());
     {
+        // The graph measures text during construction, even without an editor window.
+        prism::Application app;
+        ASSERT_TRUE(app.initHosted({1, 1, (::AE::Tests::RepositoryRoot() / "Engine/Runtime/Prism/assets").string()}));
         Editor editor(engine.GetServices(), scratch / "scene.asset");
         EditorAnimGraphPanel panel(editor);
         const auto root = panel.Build();

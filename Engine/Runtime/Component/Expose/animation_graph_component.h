@@ -29,8 +29,9 @@ inline constexpr std::size_t kMaximumAnimationTransitionRules = 64U;
 inline constexpr std::size_t kMaximumAnimationStateEvents = 16U;
 inline constexpr float kMaximumAnimationStateSpeed = 16.0F;
 inline constexpr std::size_t kMaximumAnimationNameBytes = 128U;
-/// External nodes: the most parameters one may carry, and the longest text value.
-inline constexpr std::size_t kMaximumAnimationExternalParameters = 64U;
+/// Saved external node parameters include values retained while hidden by another authoring mode.
+inline constexpr std::size_t kMaximumAnimationExternalParameters = 128U;
+/// The maximum length of a saved external text parameter.
 inline constexpr std::size_t kMaximumAnimationExternalTextBytes = 512U;
 inline constexpr std::size_t kMaximumAnimationTransitionConditions = 16U;
 /// LayeredBlend: most bone branches one node can name.

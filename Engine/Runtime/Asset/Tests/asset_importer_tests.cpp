@@ -130,9 +130,10 @@ TEST_F(AssetImporterTest, ClassifySource_ReportsAuthorityAndRawParserBoundary) {
 }
 
 TEST_F(AssetImporterTest, CanonicalExtensionsAreOnlyTheCurrentAssetFormats) {
-    constexpr std::array<std::pair<std::string_view, std::string_view>, 7> kFormats{{
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 11> kFormats{{
         {"asset", "asset"}, {"arig", "arig"}, {"acast", "acast"}, {"astd", "astd"},
         {"aorm", "asset"}, {"ashd", "ashd"}, {"acpp", "acpp"},
+        {"aentity", "aentity"}, {"aeprefab", "aentity"}, {"aent", "aentity"}, {"apfb", "aentity"},
     }};
     for (const auto& [extension, canonical] : kFormats) {
         const auto actual = CanonicalAssetExtensionForExtension(extension);
@@ -140,8 +141,8 @@ TEST_F(AssetImporterTest, CanonicalExtensionsAreOnlyTheCurrentAssetFormats) {
         EXPECT_EQ(*actual, canonical);
         EXPECT_EQ(CanonicalAssetExtensionForExtension("." + std::string{extension}), canonical);
     }
-    constexpr std::array<std::string_view, 25> kRetired{{
-        "aescene", "aentity", "aeprefab", "aemodel", "aetex", "aemat", "aeshader",
+    constexpr std::array<std::string_view, 23> kRetired{{
+        "aescene", "aemodel", "aetex", "aemat", "aeshader",
         "aeanim", "aeskel", "aeanimlib", "aebp", "aewbp", "aefx", "aeaudio",
         "aefont", "aetable", "aemontage", "aeposedb", "aeposerouter", "aetraversal",
         "aeenvironment", "aeinteraction", "aetakedown", "aesc", "aemontagelib",

@@ -115,6 +115,11 @@ std::string NormalizeAssetPathExtension(const std::filesystem::path& path) {
     return NormalizeAssetExtension(path.extension().string());
 }
 
+bool HasCanonicalAssetExtension(const std::filesystem::path& path, const AssetKind kind) {
+    const auto extension = CanonicalAssetExtensionForKind(kind);
+    return extension && NormalizeAssetPathExtension(path) == *extension;
+}
+
 std::optional<AssetKind> ExpectedAssetKindForExtension(const std::string_view extension) {
     const std::string normalized = NormalizeAssetExtension(extension);
     if (const EnvelopeExtensionEntry* const entry = FindEnvelopeExtensionEntry(normalized); entry != nullptr) {

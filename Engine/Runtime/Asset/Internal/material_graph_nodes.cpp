@@ -15,6 +15,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <unordered_set>
 #include <utility>
@@ -23,6 +24,7 @@
 namespace AE::Asset {
 namespace {
 
+constexpr std::string_view kMaterialGraphSignature = "AEMATGRAPH 2";
 using T = MaterialPinType;
 
 [[nodiscard]] MaterialGraphPinInfo In(const char* name, const T type, const float defaultValue = 0.0F, const bool uv = false) {
@@ -295,7 +297,7 @@ bool SaveMaterialGraphAsset(const MaterialGraphAsset& graph, const std::filesyst
     }
     std::ostringstream out;
     out.imbue(std::locale::classic());
-    out << "AEMATGRAPH 2\n";
+    out << kMaterialGraphSignature << '\n';
     out << "NAME " << Escape(graph.name) << "\n";
     const MaterialGraphSettings& s = graph.settings;
     out << "SET glslVersion " << s.glslVersion << "\n";
@@ -347,6 +349,16 @@ bool SaveMaterialGraphAsset(const MaterialGraphAsset& graph, const std::filesyst
     return true;
 }
 
+bool HasMaterialGraphFileSignature(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    char prefix[kMaterialGraphSignature.size()]{};
+    if (!in.read(prefix, sizeof(prefix)) || std::string_view(prefix, sizeof(prefix)) != kMaterialGraphSignature) {
+        return false;
+    }
+    const int end = in.get();
+    return end == '\n' || (end == '\r' && in.get() == '\n');
+}
+
 bool LoadMaterialGraphAsset(const std::filesystem::path& path, MaterialGraphAsset& outGraph) {
     std::ifstream in(path, std::ios::binary);
     if (!in) {
@@ -359,7 +371,7 @@ bool LoadMaterialGraphAsset(const std::filesystem::path& path, MaterialGraphAsse
         return line;
     };
     std::string line;
-    if (!std::getline(in, line) || trimmed(line) != "AEMATGRAPH 2") {
+    if (!std::getline(in, line) || trimmed(line) != kMaterialGraphSignature) {
         AE_ERROR("MaterialGraphAsset: \"{}\" is not a material graph this version reads", path.string());
         return false;
     }

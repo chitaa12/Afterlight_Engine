@@ -2,6 +2,7 @@
 
 
 #include "jpeg_importer.h"
+#include "asset_type_registry.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -30,8 +31,8 @@ constexpr std::string_view kJpegTemporarySuffix = ".ae_jpeg_tmp";
                                        const std::filesystem::path& destinationPath,
                                        const AssetImportSettings& settings) {
     try {
-        if (destinationPath.extension() != ".aetex" && destinationPath.extension() != ".atex") {
-            AE_ERROR("JpegImporter: destination \"{}\" must use the .aetex extension",
+        if (!HasCanonicalAssetExtension(destinationPath, AssetKind::Texture)) {
+            AE_ERROR("JpegImporter: destination \"{}\" must use the .asset extension",
                       destinationPath.string());
             return false;
         }

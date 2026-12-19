@@ -133,6 +133,8 @@
 #include "engine_project_settings.h"
 #include "config_manager.h"
 #include "particle_system_asset.h"
+#include "vfx_instance.h"
+#include "vfx_program.h"
 #include "vfx_templates.h"
 
 namespace AE::Core::Tests {
@@ -1247,8 +1249,10 @@ TEST(EngineCoreTest, TypedAEEnvelopeImporters_ComposedAndReachableAfterInit) {
     const std::filesystem::path root = ::AE::Tests::ScratchRoot();
     config.assetDatabaseFilePath = root / "ae_engine_core_typed_envelope_tests.aeassetdb";
 
-    constexpr std::array<std::string_view, 4> kTypedEnvelopeExtensions = {
-        ".aemodel", ".aetex", ".aeshader", ".aemat"};
+    constexpr std::array<std::pair<std::string_view, Asset::AssetKind>, 4> kTypedEnvelopes{{
+        {".asset", Asset::AssetKind::Mesh}, {".asset", Asset::AssetKind::Texture},
+        {".ashd", Asset::AssetKind::Shader}, {".astd", Asset::AssetKind::Material},
+    }};
     struct Cleanup final {
         std::filesystem::path database;
         std::array<std::filesystem::path, 4> sources;
@@ -1264,13 +1268,12 @@ TEST(EngineCoreTest, TypedAEEnvelopeImporters_ComposedAndReachableAfterInit) {
         }
     } cleanup{config.assetDatabaseFilePath, {}, {}};
 
-    for (std::size_t index = 0; index < kTypedEnvelopeExtensions.size(); ++index) {
-        const std::string suffix(kTypedEnvelopeExtensions[index]);
+    for (std::size_t index = 0; index < kTypedEnvelopes.size(); ++index) {
+        const auto& [extension, kind] = kTypedEnvelopes[index];
+        const std::string suffix(extension);
         cleanup.sources[index] = root / ("ae_engine_core_typed_source_" + std::to_string(index) + suffix);
         cleanup.destinations[index] = root / ("ae_engine_core_typed_dest_" + std::to_string(index) + suffix);
-        std::ofstream source(cleanup.sources[index], std::ios::binary | std::ios::trunc);
-        ASSERT_TRUE(source.is_open());
-        source << "typed envelope composition proof";
+        ASSERT_TRUE(Asset::WriteAeFile(cleanup.sources[index], kind, {}));
     }
 
     EngineCore engine(config);
@@ -1279,10 +1282,10 @@ TEST(EngineCoreTest, TypedAEEnvelopeImporters_ComposedAndReachableAfterInit) {
 
     Asset::IAssetDatabase& assetDatabase = engine.GetServices().GetAssetDatabase();
     Asset::IAssetImporter& importer = engine.GetServices().GetAssetImporter();
-    for (std::size_t index = 0; index < kTypedEnvelopeExtensions.size(); ++index) {
+    for (std::size_t index = 0; index < kTypedEnvelopes.size(); ++index) {
         const Asset::AssetGuid guid =
             importer.Import(cleanup.sources[index], cleanup.destinations[index], assetDatabase);
-        ASSERT_NE(guid, Asset::kInvalidAssetGuid) << kTypedEnvelopeExtensions[index];
+        ASSERT_NE(guid, Asset::kInvalidAssetGuid) << kTypedEnvelopes[index].first;
         EXPECT_EQ(assetDatabase.Resolve(guid), cleanup.destinations[index]);
     }
 
@@ -1354,8 +1357,8 @@ TEST(EngineCoreTest, AnimationAssetLoader_RegisteredAndReachableThroughBuiltInPi
     EngineConfig config = MakeTestConfig();
     const std::filesystem::path root = ::AE::Tests::ScratchRoot();
     config.assetDatabaseFilePath = root / "ae_engine_core_animation_asset_tests.aeassetdb";
-    const std::filesystem::path sourcePath = root / "ae_engine_core_animation_asset_tests_source.aeanim";
-    const std::filesystem::path destinationPath = root / "ae_engine_core_animation_asset_tests_dest.aeanim";
+    const std::filesystem::path sourcePath = root / "ae_engine_core_animation_asset_tests_source.acast";
+    const std::filesystem::path destinationPath = root / "ae_engine_core_animation_asset_tests_dest.acast";
     std::filesystem::remove(config.assetDatabaseFilePath);
     std::filesystem::remove(sourcePath);
     std::filesystem::remove(destinationPath);
@@ -1412,7 +1415,7 @@ TEST(EngineCoreTest, DataTablePipeline_RegisteredAndReachableThroughServicesAfte
     const std::filesystem::path root = ::AE::Tests::ScratchRoot();
     config.assetDatabaseFilePath = root / "ae_engine_core_data_table_tests.aeassetdb";
     const std::filesystem::path sourcePath = root / "ae_engine_core_data_table_tests.csv";
-    const std::filesystem::path destinationPath = root / "ae_engine_core_data_table_tests.aetable";
+    const std::filesystem::path destinationPath = root / "ae_engine_core_data_table_tests.asset";
     std::filesystem::remove(config.assetDatabaseFilePath);
     std::filesystem::remove(sourcePath);
     std::filesystem::remove(destinationPath);
@@ -2036,14 +2039,26 @@ TEST(EngineCoreTest, ExtendedInputServices_ReachableAndUpdatedThroughEngineCore)
     engine.Shutdown();
 }
 
+constexpr char kEngineCoreTestAudioClip[] = "test-tone.asset";
+
+bool ConfigureEngineCoreTestAudio(EngineConfig& config) {
+    config.skipAudio = true; // The test is about engine behavior, not host device availability.
+    config.projectContentRoot = ::AE::Tests::MakeTestCaseDirectory("audio-content");
+    return Asset::SaveAudioAsset(Asset::AudioAsset{1U, 48000U, {0.25F, -0.25F}},
+                                 config.projectContentRoot / kEngineCoreTestAudioClip);
+}
+
 TEST(EngineCoreTest, AudioSystem_ReachableAndFunctionalAfterInit) {
-    EngineCore engine(MakeTestConfig());
+    EngineConfig config = MakeTestConfig();
+    ASSERT_TRUE(ConfigureEngineCoreTestAudio(config));
+    EngineCore engine(config);
     engine.Init();
     ASSERT_TRUE(engine.Load());
 
     Audio::IAudioSystem& audioSystem = engine.GetServices().GetAudioSystem();
 
     Audio::AudioSourceDesc desc;
+    desc.audioAssetPath = kEngineCoreTestAudioClip;
     desc.spatial = false;
     const Audio::VoiceHandle source = audioSystem.CreateSource(desc);
     ASSERT_NE(source, Audio::kInvalidVoiceHandle);
@@ -2057,12 +2072,16 @@ TEST(EngineCoreTest, AudioSystem_ReachableAndFunctionalAfterInit) {
 }
 
 TEST(EngineCoreTest, AudioStreamAndPcmEffects_ReachableThroughEngineServices) {
-    EngineCore engine(MakeTestConfig());
+    EngineConfig config = MakeTestConfig();
+    ASSERT_TRUE(ConfigureEngineCoreTestAudio(config));
+    EngineCore engine(config);
     engine.Init();
     ASSERT_TRUE(engine.Load());
 
     Audio::IAudioSystem& audioSystem = engine.GetServices().GetAudioSystem();
-    const Audio::VoiceHandle source = audioSystem.CreateSource(Audio::AudioSourceDesc{});
+    Audio::AudioSourceDesc desc;
+    desc.audioAssetPath = kEngineCoreTestAudioClip;
+    const Audio::VoiceHandle source = audioSystem.CreateSource(desc);
     ASSERT_NE(source, Audio::kInvalidVoiceHandle);
 
     ASSERT_TRUE(audioSystem.ResetSourceStream(source, 8U, false));
@@ -3720,6 +3739,7 @@ TEST(EngineCoreTest, CheckpointManager_AutoSavesAfterConfiguredInterval_TickFram
 
 TEST(EngineCoreTest, EditorSceneAudioStartsOnPlayStopsAndRestartsOnReplay) {
     EngineConfig config = MakeTestConfig();
+    ASSERT_TRUE(ConfigureEngineCoreTestAudio(config));
     config.sceneAudioRequiresPlaySession = true;
     EngineCore engine(config);
     engine.Init();
@@ -3729,6 +3749,8 @@ TEST(EngineCoreTest, EditorSceneAudioStartsOnPlayStopsAndRestartsOnReplay) {
     const Scene::Entity emitter = entities.CreateEntity();
     services.GetSceneGraph().AttachTransform(entities, emitter, Scene::TransformComponent{});
     Scene::AudioSourceComponent source{};
+    source.audioAssetPath = kEngineCoreTestAudioClip;
+    source.looping = true;
     source.playOnAwake = true;
     entities.AddComponent<Scene::AudioSourceComponent>(emitter, source);
     const auto playing = [&] {
@@ -6619,6 +6641,81 @@ TEST(EngineCoreTest, VfxRuntime_EffectsAScriptStartsFollowTheirObjectAndEndWithT
     engine.Shutdown();
 }
 
+static Asset::ParticleSystemAsset MakeAlphaSmokeCaptureFixture() {
+    Asset::ParticleSystemAsset layeredSmoke =
+        VFX::CreateParticleTemplate(VFX::ParticleTemplateKind::Smoke);
+    if (layeredSmoke.emitters.empty()) return layeredSmoke;
+    Asset::ParticleEmitterAsset& smokeEm = layeredSmoke.emitters[0];
+    smokeEm.maxParticles = 400U;
+    std::uint32_t nextModuleId = 1U;
+    for (const auto* stage : {&smokeEm.emitterUpdate, &smokeEm.particleSpawn,
+                              &smokeEm.particleUpdate, &smokeEm.render, &smokeEm.detached}) {
+        for (const auto& mod : *stage) {
+            nextModuleId = std::max(nextModuleId, mod.id + 1U);
+        }
+    }
+    smokeEm.emitterUpdate.clear();
+    {
+        Asset::ParticleModule burst;
+        burst.id = nextModuleId++;
+        burst.type = Asset::ParticleModuleType::SpawnBurst;
+        burst.floats["Time"] = MakeConstFloatInput(0.0F);
+        burst.ints["Count"] = 45;
+        burst.ints["Cycles"] = 1;
+        smokeEm.emitterUpdate.push_back(burst);
+
+        Asset::ParticleModule rate;
+        rate.id = nextModuleId;
+        rate.type = Asset::ParticleModuleType::SpawnRate;
+        rate.floats["Rate"] = MakeConstFloatInput(60.0F);
+        smokeEm.emitterUpdate.push_back(rate);
+    }
+    for (Asset::ParticleModule& mod : smokeEm.particleSpawn) {
+        if (mod.type == Asset::ParticleModuleType::InitialSize) {
+            mod.vectors["Size"] =
+                MakeRandomVectorInput(Math::Vector3{0.65F, 0.65F, 0.65F},
+                                         Math::Vector3{1.10F, 1.10F, 1.10F});
+        }
+        if (mod.type == Asset::ParticleModuleType::InitialColor) {
+            mod.colors["Color"] =
+                MakeConstColorInput(Math::Color{0.75F, 0.82F, 0.92F}, 0.75F);
+        }
+    }
+    for (Asset::ParticleModule& mod : smokeEm.particleUpdate) {
+        if (mod.type == Asset::ParticleModuleType::ColorOverLife) {
+            Asset::ParticleGradient grad;
+            grad.stops = {
+                Asset::ParticleGradientStop{0.0F, Math::Color{0.95F, 0.55F, 0.20F}, 0.80F},
+                Asset::ParticleGradientStop{0.5F, Math::Color{0.55F, 0.68F, 0.88F}, 0.65F},
+                Asset::ParticleGradientStop{1.0F, Math::Color{0.25F, 0.32F, 0.45F}, 0.0F},
+            };
+            mod.colors["Color"] = MakeGradientColorInput(grad);
+        }
+    }
+    for (Asset::ParticleModule& mod : smokeEm.render) {
+        if (mod.type == Asset::ParticleModuleType::SpriteRenderer) {
+            mod.ints["Blend"] = 1; // AlphaBlend
+            mod.floats["Emissive"] = MakeConstFloatInput(1.2F);
+        }
+    }
+
+    return layeredSmoke;
+}
+
+TEST(EngineCoreTest, AlphaSmokeCaptureFixtureCompilesAndSpawns) {
+    const auto system = MakeAlphaSmokeCaptureFixture();
+    VFX::ParticleProgram program;
+    std::vector<VFX::ParticleCompileMessage> messages;
+    const bool valid = VFX::CompileParticleEmitter(system, 0U, program, messages);
+    ASSERT_TRUE(valid) << (messages.empty() ? "No diagnostic" : messages.front().text);
+    VFX::VfxInstance instance;
+    ASSERT_TRUE(instance.Initialize(system));
+    for (int i = 0; i < 21; ++i) {
+        instance.Tick(1.0F/60.0F, VFX::VfxOwner{});
+    }
+    EXPECT_GT(instance.GetLiveCount(), 0U);
+}
+
 TEST(EngineCoreTest, WindowedMode_VfxSpritesRenderAdditiveAlphaSoftAndTemplateLevelWithScreenshots) {
     const std::filesystem::path scratchDir = AE::Tests::MakeTestCaseDirectory("engine_vfx_windowed_v3a");
     constexpr std::uint32_t kWinW = 320U;
@@ -6765,56 +6862,12 @@ TEST(EngineCoreTest, WindowedMode_VfxSpritesRenderAdditiveAlphaSoftAndTemplateLe
     //    Rising alpha-blended colored smoke puffs sorted back-to-front by camera depth.
     // -------------------------------------------------------------------------
     {
-        Asset::ParticleSystemAsset layeredSmoke =
-            VFX::CreateParticleTemplate(VFX::ParticleTemplateKind::Smoke);
-        ASSERT_FALSE(layeredSmoke.emitters.empty());
-        Asset::ParticleEmitterAsset& smokeEm = layeredSmoke.emitters[0];
-        smokeEm.maxParticles = 400U;
-        smokeEm.emitterUpdate.clear();
-        {
-            Asset::ParticleModule burst;
-            burst.id = 1U;
-            burst.type = Asset::ParticleModuleType::SpawnBurst;
-            burst.floats["Time"] = MakeConstFloatInput(0.0F);
-            burst.ints["Count"] = 45;
-            burst.ints["Cycles"] = 1;
-            smokeEm.emitterUpdate.push_back(burst);
-
-            Asset::ParticleModule rate;
-            rate.id = 2U;
-            rate.type = Asset::ParticleModuleType::SpawnRate;
-            rate.floats["Rate"] = MakeConstFloatInput(60.0F);
-            smokeEm.emitterUpdate.push_back(rate);
-        }
-        for (Asset::ParticleModule& mod : smokeEm.particleSpawn) {
-            if (mod.type == Asset::ParticleModuleType::InitialSize) {
-                mod.vectors["Size"] =
-                    MakeRandomVectorInput(Math::Vector3{0.65F, 0.65F, 0.65F},
-                                             Math::Vector3{1.10F, 1.10F, 1.10F});
-            }
-            if (mod.type == Asset::ParticleModuleType::InitialColor) {
-                mod.colors["Color"] =
-                    MakeConstColorInput(Math::Color{0.75F, 0.82F, 0.92F}, 0.75F);
-            }
-        }
-        for (Asset::ParticleModule& mod : smokeEm.particleUpdate) {
-            if (mod.type == Asset::ParticleModuleType::ColorOverLife) {
-                Asset::ParticleGradient grad;
-                grad.stops = {
-                    Asset::ParticleGradientStop{0.0F, Math::Color{0.95F, 0.55F, 0.20F}, 0.80F},
-                    Asset::ParticleGradientStop{0.5F, Math::Color{0.55F, 0.68F, 0.88F}, 0.65F},
-                    Asset::ParticleGradientStop{1.0F, Math::Color{0.25F, 0.32F, 0.45F}, 0.0F},
-                };
-                mod.colors["Color"] = MakeGradientColorInput(grad);
-            }
-        }
-        for (Asset::ParticleModule& mod : smokeEm.render) {
-            if (mod.type == Asset::ParticleModuleType::SpriteRenderer) {
-                mod.ints["Blend"] = 1; // AlphaBlend
-                mod.floats["Emissive"] = MakeConstFloatInput(1.2F);
-            }
-        }
-
+        const auto layeredSmoke = MakeAlphaSmokeCaptureFixture();
+        // Catch invalid authoring before a renderer assertion can hide the compile error.
+        VFX::ParticleProgram smokeProgram;
+        std::vector<VFX::ParticleCompileMessage> smokeMessages;
+        const bool smokeValid = VFX::CompileParticleEmitter(layeredSmoke, 0U, smokeProgram, smokeMessages);
+        ASSERT_TRUE(smokeValid) << (smokeMessages.empty() ? "No diagnostic" : smokeMessages.front().text);
         const std::filesystem::path smokePath = scratchDir / "AlphaSmoke.aefx";
         ASSERT_TRUE(Asset::SaveParticleSystemAsset(layeredSmoke, smokePath));
 
@@ -6831,6 +6884,7 @@ TEST(EngineCoreTest, WindowedMode_VfxSpritesRenderAdditiveAlphaSoftAndTemplateLe
 
         engine.TickFrame();
         engine.GetVfxWorld().Tick(0.35F);
+        ASSERT_GT(engine.GetVfxWorld().GetStats().totalLiveParticles, 0U);
 
         std::vector<std::uint8_t> rgba(static_cast<std::size_t>(kWinW) * kWinH * 4U, 0U);
         engine.SetPostRenderCallback([&] {
@@ -7140,9 +7194,9 @@ TEST(EngineCoreTest, Plugins_TheProjectsPluginsAreFoundLoadedAndTheSwitchedOffOn
     // The valid fixture declares "ae.test-plugin"; the second folder uses the same library under that id
     // but is switched off, so it is never opened.
     std::filesystem::copy_file(std::filesystem::path{AE_TEST_PLUGIN_VALID_PATH}, loaded / "plugin.bin");
-    std::ofstream(loaded / "plugin.json") << manifest("ae.test-plugin");
+    std::ofstream(loaded / "on.plugin") << manifest("ae.test-plugin");
     std::filesystem::copy_file(std::filesystem::path{AE_TEST_PLUGIN_BAD_PROTOCOL_PATH}, off / "plugin.bin");
-    std::ofstream(off / "plugin.json") << manifest("ae.switched-off");
+    std::ofstream(off / "off.plugin") << manifest("ae.switched-off");
     std::ofstream(project / "Plugins" / "plugins.json") << R"({"disabled":["ae.switched-off"]})";
 
     EngineConfig config = MakeTestConfig();
@@ -7170,7 +7224,7 @@ TEST(EngineCoreTest, Plugins_OptInEnabledByDefaultFalsePersistsAcrossRestart) {
     std::filesystem::create_directories(optInDir);
     const std::string platform(Plugins::PluginManager::CurrentPlatform());
     std::filesystem::copy_file(std::filesystem::path{AE_TEST_PLUGIN_VALID_PATH}, optInDir / "plugin.bin");
-    std::ofstream(optInDir / "plugin.json")
+    std::ofstream(optInDir / "optin.plugin")
         << R"({"id":"ae.test-plugin","version":"1.0.0","enabledByDefault":false,"libraries":{")"
         << platform << R"(":"plugin.bin"}})";
     std::ofstream(project / "Plugins" / "plugins.json")

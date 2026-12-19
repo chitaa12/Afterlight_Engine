@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Westward Studio. All Rights Reserved.
 
 #include "data_table_importer.h"
+#include "asset_type_registry.h"
 
 #include <filesystem>
 #include <fstream>
@@ -43,8 +44,8 @@ enum class DataTableSourceFormat : std::uint8_t {
                                              const DataTableSourceFormat format) {
     const auto* const settings = dynamic_cast<const DataTableImportSettings*>(&baseSettings);
     if (settings == nullptr || settings->tableName.empty() || settings->columns.empty() ||
-        destinationPath.extension() != ".aetable" && destinationPath.extension() != ".atbl") {
-        AE_ERROR("DataTableImporter: missing schema settings or invalid .aetable destination");
+        !HasCanonicalAssetExtension(destinationPath, AssetKind::DataTable)) {
+        AE_ERROR("DataTableImporter: missing schema settings or invalid .asset destination");
         return false;
     }
 

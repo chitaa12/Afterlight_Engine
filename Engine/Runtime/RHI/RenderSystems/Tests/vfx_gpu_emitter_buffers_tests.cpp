@@ -315,16 +315,22 @@ TEST_F(VfxGpuEmitterBuffersTest, RefusesGrowthAfterSeedingWithoutLosingGpuOwnedP
 
 TEST_F(VfxGpuEmitterBuffersTest, CpuToGpuMigrationUploadsSnapshotBeforeCommittingOwnership) {
     VFX::VfxWorld world;
-    const Asset::ParticleSystemAsset sparks =
-        VFX::CreateParticleTemplate(VFX::ParticleTemplateKind::Sparks);
-    const VFX::VfxHandle handle = world.SpawnFromAsset("gpu-migration-test", sparks);
+    Asset::ParticleSystemAsset asset = VFX::CreateParticleTemplate(VFX::ParticleTemplateKind::Empty);
+    asset.emitters.front().particleSpawn.clear();
+    const VFX::VfxHandle handle = world.SpawnFromAsset("gpu-migration-test", asset);
     ASSERT_TRUE(handle.IsValid());
-    world.Tick(1.0F / 30.0F);
+    world.Tick(0.25F);
 
     VFX::VfxInstance* const instance = world.TryGetInstance(handle);
     ASSERT_NE(instance, nullptr);
     ASSERT_GT(instance->GetEmitterCount(), 0U);
-    ASSERT_GT(instance->GetEmitterState(0U).liveCount, 0U);
+    const auto& state = instance->GetEmitterState(0U);
+    ASSERT_GT(state.liveCount, 0U);
+    ASSERT_TRUE(state.velX.empty());
+    ASSERT_TRUE(state.colR.empty());
+    ASSERT_TRUE(state.sizeX.empty());
+    ASSERT_TRUE(state.rotation.empty());
+    ASSERT_TRUE(state.spin.empty());
     ASSERT_TRUE(instance->GetSimulationOwnership().TryGet(0U)->CanSimulateCpu());
 
     VfxGpuEmitterBuffers buffers(device);
@@ -342,10 +348,45 @@ TEST_F(VfxGpuEmitterBuffersTest, CpuToGpuMigrationUploadsSnapshotBeforeCommittin
     ASSERT_TRUE(device.ReadbackBuffer(
         buffers.GetCurrentCounterBuffer(),
         std::span<std::byte>{reinterpret_cast<std::byte*>(&counters), sizeof(counters)}));
-    EXPECT_EQ(counters.liveCount, instance->GetEmitterState(0U).liveCount);
-    EXPECT_EQ(counters.nextParticleId, instance->GetEmitterState(0U).nextId);
+    EXPECT_EQ(counters.liveCount, state.liveCount);
+    EXPECT_EQ(counters.nextParticleId, state.nextId);
+
+    std::vector<VfxGpuParticleState> uploaded(state.liveCount);
+    ASSERT_TRUE(device.ReadbackBuffer(
+        buffers.GetCurrentParticleBuffer(),
+        std::as_writable_bytes(std::span{uploaded})));
+    for (std::size_t i = 0U; i < uploaded.size(); ++i) {
+        VfxGpuParticleState expected;
+        expected.positionX = state.posX[i];
+        expected.positionY = state.posY[i];
+        expected.positionZ = state.posZ[i];
+        expected.ageSeconds = state.age[i];
+        expected.lifetimeSeconds = state.lifetime[i];
+        expected.id = state.id[i];
+        expected.seed = state.seed[i];
+        EXPECT_EQ(uploaded[i], expected);
+    }
 }
 
+TEST_F(VfxGpuEmitterBuffersTest, CpuToGpuMigrationRejectsUnsupportedSpawnWithoutTakingOwnership) {
+    VFX::VfxWorld world;
+    const auto sparks = VFX::CreateParticleTemplate(VFX::ParticleTemplateKind::Sparks);
+    const auto handle = world.SpawnFromAsset("gpu-unsupported-migration-test", sparks);
+    ASSERT_TRUE(handle.IsValid());
+    world.Tick(1.0F / 30.0F);
+
+    VFX::VfxInstance* const instance = world.TryGetInstance(handle);
+    ASSERT_NE(instance, nullptr);
+    ASSERT_GT(instance->GetEmitterState(0U).liveCount, 0U);
+    const std::size_t liveResources = device.GetLiveResourceCount();
+    VfxGpuEmitterBuffers buffers(device);
+    std::string error;
+    EXPECT_FALSE(ParticleRenderBridge::MigrateEmitterToGpu(*instance, 0U, 17U, buffers, &error));
+    EXPECT_NE(error.find("particle-spawn"), std::string::npos);
+    EXPECT_TRUE(instance->GetSimulationOwnership().TryGet(0U)->CanSimulateCpu());
+    EXPECT_FALSE(buffers.HasSeedState());
+    EXPECT_EQ(device.GetLiveResourceCount(), liveResources);
+}
 
 TEST_F(VfxGpuEmitterBuffersTest, ResourceStoreRefusesOwnershipWithoutAComputeBackend) {
     VFX::VfxWorld world;

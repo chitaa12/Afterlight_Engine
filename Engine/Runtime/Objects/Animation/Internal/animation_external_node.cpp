@@ -92,8 +92,10 @@ std::vector<AnimationExternalField> ParseAnimationExternalFields(const std::stri
     constexpr std::size_t kFixedColumns = 9U;
     constexpr std::size_t kMaximumChoices = 256U;
     std::vector<AnimationExternalField> fields;
+    std::size_t visible = 0U;
+    std::size_t hidden = 0U;
     for (const std::string_view line : Split(text, '\n')) {
-        if (fields.size() >= kMaximumAnimationExternalParameters) {
+        if (visible == kMaximumAnimationExternalVisibleFields && hidden == kMaximumAnimationExternalHiddenFields) {
             break;
         }
         const std::vector<std::string_view> column = Split(line, '\t');
@@ -116,10 +118,15 @@ std::vector<AnimationExternalField> ParseAnimationExternalFields(const std::stri
         } else {
             continue;
         }
-        field.name = std::string{column[1]};
-        if (std::ranges::any_of(fields, [&field](const AnimationExternalField& other) { return other.name == field.name; })) {
+        const bool isHidden = field.kind == AnimationExternalField::Kind::Hidden;
+        auto& count = isHidden ? hidden : visible;
+        const std::size_t limit = isHidden ? kMaximumAnimationExternalHiddenFields : kMaximumAnimationExternalVisibleFields;
+        if (count == limit || std::ranges::any_of(fields, [&column](const AnimationExternalField& other) {
+                return other.name == column[1];
+            })) {
             continue;
         }
+        field.name = std::string{column[1]};
         field.label = std::string{column[2]};
         field.tooltip = std::string{column[3]};
         field.minimum = Decimal(column[4], field.minimum);
@@ -139,6 +146,7 @@ std::vector<AnimationExternalField> ParseAnimationExternalFields(const std::stri
             }
         }
         fields.push_back(std::move(field));
+        ++count;
     }
     return fields;
 }

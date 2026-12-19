@@ -3,6 +3,7 @@
 #include "vfx_gpu_emitter_simulation.h"
 #include "particle_render_bridge.h"
 #include "vfx_templates.h"
+#include "vfx_values.h"
 
 #include <algorithm>
 #include <bit>
@@ -10,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <numbers>
 #include <limits>
 #include <span>
 #include <string>
@@ -68,15 +70,6 @@ namespace {
     return particles;
 }
 
-[[nodiscard]] std::uint32_t HashGpuParticleSeed(std::uint32_t value) noexcept {
-    value ^= value >> 16U;
-    value *= 0x7feb352dU;
-    value ^= value >> 15U;
-    value *= 0x846ca68bU;
-    value ^= value >> 16U;
-    return value;
-}
-
 [[nodiscard]] std::vector<VfxGpuParticleState> SimulateCpuReference(
     const std::vector<VfxGpuParticleState>& source,
     const VfxGpuSimulationParams& params) {
@@ -125,7 +118,7 @@ namespace {
         particle.rotationRadians = params.spawnRotationRadians;
         particle.spinRadiansPerSecond = params.spawnSpinRadiansPerSecond;
         particle.id = nextParticleId++;
-        particle.seed = HashGpuParticleSeed(particle.id ^ params.randomSeed);
+        particle.seed = VFX::HashVfxSeed(params.randomSeed,particle.id);
         particle.flags = kVfxGpuParticleAlive;
         result.push_back(particle);
     }
@@ -332,8 +325,8 @@ TEST_F(VfxGpuEmitterSimulationGlTest, ResourceStoreOwnsTheBuffersUsedForComputeA
     ASSERT_TRUE(emitterSimulation->IsReady());
     EXPECT_EQ(&emitterSimulation->GetBuffers(), buffers);
     EXPECT_TRUE(buffers->HasSeedState());
-    EXPECT_EQ(buffers->GetCapacity(),
-              world.TryGetInstance(handle)->GetProgram(0U).maxParticles);
+    const auto logicalCapacity = world.TryGetInstance(handle)->GetProgram(0U).maxParticles;
+    EXPECT_EQ(buffers->GetCapacity(),std::bit_ceil(static_cast<std::size_t>(logicalCapacity)));
     EXPECT_TRUE(world.TryGetInstance(handle)->GetSimulationOwnership()
                     .TryGet(0U)->CanSimulateGpu());
 
@@ -342,7 +335,7 @@ TEST_F(VfxGpuEmitterSimulationGlTest, ResourceStoreOwnsTheBuffersUsedForComputeA
     params.accelerationY = 0.0F;
     params.accelerationZ = 0.0F;
     params.dragCoefficient = 0.0F;
-    params.maxParticles = static_cast<std::uint32_t>(buffers->GetCapacity());
+    params.maxParticles = logicalCapacity;
     std::unique_ptr<ICommandBuffer> commands = renderDevice->CreateCommandBuffer();
     ASSERT_NE(commands, nullptr);
     ASSERT_TRUE(emitterSimulation->Step(*commands, params));
@@ -360,7 +353,9 @@ TEST_F(VfxGpuEmitterSimulationGlTest, ResourceStoreOwnsTheBuffersUsedForComputeA
 
     renderDevice->Submit(std::move(commands));
     EXPECT_EQ(emitterSimulation->GetDiagnostics().dispatchesRecorded, 1U);
-    const VfxGpuParticleCounters counters = ReadCounters();
+    VfxGpuParticleCounters counters{};
+    ASSERT_TRUE(renderDevice->ReadbackBuffer(emitterSimulation->GetCounterBuffer(),
+        std::as_writable_bytes(std::span{&counters,1U})));
     EXPECT_EQ(counters.liveCount, world.TryGetInstance(handle)->GetEmitterState(0U).liveCount);
     EXPECT_EQ(resources.RetireInvalid(world), 0U);
 
@@ -399,8 +394,8 @@ TEST_F(VfxGpuEmitterSimulationGlTest, SeedsDirectlyFromCpuEmitterSoaState) {
     cpuState.colA = {0.8F};
     cpuState.sizeX = {1.25F};
     cpuState.sizeY = {0.75F};
-    cpuState.rotation = {0.3F};
-    cpuState.spin = {0.2F};
+    cpuState.rotation = {30.F}; // CPU state stores degrees, GPU state uses radians.
+    cpuState.spin = {45.F};
     cpuState.id = {41U};
     cpuState.seed = {73U};
 
@@ -413,7 +408,7 @@ TEST_F(VfxGpuEmitterSimulationGlTest, SeedsDirectlyFromCpuEmitterSoaState) {
             2.0F, 3.0F, 4.0F, 0.1F,
             0.5F, 0.25F, -0.5F, 2.0F,
             0.2F, 0.4F, 0.6F, 0.8F,
-            1.25F, 0.75F, 0.3F, 0.2F,
+            1.25F, 0.75F, std::numbers::pi_v<float>/6.F, std::numbers::pi_v<float>/4.F,
             41U, 73U, kVfxGpuParticleAlive, 0U}},
         params);
     RunStep(params);
@@ -480,8 +475,8 @@ TEST_F(VfxGpuEmitterSimulationGlTest, StepUpdatesCompactsAndSpawnsWithoutPerStep
 
     const VfxGpuParticleState original = initial[1];
     const float dt = params.deltaSeconds;
-    const float dragScale = 1.0F - params.dragCoefficient * dt;
-    const float expectedVelocityY = (original.velocityY + params.accelerationY * dt) * dragScale;
+    const float expectedVelocityY = original.velocityY +
+        (params.accelerationY - original.velocityY*params.dragCoefficient)*dt;
     const float expectedPositionY = original.positionY + expectedVelocityY * dt;
     EXPECT_NEAR(particles[0].velocityY, expectedVelocityY, 2.0e-5F);
     EXPECT_NEAR(particles[0].positionY, expectedPositionY, 2.0e-5F);
@@ -529,7 +524,6 @@ TEST_F(VfxGpuEmitterSimulationGlTest, SpawnOverflowIsBoundedAndDrawCountMatchesA
     const VfxGpuParticleCounters counters = ReadCounters();
     EXPECT_EQ(counters.liveCount, 4U);
     EXPECT_EQ(counters.spawnOverflowCount, 3U);
-    EXPECT_EQ(counters.nextParticleId, 8U);
 
     const DrawIndexedIndirectCommand draw = ReadDrawCommand();
     EXPECT_EQ(draw.instanceCount, 4U);
@@ -537,9 +531,21 @@ TEST_F(VfxGpuEmitterSimulationGlTest, SpawnOverflowIsBoundedAndDrawCountMatchesA
 
     const auto particles = ReadParticles(counters.liveCount);
     ASSERT_EQ(particles.size(), 4U);
+    // GPU output order is unspecified. Only accepted spawns consume IDs;
+    // the accepted IDs must be unique and contiguous regardless of scheduling.
+    const auto firstSpawnId = initial.back().id + 1U;
+    auto nextSpawnId = firstSpawnId;
+    std::uint32_t previousId = 0U;
     for (const VfxGpuParticleState& particle : particles) {
         EXPECT_NE(particle.flags & kVfxGpuParticleAlive, 0U);
+        EXPECT_GT(particle.id,previousId);
+        previousId = particle.id;
+        if (particle.id >= firstSpawnId) {
+            EXPECT_EQ(particle.id,nextSpawnId++);
+            EXPECT_EQ(particle.seed,VFX::HashVfxSeed(overflowParams.randomSeed,particle.id));
+        }
     }
+    EXPECT_EQ(counters.nextParticleId,nextSpawnId);
 }
 
 TEST_F(VfxGpuEmitterSimulationGlTest, RejectsSpawnRangeThatWouldWrapParticleIds) {
@@ -559,8 +565,9 @@ TEST_F(VfxGpuEmitterSimulationGlTest, MultipleFramesKeepTheSimulationStateOnTheG
     const auto initial = MakeGpuParticles(2U);
     ASSERT_TRUE(simulation->Seed(initial));
 
-    const VfxGpuSimulationParams firstStep = MakeGpuParams(1U);
-    const VfxGpuSimulationParams secondStep = MakeGpuParams(1U);
+    VfxGpuSimulationParams firstStep = MakeGpuParams(1U);
+    firstStep.maxParticles = static_cast<std::uint32_t>(simulation->GetCapacity());
+    const VfxGpuSimulationParams secondStep = firstStep;
     const auto afterFirstStep = SimulateCpuReference(initial, firstStep);
     const auto afterSecondStep = SimulateCpuReference(afterFirstStep, secondStep);
 

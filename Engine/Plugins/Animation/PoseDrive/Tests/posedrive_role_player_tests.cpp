@@ -215,7 +215,7 @@ TEST(TakedownRoleTest, NamesWhatCannotWork) {
         change(settings);
         return ResolveTakedownRole(settings, *library, ClipOf).problem;
     };
-    EXPECT_NE(problem([](TakedownRoleSettings& s) { s.set.clear(); }).find("no takedown set"), std::string::npos);
+    EXPECT_NE(problem([](TakedownRoleSettings& s) { s.set.clear(); }).find("no interaction set"), std::string::npos);
     EXPECT_NE(problem([](TakedownRoleSettings& s) { s.set = "other"; }).find("not in the project"), std::string::npos);
     EXPECT_NE(problem([](TakedownRoleSettings& s) { s.row = "rear"; }).find("no row"), std::string::npos);
     EXPECT_NE(problem([](TakedownRoleSettings& s) { s.side = "bystander"; }).find("side must be"), std::string::npos);

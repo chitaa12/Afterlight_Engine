@@ -416,10 +416,10 @@ protected:
     std::filesystem::path m_dir;
 };
 
-TEST_F(VfxEditorSessionTest, CreateFromTemplate_WritesAValidUvfxThatOpens) {
+TEST_F(VfxEditorSessionTest, CreateFromTemplate_WritesAValidAssetThatOpens) {
     const std::filesystem::path path = CreateSparks();
     ASSERT_FALSE(path.empty());
-    EXPECT_EQ(path.extension().string(), ".aefx");
+    EXPECT_EQ(path.extension().string(), ".asset");
     EXPECT_TRUE(std::filesystem::exists(path));
 
     ASSERT_TRUE(m_editor->OpenVfxEditor(path));

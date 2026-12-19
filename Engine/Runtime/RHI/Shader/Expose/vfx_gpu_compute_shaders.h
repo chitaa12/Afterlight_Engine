@@ -134,15 +134,15 @@ void main() {
             return;
         }
 
-        const float dt = frameAcceleration.x;
+        const float dt = params.frameAcceleration.x;
         // Match the CPU VfxInstance integrator exactly: Gravity and Drag both
         // accumulate acceleration, then velocity is advanced once by a * dt.
         precise float nextVelocityX = particle.velocityLifetime.x +
-            (frameAcceleration.y - particle.velocityLifetime.x * spawnDynamics.x) * dt;
+            (params.frameAcceleration.y - particle.velocityLifetime.x * params.spawnDynamics.x) * dt;
         precise float nextVelocityY = particle.velocityLifetime.y +
-            (frameAcceleration.z - particle.velocityLifetime.y * spawnDynamics.x) * dt;
+            (params.frameAcceleration.z - particle.velocityLifetime.y * params.spawnDynamics.x) * dt;
         precise float nextVelocityZ = particle.velocityLifetime.z +
-            (frameAcceleration.w - particle.velocityLifetime.z * spawnDynamics.x) * dt;
+            (params.frameAcceleration.w - particle.velocityLifetime.z * params.spawnDynamics.x) * dt;
 
         precise float nextPositionX = particle.positionAge.x + nextVelocityX * dt;
         precise float nextPositionY = particle.positionAge.y + nextVelocityY * dt;
@@ -159,10 +159,10 @@ void main() {
         particle.sizeRotationSpin.z += particle.sizeRotationSpin.w * dt;
     } else {
         particle.positionAge = vec4(params.spawnPositionRotation.xyz, 0.0);
-        particle.velocityLifetime = vec4(params.spawnVelocitySpin.xyz, spawnDynamics.y);
+        particle.velocityLifetime = vec4(params.spawnVelocitySpin.xyz, params.spawnDynamics.y);
         particle.color = params.spawnColor;
         particle.sizeRotationSpin =
-            vec4(spawnDynamics.zw, params.spawnPositionRotation.w, params.spawnVelocitySpin.w);
+            vec4(params.spawnDynamics.zw, params.spawnPositionRotation.w, params.spawnVelocitySpin.w);
         particle.identityFlags = uvec4(0u, 0u, 1u, 0u);
     }
 

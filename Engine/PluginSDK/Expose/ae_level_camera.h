@@ -29,10 +29,10 @@ typedef struct AeLevelCameraService {
 } AeLevelCameraService;
 
 #ifdef __cplusplus
-#include <cmath>
 inline bool AeValidLevelPose(const AeLevelPose& p) noexcept {
-    return p.structSize >= sizeof(p) && std::abs(p.x) <= 1e8F && std::abs(p.y) <= 1e8F && std::abs(p.z) <= 1e8F &&
-           std::abs(p.yaw) <= 1e6F && std::abs(p.pitch) <= 3.142F && p.distance >= 0.02F && p.distance <= 50000.F &&
+    const auto within = [](float value, float limit) noexcept { return value >= -limit && value <= limit; };
+    return p.structSize >= sizeof(p) && within(p.x, 1e8F) && within(p.y, 1e8F) && within(p.z, 1e8F) &&
+           within(p.yaw, 1e6F) && within(p.pitch, 3.142F) && p.distance >= 0.02F && p.distance <= 50000.F &&
            p.fovY >= 0.349F && p.fovY <= 2.095F && p.orthographic <= 1 && p.facing <= 6 &&
            (p.automaticOrtho == 0 || (p.automaticOrtho == 1 && p.orthographic && p.facing));
 }

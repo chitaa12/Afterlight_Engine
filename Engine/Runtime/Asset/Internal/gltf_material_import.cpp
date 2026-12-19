@@ -216,7 +216,7 @@ private:
         const std::string modelStem = m_destinationPath.stem().string();
         const std::string stem = MakeMaterialFileStem(
             modelStem, authoredName, static_cast<std::size_t>(materialIndex), "material", m_usedMaterialStems);
-        const std::filesystem::path materialPath = m_destinationPath.parent_path() / (stem + (m_destinationPath.extension() == ".amdl" ? ".amat" : ".aemat"));
+        const std::filesystem::path materialPath = m_destinationPath.parent_path() / (stem + ".astd");
         if (!PublishAssetAtomically(
                 materialPath, kGltfImporterName, kGltfTemporarySuffix,
                 [&material](const std::filesystem::path& temporaryPath) {

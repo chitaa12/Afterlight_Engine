@@ -2,6 +2,7 @@
 
 
 #include "mtl_importer.h"
+#include "asset_type_registry.h"
 
 #include <cstddef>
 #include <filesystem>
@@ -23,8 +24,8 @@ constexpr std::string_view kMtlTemporarySuffix = ".ae_mtl_tmp";
 [[nodiscard]] bool ImportMtlSource(const std::filesystem::path& sourcePath,
                                       const std::filesystem::path& destinationPath,
                                       const AssetImportSettings& /*settings*/) {
-    if (destinationPath.extension() != ".aemat" && destinationPath.extension() != ".amat") {
-        AE_ERROR("MtlImporter: destination \"{}\" must use the .aemat extension",
+    if (!HasCanonicalAssetExtension(destinationPath, AssetKind::Material)) {
+        AE_ERROR("MtlImporter: destination \"{}\" must use the .astd extension",
                   destinationPath.string());
         return false;
     }

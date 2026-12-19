@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -288,12 +289,13 @@ protected:
             assetManager.Load<Asset::ShaderAsset>(vertexShaderGuid, assetDatabase);
         Asset::AssetHandle<Asset::ShaderAsset> fragmentHandle =
             assetManager.Load<Asset::ShaderAsset>(fragmentShaderGuid, assetDatabase);
-        for (int iteration = 0; iteration < kMaxPollIterations; ++iteration) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        while (std::chrono::steady_clock::now() < deadline) {
             if (meshHandle.IsReady() && materialHandle.IsReady() && vertexHandle.IsReady() &&
                 fragmentHandle.IsReady()) {
                 break;
             }
-            std::this_thread::yield();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         ASSERT_TRUE(meshHandle.IsReady());
         ASSERT_TRUE(materialHandle.IsReady());
@@ -309,12 +311,13 @@ protected:
     /// without obscuring the first-frame asynchronous skip from tests that exercise it directly.
     void PrimeMaterialProgram(Renderer3D& renderer, Scene::Entity cameraEntity) {
         renderer.RenderFrame(entityManager, cameraEntity);
-        for (int iteration = 0; iteration < kMaxPollIterations; ++iteration) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        while (std::chrono::steady_clock::now() < deadline) {
             shaderManager.Update(0.0);
             if (shaderManager.GetPendingJobCount() == 0U) {
                 return;
             }
-            std::this_thread::yield();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         ADD_FAILURE() << "Timed out waiting for managed material program compilation";
     }
@@ -322,11 +325,12 @@ protected:
     void WaitUntilTextureReady(Asset::AssetGuid textureGuid) {
         Asset::AssetHandle<Asset::TextureAsset> textureHandle =
             assetManager.Load<Asset::TextureAsset>(textureGuid, assetDatabase);
-        for (int iteration = 0; iteration < kMaxPollIterations; ++iteration) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        while (std::chrono::steady_clock::now() < deadline) {
             if (textureHandle.IsReady()) {
                 break;
             }
-            std::this_thread::yield();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         ASSERT_TRUE(textureHandle.IsReady());
     }

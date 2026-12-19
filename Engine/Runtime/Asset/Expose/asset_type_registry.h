@@ -28,6 +28,9 @@ inline constexpr std::string_view kEntityAssetExtension = ".aentity";
 /// Extracts and normalizes `path.extension()` without touching the filesystem.
 [[nodiscard]] std::string NormalizeAssetPathExtension(const std::filesystem::path& path);
 
+/// For new assets, the destination suffix must match the current format for the kind.
+[[nodiscard]] bool HasCanonicalAssetExtension(const std::filesystem::path& path, AssetKind kind);
+
 /// Maps specialized extensions to a fixed envelope kind. Generic `.asset` and `.acast` carry their
 /// concrete AssetKind in the envelope header and therefore return `std::nullopt` here.
 [[nodiscard]] std::optional<AssetKind> ExpectedAssetKindForExtension(std::string_view extension);

@@ -194,13 +194,14 @@ TEST(EditorMeshMaterialTest, PickingShaderGraphReusesPristineWrapperAcrossMeshes
             ASSERT_TRUE(initial);
             const auto stamp = std::filesystem::last_write_time(ormPath);
             const auto stagedColor = prism::Color(64, 125, 200);
+            // The field uses display sRGB; previews and serialized values are linear.
             albedo->onColorPreview(stagedColor);
             {
                 const auto preview = MaterialEditorAccess::Preview(editor);
                 ASSERT_TRUE(preview);
                 EXPECT_EQ(preview->material, ormGuid);
                 EXPECT_EQ(preview->channel, Render::MaterialColorPreview::Channel::Albedo);
-                EXPECT_NEAR(preview->rgb.y, 125.0F / 255.0F, 1.0e-6F);
+                EXPECT_NEAR(preview->rgb.y, 0.205078736F, 1.0e-6F);
             }
             albedo->onColorPreview(std::nullopt);
             EXPECT_FALSE(MaterialEditorAccess::Preview(editor));
@@ -212,9 +213,9 @@ TEST(EditorMeshMaterialTest, PickingShaderGraphReusesPristineWrapperAcrossMeshes
             albedo->onCommit();
             Asset::MaterialAsset ormSaved;
             ASSERT_TRUE(Asset::LoadMaterialAsset(ormPath, ormSaved));
-            EXPECT_NEAR(ormSaved.albedoColor.r, 64.0F / 255.0F, 1.0e-6F);
-            EXPECT_NEAR(ormSaved.albedoColor.g, 125.0F / 255.0F, 1.0e-6F);
-            EXPECT_NEAR(ormSaved.albedoColor.b, 200.0F / 255.0F, 1.0e-6F);
+            EXPECT_NEAR(ormSaved.albedoColor.r, 0.0512694642F, 1.0e-6F);
+            EXPECT_NEAR(ormSaved.albedoColor.g, 0.205078736F, 1.0e-6F);
+            EXPECT_NEAR(ormSaved.albedoColor.b, 0.577580452F, 1.0e-6F);
             EXPECT_EQ(ormSaved.kind, Asset::MaterialKind::Orm);
             EXPECT_FALSE(Asset::MaterialUsesShaderGraph(ormSaved));
 

@@ -77,12 +77,12 @@ TEST(TakedownDocumentTest, OpeningRefusesWhatIsNotATakedownSet) {
 
 TEST(TakedownDocumentTest, TheLibraryIsOneUndoStepAndIsSaved) {
     Rig rig;
-    EXPECT_EQ(rig.document.SetLibrary("Animations/moves.aeanimlib"), "");
-    EXPECT_EQ(rig.document.Set().library, "Animations/moves.aeanimlib");
-    EXPECT_NE(rig.document.SetLibrary("/abs.aeanimlib"), "");
-    EXPECT_EQ(rig.document.Set().library, "Animations/moves.aeanimlib") << "a refused one changes nothing";
+    EXPECT_EQ(rig.document.SetLibrary("Animations/moves.asset"), "");
+    EXPECT_EQ(rig.document.Set().library, "Animations/moves.asset");
+    EXPECT_NE(rig.document.SetLibrary("/abs.asset"), "");
+    EXPECT_EQ(rig.document.Set().library, "Animations/moves.asset") << "a refused one changes nothing";
     EXPECT_TRUE(rig.document.Save().IsOk());
-    EXPECT_NE(rig.files.files["silent.aetakedown"].find("Animations/moves.aeanimlib"), std::string::npos);
+    EXPECT_NE(rig.files.files["silent.aetakedown"].find("Animations/moves.asset"), std::string::npos);
     EXPECT_TRUE(rig.document.Undo());
     EXPECT_EQ(rig.document.Set().library, "");
 }

@@ -11,6 +11,7 @@
 
 #include "ae_file_envelope.h"
 #include "project_checker.h"
+#include "material_graph_asset.h"
 
 namespace AE::ProjectCheck::Tests {
 namespace {
@@ -31,7 +32,7 @@ protected:
 };
 
 TEST_F(ProjectCheckerTest, Run_IsReadOnlyAndRendersStableTextAndJson) {
-    const std::filesystem::path scene = WriteEnvelope("valid.aescene", Asset::AssetKind::Scene);
+    const std::filesystem::path scene = WriteEnvelope("valid.asset", Asset::AssetKind::Scene);
     const std::string before = [] (const std::filesystem::path& path) {
         std::ifstream input(path, std::ios::binary);
         return std::string{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
@@ -71,10 +72,10 @@ TEST_F(ProjectCheckerTest, Run_ResolvesRelativeAssetDatabasePathFromProjectRoot)
 }
 
 TEST_F(ProjectCheckerTest, Run_IsolatesCorruptFilesAndAggregatesIndependentDiagnostics) {
-    static_cast<void>(WriteEnvelope("good.aescene", Asset::AssetKind::Scene));
-    static_cast<void>(WriteEnvelope("wrong.aemodel", Asset::AssetKind::Blob));
+    static_cast<void>(WriteEnvelope("good.asset", Asset::AssetKind::Scene));
+    static_cast<void>(WriteEnvelope("wrong.arig", Asset::AssetKind::Blob));
     {
-        std::ofstream corrupt(m_root / "broken.aemodel", std::ios::binary);
+        std::ofstream corrupt(m_root / "broken.asset", std::ios::binary);
         corrupt << "not-a-ae-envelope";
     }
 
@@ -85,10 +86,10 @@ TEST_F(ProjectCheckerTest, Run_IsolatesCorruptFilesAndAggregatesIndependentDiagn
     bool foundWrongUnregistered = false;
     bool foundGoodUnregistered = false;
     for (const ProjectCheckDiagnostic& diagnostic : report.diagnostics) {
-        foundDecodeFailure |= diagnostic.code == "envelope.decode.failed" && diagnostic.path.filename() == "broken.aemodel";
-        foundKindMismatch |= diagnostic.code == "envelope.kind.mismatch" && diagnostic.path.filename() == "wrong.aemodel";
-        foundWrongUnregistered |= diagnostic.code == "registry.file.unregistered" && diagnostic.path.filename() == "wrong.aemodel";
-        foundGoodUnregistered |= diagnostic.code == "registry.file.unregistered" && diagnostic.path.filename() == "good.aescene";
+        foundDecodeFailure |= diagnostic.code == "envelope.decode.failed" && diagnostic.path.filename() == "broken.asset";
+        foundKindMismatch |= diagnostic.code == "envelope.kind.mismatch" && diagnostic.path.filename() == "wrong.arig";
+        foundWrongUnregistered |= diagnostic.code == "registry.file.unregistered" && diagnostic.path.filename() == "wrong.arig";
+        foundGoodUnregistered |= diagnostic.code == "registry.file.unregistered" && diagnostic.path.filename() == "good.asset";
     }
     EXPECT_TRUE(foundDecodeFailure);
     EXPECT_TRUE(foundKindMismatch);
@@ -101,16 +102,13 @@ TEST_F(ProjectCheckerTest, Run_IsolatesCorruptFilesAndAggregatesIndependentDiagn
     }));
 }
 
-// The Inspector's "New Standard / ORM / Shader Material" writes `.aematerial`, which is as much a
-// material as an importer's `.aemat`. Not knowing the extension meant the check skipped every
-// material an author created by hand - never decoding it, never reporting it unregistered - so a
-// corrupt one went unnoticed until something tried to draw with it.
+// Both authored and imported materials use the standard material envelope.
 TEST_F(ProjectCheckerTest, Run_ChecksMaterialsWrittenByTheInspectorAsWellAsImportedOnes) {
-    static_cast<void>(WriteEnvelope("authored.aematerial", Asset::AssetKind::Material));
-    static_cast<void>(WriteEnvelope("imported.aemat", Asset::AssetKind::Material));
-    static_cast<void>(WriteEnvelope("wrongkind.aematerial", Asset::AssetKind::Blob));
+    static_cast<void>(WriteEnvelope("authored.astd", Asset::AssetKind::Material));
+    static_cast<void>(WriteEnvelope("imported.ASTD", Asset::AssetKind::Material));
+    static_cast<void>(WriteEnvelope("wrongkind.astd", Asset::AssetKind::Blob));
     {
-        std::ofstream corrupt(m_root / "corrupt.aematerial", std::ios::binary);
+        std::ofstream corrupt(m_root / "corrupt.astd", std::ios::binary);
         corrupt << "not-a-ae-envelope";
     }
 
@@ -121,8 +119,8 @@ TEST_F(ProjectCheckerTest, Run_ChecksMaterialsWrittenByTheInspectorAsWellAsImpor
     bool foundKindMismatch = false;
     bool foundDecodeFailure = false;
     for (const ProjectCheckDiagnostic& diagnostic : report.diagnostics) {
-        const bool wellFormedMaterial = diagnostic.path.filename() == "authored.aematerial" ||
-                                        diagnostic.path.filename() == "imported.aemat";
+        const bool wellFormedMaterial = diagnostic.path.filename() == "authored.astd" ||
+                                        diagnostic.path.filename() == "imported.ASTD";
         if (wellFormedMaterial) {
             // A material envelope of the right kind is accepted under either spelling, which is
             // what "the check knows this extension" means.
@@ -130,13 +128,13 @@ TEST_F(ProjectCheckerTest, Run_ChecksMaterialsWrittenByTheInspectorAsWellAsImpor
             EXPECT_NE(diagnostic.code, "envelope.decode.failed") << diagnostic.path.filename();
         }
         foundAuthoredUnregistered |=
-            diagnostic.code == "registry.file.unregistered" && diagnostic.path.filename() == "authored.aematerial";
+            diagnostic.code == "registry.file.unregistered" && diagnostic.path.filename() == "authored.astd";
         foundImportedUnregistered |=
-            diagnostic.code == "registry.file.unregistered" && diagnostic.path.filename() == "imported.aemat";
+            diagnostic.code == "registry.file.unregistered" && diagnostic.path.filename() == "imported.ASTD";
         foundKindMismatch |=
-            diagnostic.code == "envelope.kind.mismatch" && diagnostic.path.filename() == "wrongkind.aematerial";
+            diagnostic.code == "envelope.kind.mismatch" && diagnostic.path.filename() == "wrongkind.astd";
         foundDecodeFailure |=
-            diagnostic.code == "envelope.decode.failed" && diagnostic.path.filename() == "corrupt.aematerial";
+            diagnostic.code == "envelope.decode.failed" && diagnostic.path.filename() == "corrupt.astd";
     }
     EXPECT_TRUE(foundAuthoredUnregistered) << "the authored material is a supported asset, so it is reported";
     EXPECT_TRUE(foundImportedUnregistered);
@@ -144,31 +142,56 @@ TEST_F(ProjectCheckerTest, Run_ChecksMaterialsWrittenByTheInspectorAsWellAsImpor
     EXPECT_TRUE(foundDecodeFailure);
 }
 
+TEST_F(ProjectCheckerTest, Run_ChecksTextGraphsAndShaderEnvelopesUnderTheSameExtension) {
+    const auto graph = m_root / "valid.ASHD";
+    ASSERT_TRUE(Asset::SaveMaterialGraphAsset(Asset::CreateDefaultPbrMaterialGraph(), graph));
+    const auto shader = WriteEnvelope("shader.ashd", Asset::AssetKind::Shader);
+    const auto broken = m_root / "broken.ashd";
+    std::ofstream(broken, std::ios::binary) << "AEMATGRAPH 2\r\nINVALID 1\r\n";
+
+    const ProjectCheckReport report = ProjectChecker{}.Run(ProjectCheckOptions{m_root, {}});
+    int brokenGraphErrors = 0;
+    int validAssetWarnings = 0;
+    for (const auto& diagnostic : report.diagnostics) {
+        if (diagnostic.severity == ProjectCheckSeverity::Error) {
+            EXPECT_EQ(diagnostic.path, broken);
+            EXPECT_EQ(diagnostic.code, "material_graph.decode.failed");
+            ++brokenGraphErrors;
+        }
+        if (diagnostic.path == graph || diagnostic.path == shader) {
+            EXPECT_EQ(diagnostic.code, "registry.file.unregistered");
+            ++validAssetWarnings;
+        }
+    }
+    EXPECT_EQ(brokenGraphErrors, 1);
+    EXPECT_EQ(validAssetWarnings, 2);
+}
+
 TEST_F(ProjectCheckerTest, Run_ValidatesAllRegisteredEnvelopeAssetKindsCaseInsensitively) {
-    static_cast<void>(WriteEnvelope("player.aebp", Asset::AssetKind::Blueprint));
-    static_cast<void>(WriteEnvelope("sparks.AEFX", Asset::AssetKind::ParticleSystem));
-    static_cast<void>(WriteEnvelope("hero.aeskel", Asset::AssetKind::Skeleton));
-    static_cast<void>(WriteEnvelope("locomotion.aeanimlib", Asset::AssetKind::AnimationLibrary));
-    static_cast<void>(WriteEnvelope("attack.aemontage", Asset::AssetKind::MotionMontage));
-    static_cast<void>(WriteEnvelope("combat.aemontagelib", Asset::AssetKind::MontageLibrary));
-    static_cast<void>(WriteEnvelope("hud.aewbp", Asset::AssetKind::Prefab));
-    static_cast<void>(WriteEnvelope("items.aetable", Asset::AssetKind::DataTable));
-    static_cast<void>(WriteEnvelope("bgm.aeaudio", Asset::AssetKind::Audio));
-    static_cast<void>(WriteEnvelope("ui.aefont", Asset::AssetKind::Font));
-    static_cast<void>(WriteEnvelope("bad_bp.AEBP", Asset::AssetKind::Blob));
+    static_cast<void>(WriteEnvelope("player.acpp", Asset::AssetKind::Blueprint));
+    static_cast<void>(WriteEnvelope("sparks.ASSET", Asset::AssetKind::ParticleSystem));
+    static_cast<void>(WriteEnvelope("hero.arig", Asset::AssetKind::Skeleton));
+    static_cast<void>(WriteEnvelope("locomotion.asset", Asset::AssetKind::AnimationLibrary));
+    static_cast<void>(WriteEnvelope("attack.acast", Asset::AssetKind::MotionMontage));
+    static_cast<void>(WriteEnvelope("combat.acast", Asset::AssetKind::MontageLibrary));
+    static_cast<void>(WriteEnvelope("hud.aentity", Asset::AssetKind::Prefab));
+    static_cast<void>(WriteEnvelope("items.asset", Asset::AssetKind::DataTable));
+    static_cast<void>(WriteEnvelope("bgm.asset", Asset::AssetKind::Audio));
+    static_cast<void>(WriteEnvelope("ui.asset", Asset::AssetKind::Font));
+    static_cast<void>(WriteEnvelope("bad_bp.ACPP", Asset::AssetKind::Blob));
 
     const ProjectCheckReport report = ProjectChecker{}.Run(ProjectCheckOptions{m_root, {}});
     ASSERT_TRUE(report.HasErrors());
     bool foundBadBpMismatch = false;
     bool foundSparksUnregistered = false;
     for (const ProjectCheckDiagnostic& diagnostic : report.diagnostics) {
-        if (diagnostic.path.filename() == "sparks.AEFX") {
+        if (diagnostic.path.filename() == "sparks.ASSET") {
             EXPECT_NE(diagnostic.code, "envelope.kind.mismatch");
             EXPECT_NE(diagnostic.code, "envelope.decode.failed");
             foundSparksUnregistered |= diagnostic.code == "registry.file.unregistered";
         }
         foundBadBpMismatch |=
-            diagnostic.code == "envelope.kind.mismatch" && diagnostic.path.filename() == "bad_bp.AEBP";
+            diagnostic.code == "envelope.kind.mismatch" && diagnostic.path.filename() == "bad_bp.ACPP";
     }
     EXPECT_TRUE(foundBadBpMismatch);
     EXPECT_TRUE(foundSparksUnregistered);
